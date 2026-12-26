@@ -36,6 +36,8 @@ pub(super) fn window(end: &gtk4::Box, result: &SearchResult) -> Option<(String, 
         ground.append(&icon);
     }
     let frame = gtk4::Overlay::new();
+    // Said outright, or it takes the icon's and stands away from the edge.
+    frame.set_hexpand(false);
     frame.set_valign(gtk4::Align::Center);
     frame.set_child(Some(&ground));
     frame.add_overlay(&picture);
