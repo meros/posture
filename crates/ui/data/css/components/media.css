@@ -16,6 +16,12 @@
     background-color: var(--fill-3);
 }
 
+/* An icon that stands in for a live picture goes with its first frame, or it
+   would show through a see-through window. */
+.live > .ui-thumb > image {
+    opacity: 0;
+}
+
 /* A thumbnail nested --space-5 (16 px) inside a card (17 px with border):
    --radius-nested (16 px) is concentric with --radius-card (33 px). */
 .ui-thumb.nested {
