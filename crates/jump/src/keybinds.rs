@@ -407,7 +407,7 @@ fn describe(command: &str) -> (Section, String, Option<&'static str>) {
         ["splitv"] | ["split", "v" | "vertical"] => {
             (Section::Windows, "Next window below".into(), None)
         }
-        ["layout", "toggle", "split"] => (Section::Windows, "Beside or below".into(), None),
+        ["layout", "toggle", "split"] => (Section::Windows, "Split beside or below".into(), None),
         ["layout", "stacking"] => (Section::Windows, "Windows in a stack".into(), None),
         ["layout", "tabbed"] => (Section::Windows, "Windows in tabs".into(), None),
         ["layout", mode] => (Section::Windows, capitalize(mode), None),
