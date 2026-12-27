@@ -269,7 +269,10 @@ fn take(picker: &Rc<Picker>, id: String) {
                         done(Some(image));
                     }
                 }
-                Err(e) => log::warn!("screenshot: window: {e}"),
+                Err(e) => {
+                    log::error!("screenshot: window: {e}");
+                    super::failed(super::NOTHING_TAKEN);
+                }
             }
             close(&picker);
         },
