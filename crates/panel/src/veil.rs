@@ -31,10 +31,10 @@ use posture_ui::shell::{FlatSheet, Namespace};
 use crate::phase::Phase;
 
 /// Reference delta for proportional mid-flight duration scaling (`Search`
-/// dark veil density). Smaller partial reversals (e.g. `0.08 -> 0.0` on a quick
+/// dark veil density). Smaller partial reversals (e.g. `0.18 -> 0.0` on a quick
 /// Backspace or `GradingRail` latch) finish proportionally snappier down to
 /// `MIN_PROPORTIONAL_SCALE` of the token duration.
-const REF_DELTA: f64 = 0.16;
+const REF_DELTA: f64 = 0.36;
 const MIN_PROPORTIONAL_SCALE: f64 = 0.35;
 
 /// One animated leg of the veil's opacity on GTK's monotonic clock (µs).
@@ -341,21 +341,21 @@ mod tests {
 
     #[test]
     fn veil_enter_and_exit_curves_progress_monotonically() {
-        let enter = VeilRun::CLEAR.toward(0, 0.22, 300.0, 200.0, true);
+        let enter = VeilRun::CLEAR.toward(0, REF_DELTA, 300.0, 200.0, true);
         assert!(enter.entering);
         assert_eq!(enter.span_us, 300_000);
         assert_eq!(enter.at(0), 0.0);
-        assert_eq!(enter.at(300_000), 0.22);
+        assert_eq!(enter.at(300_000), REF_DELTA);
         // Decelerate curve covers more than half the distance by midpoint.
-        assert!(enter.at(150_000) > 0.11);
+        assert!(enter.at(150_000) > REF_DELTA / 2.0);
 
         let exit = enter.toward(300_000, 0.0, 300.0, 200.0, true);
         assert!(!exit.entering);
         assert_eq!(exit.span_us, 200_000);
-        assert!((exit.at(300_000) - 0.22).abs() < 1e-9);
+        assert!((exit.at(300_000) - REF_DELTA).abs() < 1e-9);
         assert_eq!(exit.at(500_000), 0.0);
         // Accelerate curve leaves slowly at first and gathers speed.
-        assert!(exit.at(400_000) > 0.11);
+        assert!(exit.at(400_000) > REF_DELTA / 2.0);
     }
 
     #[test]

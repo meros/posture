@@ -47,10 +47,10 @@ impl Phase {
     /// desktop geometry:
     /// - Live-desktop-clear stages (`GradingRail`, `QuakeCurtain`): `0.0`
     ///   (unmapped, zero overhead, 100% true-color desktop).
-    /// - Compact single-slab stages (`Monolith`, `SpatialPage`): whisper-light
-    ///   veil (`0.10` dark / `0.05` light).
-    /// - Idle pill and single-slab inline search (`Rest`, `Search`): calm
-    ///   separation (`0.16` dark / `0.09` light). The veil, not a ring around
+    /// - Compact single-slab stages (`Monolith`, `SpatialPage`): a lighter
+    ///   veil (`0.26` dark / `0.15` light).
+    /// - Idle pill and single-slab inline search (`Rest`, `Search`): clear
+    ///   separation (`0.36` dark / `0.22` light). The veil, not a ring around
     ///   the pill, gives the empty pill its focus, and typing the first
     ///   character changes nothing behind it.
     /// - Panoramic window overview (`CinemaScope`, entered explicitly via `Tab`):
@@ -59,12 +59,12 @@ impl Phase {
     pub const fn veil_alpha(self, mode: posture_tokens::Mode) -> f64 {
         match (self, mode) {
             (Phase::GradingRail | Phase::QuakeCurtain, _) => 0.0,
-            (Phase::Monolith | Phase::SpatialPage, posture_tokens::Mode::Dark) => 0.10,
-            (Phase::Monolith | Phase::SpatialPage, posture_tokens::Mode::Light) => 0.05,
-            (Phase::Rest | Phase::Search, posture_tokens::Mode::Dark) => 0.16,
-            (Phase::Rest | Phase::Search, posture_tokens::Mode::Light) => 0.09,
-            (Phase::CinemaScope, posture_tokens::Mode::Dark) => 0.38,
-            (Phase::CinemaScope, posture_tokens::Mode::Light) => 0.22,
+            (Phase::Monolith | Phase::SpatialPage, posture_tokens::Mode::Dark) => 0.26,
+            (Phase::Monolith | Phase::SpatialPage, posture_tokens::Mode::Light) => 0.15,
+            (Phase::Rest | Phase::Search, posture_tokens::Mode::Dark) => 0.36,
+            (Phase::Rest | Phase::Search, posture_tokens::Mode::Light) => 0.22,
+            (Phase::CinemaScope, posture_tokens::Mode::Dark) => 0.50,
+            (Phase::CinemaScope, posture_tokens::Mode::Light) => 0.32,
         }
     }
 
@@ -670,7 +670,7 @@ mod tests {
             let search = Phase::Search.veil_alpha(mode);
             let cinema = Phase::CinemaScope.veil_alpha(mode);
             assert_eq!(Phase::SpatialPage.veil_alpha(mode), compact);
-            assert!(0.0 < compact && compact < search && search < cinema && cinema < 0.5);
+            assert!(0.0 < compact && compact < search && search < cinema && cinema < 0.6);
         }
         // Light mode uses a lighter touch than dark mode across every veiled tier.
         for phase in [
