@@ -17,8 +17,9 @@
 //! in the settings changed, and after `swaymsg reload`, which puts the
 //! config's `output` lines back. The reload is heard on another socket than
 //! the outputs, so it can come first: for a few seconds after it, the first
-//! `done` that no longer shows the profile is answered too, once. An apply that changes nothing is never
-//! sent: it would be a modeset, and a modeset blanks the screen.
+//! `done` that no longer shows the profile is answered too, once. An apply
+//! that changes nothing is never sent: it would be a modeset, and a modeset
+//! blanks the screen.
 //!
 //! `failed` leaves the outputs as they were (the compositor stores nothing)
 //! and says so in a notification. `cancelled` means the outputs changed
