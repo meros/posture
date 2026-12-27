@@ -20,7 +20,7 @@ use gtk4::prelude::*;
 use posture_model::schema::ThemeMode;
 use posture_model::{
     store,
-    store::{Look, Motion, NightLight, NightSchedule, Tint, Wallpaper, WallpaperMode},
+    store::{Look, Motion, NightLight, NightSchedule, Tint, WallpaperMode},
 };
 use posture_settings_kit::search::{Choice, Entry, row};
 use posture_settings_kit::{

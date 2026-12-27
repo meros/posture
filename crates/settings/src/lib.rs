@@ -46,7 +46,7 @@ use panes::{Demo, View};
 
 use marks::Mark;
 use sidebar::{first_selectable, group_header, keep_gutter, nav_row, sidebar_scroller};
-use table::{PANES, Pane};
+use table::PANES;
 pub use table::{install_search, pane_prefixes, prefixes};
 
 /// What to open settings on.

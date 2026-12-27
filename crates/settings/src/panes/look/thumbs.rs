@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 use gtk4::gdk;
 use gtk4::gdk_pixbuf::Pixbuf;
-use gtk4::prelude::*;
 
 /// Thumbnail size, in logical pixels. 16:9, four to a row in the card.
 pub(super) const THUMB_W: i32 = 132;

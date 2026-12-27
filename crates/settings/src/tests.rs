@@ -1,5 +1,7 @@
 //! The window as a whole: panes freed, prefixes claimed once, what a host lacks.
 
+use posture_host::Host;
+
 use super::marks::without_system_sections;
 use super::table::{Group, pane_prefixes, prefixes};
 
