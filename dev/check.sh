@@ -79,7 +79,7 @@ if (
   done
   planted="$(saved "${own[@]}")"
   cargo test --workspace --quiet --no-fail-fast || failed=1
-  if ! diff <(echo "$planted") <(saved "${own[@]}"); then
+  if ! diff <(echo "$planted") <(echo "$(saved "${own[@]}")"); then
     echo "a test changed files in the home folder (< before, > after): take the path from posture_base_core::paths"
     failed=1
   fi
@@ -92,7 +92,7 @@ else
   sed -nE 's/^---- (.*) stdout ----$/  failed: \1/p' "$log"
   echo "check: tests failed (whole log: $log)"; status=1
 fi
-if ! diff <(echo "$before") <(saved "$settings"); then
+if ! diff <(echo "$before") <(echo "$(saved "$settings")"); then
   echo "check: $settings changed while the tests ran (< before, > after): unless you changed a setting, a test did"
   status=1
 fi
