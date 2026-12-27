@@ -62,19 +62,19 @@ pub fn run(component: &str) {
             return;
         }
 
-        // The report card (crates/screenshot/src/quality/report.rs), on its own glass.
+        // The report card (crates/quality/src/report.rs), on its own glass.
         // It opens without a picture, as after Escape. Save prints the draft
         // and saves it, in the harness's own state folder.
         if component == "report" {
             let store = store.clone();
-            let surface = posture_screenshot::quality::report::card(app, None, move |draft| {
+            let surface = posture_quality::report::card(app, None, move |draft| {
                 eprintln!(
                     "report preview: save {} chars, picture {}, log {}",
                     draft.description.len(),
                     draft.image.is_some(),
                     draft.attach_log
                 );
-                posture_screenshot::quality::report::save(&store, draft);
+                posture_quality::report::save(&store, draft);
             });
             std::mem::forget(surface);
             return;
@@ -543,10 +543,10 @@ pub fn run(component: &str) {
                     glib::timeout_add_local_once(
                         std::time::Duration::from_millis(1500),
                         move || {
-                            posture_screenshot::screenshot::take(
+                            posture_screenshot::take(
                                 &app,
                                 &store,
-                                posture_screenshot::screenshot::Shot::Region,
+                                posture_screenshot::Shot::Region,
                             );
                         },
                     );
@@ -569,13 +569,13 @@ pub fn run(component: &str) {
                         ]);
                     }
                 }
-                let image = posture_screenshot::screenshot::capture::Image {
+                let image = posture_screenshot::capture::Image {
                     width: w,
                     height: h,
                     pixels,
                 };
                 if let Some(app) = window.application() {
-                    posture_screenshot::screenshot::annotate::open(&app, image, |_| {});
+                    posture_screenshot::annotate::open(&app, image, |_| {});
                 }
                 return;
             }

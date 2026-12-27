@@ -18,9 +18,9 @@ use std::rc::Rc;
 
 use gtk4::prelude::*;
 
-use crate::screenshot::capture::Image;
 use posture_notifyd::store::{StoreRef, store_add};
 use posture_notifyd::{Notification, Urgency};
+use posture_screenshot::capture::Image;
 use posture_ui::shell::{Namespace, Surface};
 use posture_ui::{
     ui,
@@ -104,16 +104,16 @@ pub fn start(app: &gtk4::Application, store: &StoreRef, area: Area) {
     let then = move |image: Option<Image>| open_card(&app_c, &store, image);
     match area {
         Area::None => then(None),
-        Area::Window => crate::screenshot::window::pick(app, then),
-        Area::Region => crate::screenshot::select::region(
+        Area::Window => posture_screenshot::window::pick(app, then),
+        Area::Region => posture_screenshot::select::region(
             app,
-            crate::screenshot::select::Mode::Region,
+            posture_screenshot::select::Mode::Region,
             move |selection| then(selection.map(|s| s.image)),
         ),
         Area::Screen => posture_base_core::spawn::spawn_work(
             || {
                 let output = posture_base_core::sway::ipc::focused_output()?;
-                crate::screenshot::capture::output(&output)
+                posture_screenshot::capture::output(&output)
                     .map_err(|e| log::warn!("report: {e}"))
                     .ok()
             },
@@ -149,7 +149,7 @@ pub fn card(
     // The picture, as big as the card's width allows and no taller than a
     // third of a screen.
     let picture = image.as_ref().map(|image| {
-        let texture = crate::screenshot::deliver::texture(image);
+        let texture = posture_screenshot::deliver::texture(image);
         let pic = gtk4::Picture::for_paintable(&texture);
         pic.set_content_fit(gtk4::ContentFit::Contain);
         pic.set_can_shrink(true);
@@ -367,7 +367,7 @@ fn write(root: &Path, draft: &Draft, log: &[String], mode: &str) -> Result<PathB
     let png = draft
         .image
         .as_ref()
-        .map(|i| crate::screenshot::deliver::texture(i).save_to_png_bytes());
+        .map(|i| posture_screenshot::deliver::texture(i).save_to_png_bytes());
     store::save(
         root,
         &Filing {

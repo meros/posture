@@ -277,8 +277,8 @@ fn failed(store: &StoreRef, why: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::screenshot::capture::Image;
-    use crate::screenshot::select::Mode;
+    use crate::capture::Image;
+    use crate::select::Mode;
 
     fn selection(area: Option<(f64, f64, f64, f64)>) -> Selection {
         Selection {

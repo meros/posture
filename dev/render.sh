@@ -467,7 +467,7 @@ case "$MODE" in
     sleep "${PSTR_SHARE_WAIT:-1.5}"
     ;;
   report)
-    # The report card over a whole-screen capture (crates/screenshot/src/quality/report.rs):
+    # The report card over a whole-screen capture (crates/quality/src/report.rs):
     # `posture report screen` needs no pointer. PSTR_REPORT_TEXT types a
     # description; PSTR_REPORT_SAVE=1 presses Save, into the session's own
     # state folder. PSTR_REPORT_AREA=none: the card after Escape, with no

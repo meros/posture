@@ -293,6 +293,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "posture-quality" = rec {
+      packageId = "posture-quality";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "posture-quality";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "posture-screenshot" = rec {
       packageId = "posture-screenshot";
       build = internal.buildRustCrateWithFeatures {
@@ -4451,8 +4461,8 @@ rec {
             packageId = "posture-polkit";
           }
           {
-            name = "posture-screenshot";
-            packageId = "posture-screenshot";
+            name = "posture-quality";
+            packageId = "posture-quality";
           }
           {
             name = "posture-share";
@@ -4634,6 +4644,10 @@ rec {
           {
             name = "posture-polkit";
             packageId = "posture-polkit";
+          }
+          {
+            name = "posture-quality";
+            packageId = "posture-quality";
           }
           {
             name = "posture-screenshot";
@@ -5939,6 +5953,72 @@ rec {
         ];
 
       };
+      "posture-quality" = rec {
+        crateName = "posture-quality";
+        version = "0.1.0";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/quality; };
+        libName = "posture_quality";
+        dependencies = [
+          {
+            name = "glib";
+            packageId = "glib";
+          }
+          {
+            name = "gtk4";
+            packageId = "gtk4";
+            features = [ "v4_14" ];
+          }
+          {
+            name = "gtk4-layer-shell";
+            packageId = "gtk4-layer-shell";
+          }
+          {
+            name = "log";
+            packageId = "log";
+          }
+          {
+            name = "posture-base-core";
+            packageId = "posture-base-core";
+          }
+          {
+            name = "posture-base-gtk";
+            packageId = "posture-base-gtk";
+          }
+          {
+            name = "posture-notifyd";
+            packageId = "posture-notifyd";
+          }
+          {
+            name = "posture-screenshot";
+            packageId = "posture-screenshot";
+          }
+          {
+            name = "posture-tokens";
+            packageId = "posture-tokens";
+          }
+          {
+            name = "posture-ui";
+            packageId = "posture-ui";
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "libc";
+            packageId = "libc";
+          }
+        ];
+
+      };
       "posture-screenshot" = rec {
         crateName = "posture-screenshot";
         version = "0.1.0";
@@ -5980,10 +6060,6 @@ rec {
             packageId = "posture-base-core";
           }
           {
-            name = "posture-base-gtk";
-            packageId = "posture-base-gtk";
-          }
-          {
             name = "posture-jump";
             packageId = "posture-jump";
           }
@@ -6002,15 +6078,6 @@ rec {
           {
             name = "posture-ui";
             packageId = "posture-ui";
-          }
-          {
-            name = "serde";
-            packageId = "serde";
-            features = [ "derive" ];
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
           }
           {
             name = "wayland-client";
@@ -6096,8 +6163,8 @@ rec {
             packageId = "posture-model";
           }
           {
-            name = "posture-screenshot";
-            packageId = "posture-screenshot";
+            name = "posture-quality";
+            packageId = "posture-quality";
           }
           {
             name = "posture-settings-kit";

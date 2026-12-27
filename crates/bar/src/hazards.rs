@@ -136,7 +136,7 @@ fn lane(
     // owner may want to stop it now — so it is also the stop button.
     ui::hazard::adopt(&rec_glyph, true);
     {
-        use posture_screenshot::screenshot::record;
+        use posture_screenshot::record;
         let click = gtk4::GestureClick::new();
         click.connect_released(|_, _, _, _| record::stop());
         rec_glyph.add_controller(click);
@@ -154,12 +154,12 @@ fn lane(
     }
     lane.append(&rec);
 
-    posture_screenshot::screenshot::record::RECORDING_OBSERVED.with(|r| {
+    posture_screenshot::record::RECORDING_OBSERVED.with(|r| {
         r.watch(&lane, {
             let rec = rec.downgrade();
             move |_| {
                 if let Some(rec) = rec.upgrade() {
-                    posture_screenshot::screenshot::record::RECORDING_OBSERVED
+                    posture_screenshot::record::RECORDING_OBSERVED
                         .with(|r| rec.set_reveal_child(r.with(|v| *v)));
                 }
             }
@@ -262,8 +262,8 @@ mod tests {
                     .into_iter()
                     .map(|w| inhibit::observed(w, |c| c.slot_count()))
                     .collect();
-                let recording = posture_screenshot::screenshot::record::RECORDING_OBSERVED
-                    .with(|r| r.slot_count());
+                let recording =
+                    posture_screenshot::record::RECORDING_OBSERVED.with(|r| r.slot_count());
                 (
                     sway.changes().len(),
                     audio.changes().len(),

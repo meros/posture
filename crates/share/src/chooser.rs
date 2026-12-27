@@ -23,7 +23,7 @@ use posture_base_core::service::Subscription;
 use posture_jump::jump::card::{self, Corners, Live};
 use posture_jump::jump::live::{self, Stream, Want};
 use posture_jump::jump::scene::{Scene, Window};
-use posture_screenshot::screenshot::{capture, deliver};
+use posture_screenshot::{capture, deliver};
 use posture_ui::shell::{KeyboardMode, Namespace, Surface, layer};
 use posture_ui::ui;
 use posture_ui::window_view;

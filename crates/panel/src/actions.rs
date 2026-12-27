@@ -233,10 +233,10 @@ pub(super) fn run_deck_action(
             st.set_dnd(!now);
             Ran::Hide
         }
-        "shot:region" => shot_of(posture_screenshot::screenshot::Shot::Region),
-        "shot:window" => shot_of(posture_screenshot::screenshot::Shot::Window),
-        "shot:pick" => shot_of(posture_screenshot::screenshot::Shot::Pick),
-        "shot:record" => shot_of(posture_screenshot::screenshot::Shot::Record),
+        "shot:region" => shot_of(posture_screenshot::Shot::Region),
+        "shot:window" => shot_of(posture_screenshot::Shot::Window),
+        "shot:pick" => shot_of(posture_screenshot::Shot::Pick),
+        "shot:record" => shot_of(posture_screenshot::Shot::Record),
         "session:lock" => {
             Session::Lock.run();
             Ran::Hide
@@ -258,7 +258,7 @@ pub(super) fn run_deck_action(
 pub(super) fn shot(
     window: &gtk4::Window,
     store: &Rc<RefCell<NotificationStore>>,
-    shot: posture_screenshot::screenshot::Shot,
+    shot: posture_screenshot::Shot,
 ) {
     let Some(app) = window.application() else {
         return;
@@ -266,7 +266,7 @@ pub(super) fn shot(
     window.set_visible(false);
     let store = store.clone();
     glib::timeout_add_local_once(std::time::Duration::from_millis(120), move || {
-        posture_screenshot::screenshot::take(&app, &store, shot);
+        posture_screenshot::take(&app, &store, shot);
     });
 }
 

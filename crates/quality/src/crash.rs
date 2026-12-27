@@ -548,7 +548,7 @@ mod tests {
             sig.key,
             "panic crates/jump/src/jump/pin.rs:212 called `Option::unwrap()` on a `None` value"
         );
-        assert!(note.contains(&format!("rev: {}", crate::quality::rev())));
+        assert!(note.contains(&format!("rev: {}", crate::rev())));
     }
 
     #[test]

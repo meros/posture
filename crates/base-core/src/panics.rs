@@ -1,5 +1,5 @@
 //! The panic hook: a note on disk with the message and the Rust location,
-//! which the crash reporter reads (crates/screenshot/src/quality/crash.rs
+//! which the crash reporter reads (crates/quality/src/crash.rs
 //! says why the core dump is not enough). It lives here so a process
 //! without GTK leaves one too.
 
