@@ -4,6 +4,11 @@ use posture_model::schema::OnBattery;
 use posture_model::store::{Look, NightLight, NightSchedule};
 use posture_tokens::{Contrast, Neutral};
 
+/// Where `value` stands in a dropdown made of `all`.
+pub(super) fn index_of<T: PartialEq>(all: &[T], value: T) -> u32 {
+    all.iter().position(|v| *v == value).unwrap_or(0) as u32
+}
+
 /// The night light dropdown: off, or which schedule.
 pub(super) const NIGHT_CHOICES: [&str; 3] = ["Off", "At night", "Always on"];
 

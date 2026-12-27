@@ -7,69 +7,47 @@ use std::rc::Rc;
 
 use gtk4::prelude::*;
 
-use posture_model::schema::ThemeMode;
 use posture_model::{
     store,
-    store::{Daylight, Look, Motion, NightLight, NightSchedule, Tint, Wallpaper, WallpaperMode},
+    store::{Daylight, Look, NightLight, Tint, Wallpaper, WallpaperMode},
 };
 use posture_settings_kit::form;
 use posture_system::wallpaper::{apply, candidates, video_for};
-use posture_tokens::{Accent, Contrast, Neutral};
 use posture_ui::theme::wallpaper::Sample;
 
+use super::appearance_group::AppearanceGroup;
 use super::choices::{
-    night_choice, on_battery_choices, on_battery_hint, on_battery_index, on_battery_label,
-    speed_index,
+    index_of, on_battery_choices, on_battery_hint, on_battery_index, on_battery_label, speed_index,
 };
+use super::colour_group::ColourGroup;
+use super::motion_group::MotionGroup;
+use super::night_group::NightGroup;
 use super::swatches::{Swatch, wallpaper_swatch};
 use super::thumbs::{THUMB_H, THUMB_W, THUMBS_SHOWN, ThumbEntry, decode_thumb};
+use super::wallpaper_group::WallpaperGroup;
 
 pub(super) struct State {
-    pub(super) grid: gtk4::FlowBox,
+    pub(super) wallpaper: WallpaperGroup,
+    pub(super) appearance: AppearanceGroup,
+    pub(super) night: NightGroup,
+    pub(super) colour: ColourGroup,
+    pub(super) motion: MotionGroup,
+    pub(super) status: gtk4::Label,
     /// One thumbnail per path the grid shows, in grid order.
-    pub(super) thumbs: RefCell<Vec<ThumbEntry>>,
+    thumbs: RefCell<Vec<ThumbEntry>>,
     /// Which of the grid's images stand for a video (`video_for`), as the
     /// last scan off the main thread found them.
-    pub(super) videos: RefCell<HashMap<PathBuf, bool>>,
-    pub(super) mode: gtk4::DropDown,
-    pub(super) theme_mode: gtk4::DropDown,
-    /// One swatch per accent, and the dot it draws, to repaint when the mode
-    /// on screen moves.
-    pub(super) accents: Vec<(Accent, gtk4::ToggleButton, gtk4::DrawingArea)>,
-    pub(super) neutral: gtk4::DropDown,
-    pub(super) contrast: gtk4::DropDown,
-    pub(super) motion: gtk4::DropDown,
-    pub(super) launch_zoom: gtk4::Switch,
-    pub(super) apps_follow: gtk4::Switch,
-    pub(super) on_battery: gtk4::DropDown,
-    pub(super) on_battery_row: gtk4::Box,
+    videos: RefCell<HashMap<PathBuf, bool>>,
+    /// Every thumbnail, or the first row of them.
+    pub(super) show_all: Cell<bool>,
     /// Whether the On battery dropdown holds the choices for a video
     /// (`Some(true)`) or a still; `None` before the first sync.
     pub(super) on_battery_video: Cell<Option<bool>>,
     /// This machine has a battery; the On battery row is hidden until the
     /// worker that looks says so.
     pub(super) has_battery: Cell<bool>,
-    pub(super) speed: gtk4::DropDown,
-    pub(super) speed_row: gtk4::Box,
-    pub(super) tint: gtk4::DropDown,
-    /// The row offering the wallpaper's colours, shown while a tint is on
-    /// and the wallpaper has been sampled.
-    pub(super) colour_row: gtk4::Box,
-    /// The swatches in it; rebuilt when the sample's hues move.
-    pub(super) colour_box: gtk4::Box,
     /// The hues the swatches were built for, and each swatch with its dot.
-    pub(super) colours: RefCell<(Vec<u16>, Vec<Swatch>)>,
-    pub(super) night: gtk4::DropDown,
-    /// Night light at night with no place to know when night is.
-    pub(super) night_warning: gtk4::Label,
-    pub(super) night_k: gtk4::Scale,
-    pub(super) night_k_row: gtk4::Box,
-    /// The token scales, for the strip to repaint.
-    pub(super) strip: gtk4::DrawingArea,
-    pub(super) status: gtk4::Label,
-    /// Every thumbnail, or the first row of them.
-    pub(super) show_all: Cell<bool>,
-    pub(super) show_all_button: gtk4::Button,
+    colours: RefCell<(Vec<u16>, Vec<Swatch>)>,
     /// Read once from the compositor; `None` until it answers, and still
     /// `None` if the config sets no wallpaper.
     pub(super) system: RefCell<Option<Wallpaper>>,
@@ -79,6 +57,62 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn new(status: gtk4::Label) -> Rc<Self> {
+        let state = Rc::new(State {
+            wallpaper: WallpaperGroup::build(),
+            appearance: AppearanceGroup::build(),
+            night: NightGroup::build(),
+            colour: ColourGroup::build(),
+            motion: MotionGroup::build(),
+            status,
+            thumbs: RefCell::default(),
+            videos: RefCell::default(),
+            show_all: Cell::new(false),
+            on_battery_video: Cell::new(None),
+            has_battery: Cell::new(false),
+            colours: RefCell::default(),
+            system: RefCell::new(None),
+            updating: Cell::new(false),
+        });
+        state.wallpaper.connect(&state);
+        state.appearance.connect(&state);
+        state.night.connect(&state);
+        state.colour.connect(&state);
+        state.motion.connect(&state);
+        state
+    }
+
+    /// Run `save` with the one of `choices` the user picks in `dropdown`.
+    pub(super) fn on_pick<T: Copy + 'static>(
+        self: &Rc<Self>,
+        dropdown: &gtk4::DropDown,
+        choices: &'static [T],
+        save: impl Fn(T) + 'static,
+    ) {
+        let state = self.clone();
+        dropdown.connect_selected_notify(move |d| {
+            if state.updating.get() {
+                return;
+            }
+            if let Some(choice) = choices.get(d.selected() as usize) {
+                save(*choice);
+                state.sync();
+            }
+        });
+    }
+
+    /// Run `save` when the user flips `switch`.
+    pub(super) fn on_switch(self: &Rc<Self>, switch: &gtk4::Switch, save: impl Fn(bool) + 'static) {
+        let state = self.clone();
+        switch.connect_active_notify(move |s| {
+            if state.updating.get() {
+                return;
+            }
+            save(s.is_active());
+            state.sync();
+        });
+    }
+
     /// What is on the screen: the pick, or the system default.
     pub(super) fn shown(&self) -> Option<Wallpaper> {
         store::current()
@@ -136,34 +170,11 @@ impl State {
             || settings.night_light.is_some()
             || settings.daylight.is_some();
         let look = settings.look();
-        let theme_mode = ThemeMode::ALL.iter().position(|m| *m == look.mode);
-        self.theme_mode.set_selected(theme_mode.unwrap_or(0) as u32);
-        for (accent, button, dot) in &self.accents {
-            button.set_active(*accent == look.accent);
-            dot.queue_draw();
-        }
-        let neutral = Neutral::ALL.iter().position(|n| *n == look.neutral);
-        self.neutral.set_selected(neutral.unwrap_or(0) as u32);
-        let contrast = Contrast::ALL.iter().position(|c| *c == look.contrast);
-        self.contrast.set_selected(contrast.unwrap_or(0) as u32);
-        let motion = Motion::ALL
-            .iter()
-            .position(|m| *m == settings.look().motion);
-        self.motion.set_selected(motion.unwrap_or(0) as u32);
-        self.launch_zoom.set_active(settings.look().launch_zoom);
-        self.apps_follow.set_active(settings.look().apps_follow);
+        self.appearance.show(&look);
+        self.motion.show(&look);
         self.sync_video_rows();
-        let tint = Tint::ALL.iter().position(|t| *t == settings.look().tint);
-        self.tint.set_selected(tint.unwrap_or(0) as u32);
-        let night = settings.night_light();
-        self.night.set_selected(night_choice(night) as u32);
-        self.night_k.set_value(f64::from(night.night_k));
-        form::set_live(&[&self.night_k_row], night.enabled);
-        self.sync_night_warning();
-        // The stylesheet follows on `theme::watch`'s next tick, and a new
-        // wallpaper's hue after the panel samples it; this paints what is on
-        // screen now and `theme::observe` paints the rest when it lands.
-        self.strip.queue_draw();
+        self.night.show(settings.night_light());
+        self.colour.show(&look);
         self.sync_colours();
         let thumbs = self.thumbs.borrow();
         let picked = thumbs
@@ -182,17 +193,19 @@ impl State {
                 child.set_visible(shown_here);
             }
         }
-        self.show_all_button
+        self.wallpaper
+            .show_all
             .set_visible(thumbs.len() > THUMBS_SHOWN);
-        self.show_all_button.set_label(&if self.show_all.get() {
+        self.wallpaper.show_all.set_label(&if self.show_all.get() {
             "Show fewer".to_string()
         } else {
             format!("Show all {}", thumbs.len())
         });
         drop(thumbs);
         if let Some(w) = &shown {
-            let index = WallpaperMode::ALL.iter().position(|m| *m == w.mode);
-            self.mode.set_selected(index.unwrap_or(0) as u32);
+            self.wallpaper
+                .mode
+                .set_selected(index_of(&WallpaperMode::ALL, w.mode));
         }
         form::set_source(
             &self.status,
@@ -200,19 +213,6 @@ impl State {
             "System default: the system's wallpaper, automatic mode in aqua on warm greys, full motion, day and night by the sun, night light at 3500 K",
         );
         self.updating.set(false);
-    }
-
-    /// The night light set to "At night" while nothing says when night is:
-    /// by the sun, with no place picked. Day and night is edited in its own
-    /// group, so this follows the store, not only this pane's edits.
-    pub(super) fn sync_night_warning(&self) {
-        let (night, daylight) = store::with(|s| (s.night_light(), s.daylight()));
-        self.night_warning.set_visible(
-            night.enabled
-                && night.schedule == NightSchedule::Sun
-                && !daylight.fixed_times
-                && daylight.place().is_none(),
-        );
     }
 
     /// The wallpaper on screen stands for a video, as far as the last scan
@@ -230,22 +230,28 @@ impl State {
         let was = self.updating.replace(true);
         let video = self.shows_video();
         let look = store::with(|s| s.look());
-        self.speed_row.set_visible(video);
-        self.speed
+        self.wallpaper.speed_row.set_visible(video);
+        self.wallpaper
+            .speed
             .set_selected(speed_index(look.video_speed) as u32);
-        self.on_battery_row.set_visible(self.has_battery.get());
+        self.wallpaper
+            .on_battery_row
+            .set_visible(self.has_battery.get());
         if self.on_battery_video.get() != Some(video) {
             let labels: Vec<&str> = on_battery_choices(video)
                 .iter()
                 .map(|o| on_battery_label(*o, video))
                 .collect();
-            self.on_battery
+            self.wallpaper
+                .on_battery
                 .set_model(Some(&gtk4::StringList::new(&labels)));
-            self.on_battery_row
+            self.wallpaper
+                .on_battery_row
                 .set_tooltip_text(Some(on_battery_hint(video)));
             self.on_battery_video.set(Some(video));
         }
-        self.on_battery
+        self.wallpaper
+            .on_battery
             .set_selected(on_battery_index(look.wallpaper_on_battery, video));
         self.updating.set(was);
     }
@@ -259,11 +265,12 @@ impl State {
         let look = store::with(|s| s.look());
         let sample: Option<Sample> = posture_ui::theme::wallpaper::read().and_then(|(s, _)| s);
         let hues = sample.as_ref().map(Sample::hues).unwrap_or_default();
-        self.colour_row
+        self.colour
+            .colour_row
             .set_visible(look.tint != Tint::Off && !hues.is_empty());
         let mut colours = self.colours.borrow_mut();
         if colours.0 != hues {
-            posture_ui::ui::clear_children(&self.colour_box);
+            posture_ui::ui::clear_children(&self.colour.colour_box);
             colours.1.clear();
             if let Some(sample) = &sample {
                 let mut first: Option<gtk4::ToggleButton> = None;
@@ -283,7 +290,7 @@ impl State {
                         store::edit::<Look>(|l| l.tint_colour = rank as u8);
                         state.sync();
                     });
-                    self.colour_box.append(&button);
+                    self.colour.colour_box.append(&button);
                     colours.1.push((button, dot));
                 }
             }
@@ -401,7 +408,7 @@ impl State {
                 this.pick(path.clone());
             });
         }
-        self.grid.append(&button);
+        self.wallpaper.grid.append(&button);
         self.thumbs.borrow_mut().push(ThumbEntry {
             path: path.clone(),
             button,

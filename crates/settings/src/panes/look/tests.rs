@@ -1,10 +1,12 @@
 //! The choices and the video speeds.
 
 use posture_model::schema::OnBattery;
+use posture_model::store::Look;
 
-use super::choices::{on_battery_index, on_battery_label, speed_index};
-
-use super::*;
+use super::choices::{
+    on_battery_choices, on_battery_hint, on_battery_index, on_battery_label, speed_index,
+    speed_label,
+};
 
 /// A still offers only what does something to it: no change, or black;
 /// a video all three.
