@@ -89,13 +89,16 @@ impl Session {
         let given = std::env::var_os("POSTURE_APP_DIRS")
             .map(|d| std::env::split_paths(&d).collect::<Vec<_>>());
         let system = var("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+        let dirs = given.unwrap_or_else(|| {
+            home.into_iter()
+                .chain(std::env::split_paths(&system))
+                .map(|d| d.join("applications"))
+                .collect()
+        });
+        let path = std::env::var_os("PATH").unwrap_or_default();
         Session {
-            dirs: given.unwrap_or_else(|| {
-                home.into_iter()
-                    .chain(std::env::split_paths(&system))
-                    .map(|d| d.join("applications"))
-                    .collect()
-            }),
+            path: program_dirs(std::env::split_paths(&path), &dirs),
+            dirs,
             desktops: var("XDG_CURRENT_DESKTOP")
                 .map(|d| d.split(':').map(str::to_string).collect())
                 .unwrap_or_default(),
@@ -104,15 +107,19 @@ impl Session {
                 .or_else(|| var("LANG"))
                 .map(|l| locale_suffixes(&l))
                 .unwrap_or_default(),
-            path: search_path(),
         }
     }
 }
 
-fn search_path() -> Vec<PathBuf> {
-    std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).collect())
-        .unwrap_or_default()
+/// Where an installed program may be: `path`, then the `bin` beside each
+/// `share/applications` in `apps`. The compositor starts the apps, and a
+/// service's PATH can be shorter than its: without the user's own profile
+/// here, `TryExec` hid the apps installed there.
+fn program_dirs(path: impl Iterator<Item = PathBuf>, apps: &[PathBuf]) -> Vec<PathBuf> {
+    let beside = apps
+        .iter()
+        .filter_map(|d| Some(d.parent()?.parent()?.join("bin")));
+    path.chain(beside).collect()
 }
 
 /// `sv_SE.UTF-8@euro` as the suffixes a desktop entry may use, in the
@@ -529,7 +536,7 @@ pub fn launch(id: &str) -> Result<(), String> {
         .or_else(|| of(&refresh()))
         .ok_or_else(|| format!("no application {id}"))?;
     let preferred = std::env::var("TERMINAL").ok();
-    let terminal = terminal(&search_path(), preferred.as_deref());
+    let terminal = terminal(&Session::current().path, preferred.as_deref());
     if app.terminal && terminal.is_empty() {
         return Err(format!("{id} needs a terminal, and none was found"));
     }
@@ -662,6 +669,32 @@ mod tests {
             .map(|a| (a.id.as_str(), a.name.as_str()))
             .collect();
         assert_eq!(got, [("kde-c.desktop", "C"), ("a.desktop", "Mine")]);
+    }
+
+    #[test]
+    fn an_app_whose_program_is_only_in_its_own_profile_shows() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("posture-profile-{}", std::process::id()));
+        let (apps, bin) = (root.join("share/applications"), root.join("bin"));
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        for name in ["music", "gone"] {
+            let entry = format!(
+                "[Desktop Entry]\nType=Application\nName={name}\nTryExec={name}\nExec={name} %U\n"
+            );
+            std::fs::write(apps.join(format!("{name}.desktop")), entry).unwrap();
+        }
+        std::fs::write(bin.join("music"), "").unwrap();
+        std::fs::set_permissions(bin.join("music"), PermissionsExt::from_mode(0o755)).unwrap();
+        let dirs = vec![apps];
+        let found = scan(&Session {
+            path: program_dirs(std::iter::empty(), &dirs),
+            dirs,
+            ..session()
+        });
+        std::fs::remove_dir_all(&root).unwrap();
+        let names: Vec<_> = found.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["music"]);
     }
 
     #[test]
