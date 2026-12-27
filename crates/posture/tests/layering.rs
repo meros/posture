@@ -1,5 +1,5 @@
 //! The layering docs/DEVELOPMENT.md writes down, checked against every crate's
-//! Cargo.toml (docs/ARCHITECTURE.md finding 8, "The order" step 7).
+//! Cargo.toml (docs/ARCHITECTURE.md "The layers").
 //!
 //! Four rules:
 //!
@@ -10,7 +10,7 @@
 //! 2. No GTK below the view layer, which starts at `base-gtk`: the crates
 //!    before it in the Foundation row and the whole Services row take no
 //!    gtk4, gdk4 or layer shell; the crates before it take no glib or gio
-//!    either (the pure core, docs/ARCHITECTURE.md "Structure").
+//!    either (the pure core).
 //! 3. The crates in `GTK_FREE` do not reach GTK through our own crates
 //!    either: the processes they run as draw nothing.
 //! 4. No settings pane (a module in `crates/settings/src/panes/`) uses another.
@@ -27,11 +27,7 @@ use std::path::PathBuf;
 
 /// Upward edges that exist today: (from, to), crate names without the
 /// `posture-` prefix.
-const ALLOWED_UPWARD: &[(&str, &str)] = &[
-    // The bar shows the workspace labels; `label` is later in the Surfaces
-    // row. Moving `label` before `bar` in docs/DEVELOPMENT.md is the fix.
-    ("bar", "label"),
-];
+const ALLOWED_UPWARD: &[(&str, &str)] = &[];
 
 /// GTK (gtk4, gdk4, layer shell) below the view layer, today.
 const ALLOWED_GTK: &[(&str, &str)] = &[
@@ -285,7 +281,7 @@ fn crates_depend_only_on_earlier_layers_and_gtk_stays_above_the_core() {
 
     assert!(
         errors.is_empty(),
-        "layering (docs/DEVELOPMENT.md \"Code layout\", docs/ARCHITECTURE.md \"Structure\"):\n  {}",
+        "layering (docs/DEVELOPMENT.md \"Code layout\", docs/ARCHITECTURE.md \"The layers\"):\n  {}",
         errors.join("\n  ")
     );
 }

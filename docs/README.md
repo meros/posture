@@ -15,6 +15,7 @@ December 2026, and commits and issues from before then use that name.
 | [RELEASE_NOTES.md](RELEASE_NOTES.md) | Changes in each release, and what a version number means |
 | [TOUR.md](TOUR.md) | Pictures of the parts that the README does not show |
 | [COMMANDS.md](COMMANDS.md) | What each `posture` command does |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | How the code is built: processes, layers, where state lives, and where to change what |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | The render harness, the checks and the crate layout |
 | [design-system.md](design-system.md) | Tokens, modes, the wallpaper tint, glass, contrast, components, enforcement |
 | [MOTION.md](MOTION.md) | Motion tokens and what each duration means |
@@ -32,7 +33,6 @@ December 2026, and commits and issues from before then use that name.
 
 | Document | Covers |
 |---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | A review of the code's structure, the target and the order to get there |
 | [ROADMAP.md](ROADMAP.md) | What is next (ranked), and what was rejected and why |
 
 ## Tools
