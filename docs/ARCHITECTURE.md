@@ -66,7 +66,7 @@ weakly.
    (`glib::DateTime`). So `idle`, "no GTK" in `main.rs`, links GTK, and no
    crate but `tokens` is a pure, GTK-free model.
 9. **Lopsided crates.** `ui` is 16.7k lines and every view crate rebuilds
-   when it changes; the crash reporter lives in `screenshot`.
+   when it changes; the crash reporter is now `quality`.
 10. **The config contract is half migrated.** Three files come from Nix
     (`/etc/posture/{switch-user,glass,settings}.json`), unversioned and
     unschema'd; nine tables are still held by hand in both repos and policed
@@ -220,8 +220,8 @@ Each step is shippable alone and makes the next cheaper.
    18.3 MB before, 6.5 MB after; anonymous memory 4.7 MB and 1.1 MB). The
    logger and the panic hook moved to
    `base-core` for it. `ambient` keeps GTK: its curtain is a layer surface
-   and it reads the theme from `ui`. *Left:* cargo-deny; `quality` out of
-   `screenshot`; splitting `ui`; `fp-agent` and the other GTK-free verbs
+   and it reads the theme from `ui`. *Left:* cargo-deny;
+   splitting `ui`; `fp-agent` and the other GTK-free verbs
    still run in the big binary.
 8. **Schema'd, versioned config** (M), then the guarded tables one by one.
 9. **Adversarial and nightly** (M): property tests and D-Bus contract tests

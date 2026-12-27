@@ -291,7 +291,7 @@ and Bar tabs is `nix <section>` into the clipboard.
   or wl-mirror), the PipeWire graph through `pw-dump --monitor`
   (`services/capture.rs`: a portal screen-cast stream, a running camera)
   and the sound server's recorders. Capture is read at the moment of the
-  shot (`screenshot/deliver.rs`, `screenshot/mod.rs`).
+  shot (`crates/screenshot/src/deliver.rs`, `lib.rs`).
 - **Launcher** is read on every query (`launcher::sources`), so a switch
   applies to the next key typed. The ranking history is not a setting: it
   lives in `$XDG_STATE_HOME/posture/launcher-frecency.json`, and Forget

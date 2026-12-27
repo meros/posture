@@ -11,7 +11,7 @@
 //! is margins from the edges it is anchored to, and a drag inside it loses
 //! track of the pointer as soon as the surface moves under it. So the move
 //! is a placement instead, the way the region selector picks a rectangle
-//! (`posture_screenshot::screenshot::select`): one sheet per screen, with
+//! (`posture_screenshot::select`): one sheet per screen, with
 //! no glass (`Namespace::PinSpot`), where pointer coordinates are the
 //! screen's own and stay put. The outline follows the pointer, kept a margin
 //! from the edges and snapped to that margin when it is close, and a click

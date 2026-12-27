@@ -18,6 +18,7 @@ posture-displays.workspace = true
 posture-ambient.workspace = true
 posture-jump.workspace = true
 posture-screenshot.workspace = true
+posture-quality.workspace = true
 posture-auth-card.workspace = true
 posture-polkit.workspace = true
 posture-notifications.workspace = true

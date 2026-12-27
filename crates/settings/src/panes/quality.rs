@@ -1,5 +1,5 @@
 //! The Quality tab: the problem reports and crashes on this computer
-//! (`posture_screenshot::quality::store`), each to open, to copy the path of
+//! (`posture_quality::store`), each to open, to copy the path of
 //! (for an agent on this machine) or to delete.
 //!
 //! The folder is read when the tab maps and every two seconds while it is
@@ -13,7 +13,7 @@ use std::time::Duration;
 use gtk4::prelude::*;
 
 use posture_base_core::fmt::{Ago, ago};
-use posture_screenshot::quality::{
+use posture_quality::{
     report,
     store::{self, Entry, Kind, Saved},
 };

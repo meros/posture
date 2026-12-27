@@ -99,8 +99,8 @@ fn main() {
         // picker of its own to fall back on.
         Some("share") => posture_share::run(args),
         // What systemd's OnFailure= runs when the panel dies: collect, sign,
-        // save on this computer (crates/screenshot/src/quality/crash.rs). No GTK.
-        Some("crash-report") => posture_screenshot::quality::crash::run(args),
+        // save on this computer (crates/quality/src/crash.rs). No GTK.
+        Some("crash-report") => posture_quality::crash::run(args),
         // The labels the bar draws for the named workspaces, as JSON. No GTK.
         Some("workspace-labels") => posture_base_core::sway::workspace::labels_cli(args),
         // Dev-only: render one component (or the whole panel) in a plain window

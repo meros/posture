@@ -16,7 +16,7 @@ use std::sync::Mutex;
 use log::{Level, LevelFilter, Log, Metadata, Record};
 
 /// How many lines the ring holds. A report takes the last
-/// `LOG_LINES` (crates/screenshot/src/quality/mod.rs).
+/// `LOG_LINES` (crates/quality/src/mod.rs).
 const CAPACITY: usize = 200;
 
 static LINES: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());

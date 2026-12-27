@@ -1301,7 +1301,7 @@ dependencies = [
  "posture-idle",
  "posture-lock",
  "posture-polkit",
- "posture-screenshot",
+ "posture-quality",
  "posture-share",
  "posture-switch-user",
  "toml",
@@ -1352,6 +1352,7 @@ dependencies = [
  "posture-osd",
  "posture-panel",
  "posture-polkit",
+ "posture-quality",
  "posture-screenshot",
  "posture-settings",
  "posture-share",
@@ -1742,6 +1743,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "posture-quality"
+version = "0.1.0"
+dependencies = [
+ "glib",
+ "gtk4",
+ "gtk4-layer-shell",
+ "libc",
+ "log",
+ "posture-base-core",
+ "posture-base-gtk",
+ "posture-notifyd",
+ "posture-screenshot",
+ "posture-tokens",
+ "posture-ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "posture-screenshot"
 version = "0.1.0"
 dependencies = [
@@ -1753,14 +1773,11 @@ dependencies = [
  "libc",
  "log",
  "posture-base-core",
- "posture-base-gtk",
  "posture-jump",
  "posture-model",
  "posture-notifyd",
  "posture-tokens",
  "posture-ui",
- "serde",
- "serde_json",
  "wayland-client",
  "wayland-protocols",
  "wayland-server",
@@ -1783,7 +1800,7 @@ dependencies = [
  "posture-jump",
  "posture-launcher",
  "posture-model",
- "posture-screenshot",
+ "posture-quality",
  "posture-settings-kit",
  "posture-system",
  "posture-tokens",

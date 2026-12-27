@@ -14,10 +14,10 @@ Settings → Quality: open, copy the path, delete
 
 | Part | Where |
 |---|---|
-| The report card | `crates/screenshot/src/quality/report.rs` |
-| The text of a report and a crash | `crates/screenshot/src/quality/body.rs` |
-| The folders: writing, counting, the limit | `crates/screenshot/src/quality/store.rs` |
-| Crash signature, `crash-report` | `crates/screenshot/src/quality/crash.rs` |
+| The report card | `crates/quality/src/report.rs` |
+| The text of a report and a crash | `crates/quality/src/body.rs` |
+| The folders: writing, counting, the limit | `crates/quality/src/store.rs` |
+| Crash signature, `crash-report` | `crates/quality/src/crash.rs` |
 | The panic hook | `crates/base-core/src/panics.rs` |
 | The log tail a report attaches | `crates/base-core/src/logring.rs` |
 | The tab | `crates/settings/src/panes/quality.rs` |

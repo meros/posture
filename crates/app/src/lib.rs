@@ -333,9 +333,9 @@ fn dispatch(
                 // Drag a rectangle on the frozen screen, and pin that
                 // piece of the window under it.
                 PinAction::SelectRegion => {
-                    posture_screenshot::screenshot::select::region(
+                    posture_screenshot::select::region(
                         app,
-                        posture_screenshot::screenshot::select::Mode::Region,
+                        posture_screenshot::select::Mode::Region,
                         move |selection| {
                             let Some(selection) = selection else { return };
                             let Some(area) = selection.area else { return };
@@ -364,15 +364,15 @@ fn dispatch(
             }
         }
         PanelCommand::Screenshot(kind) => {
-            let shot = posture_screenshot::screenshot::Shot::parse(kind.as_deref());
+            let shot = posture_screenshot::Shot::parse(kind.as_deref());
             ensure_built(app, state, |st| st.built);
-            posture_screenshot::screenshot::take(app, store, shot);
+            posture_screenshot::take(app, store, shot);
         }
         PanelCommand::Report(area) => {
             // A screenshot and a description, on their way to an issue.
-            let area = posture_screenshot::quality::report::Area::parse(area.as_deref());
+            let area = posture_quality::report::Area::parse(area.as_deref());
             ensure_built(app, state, |st| st.built);
-            posture_screenshot::quality::report::start(app, store, area);
+            posture_quality::report::start(app, store, area);
         }
         PanelCommand::Census { windows } => {
             // Printed to the caller's terminal, not the journal.
@@ -625,9 +625,9 @@ pub fn run() {
         // Screenshot card buttons (Annotate / Open / Delete). Registered on
         // activate rather than startup because the editor needs the
         // application to parent its window to.
-        posture_screenshot::screenshot::install(app, &store_activate);
-        // The report notification's Open button (crates/screenshot/src/quality/report.rs).
-        posture_screenshot::quality::report::install(&store_activate);
+        posture_screenshot::install(app, &store_activate);
+        // The report notification's Open button (crates/quality/src/report.rs).
+        posture_quality::report::install(&store_activate);
 
         // ── Native bar (one card per output, crates/bar/src/) ──────────────────────
         // In-process hosting: the start button toggles the panel

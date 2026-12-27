@@ -41,6 +41,7 @@ posture-displays = { path = "crates/displays" }
 posture-ambient = { path = "crates/ambient" }
 posture-jump = { path = "crates/jump" }
 posture-screenshot = { path = "crates/screenshot" }
+posture-quality = { path = "crates/quality" }
 posture-fp = { path = "crates/fp" }
 posture-switch-user = { path = "crates/switch-user" }
 posture-auth-card = { path = "crates/auth-card" }
@@ -99,7 +100,7 @@ khronos-egl = { version = "6", features = ["static", "1_5"] }
 glow = "0.18"
 
 # Symbols stay in a release build (the default strip removes debug info
-# only), so a crash's frames have function names (crates/screenshot/src/quality/crash.rs).
+# only), so a crash's frames have function names (crates/quality/src/crash.rs).
 # Line tables are left out: they cost 43 MB for posture's own code.
 [profile.release]
 strip = "debuginfo"
