@@ -9,7 +9,8 @@
 //! The frames are cut on the GPU to the tile's size, every one the screen
 //! shows. The screen this page is on has these pictures in it, so a frame
 //! there is damage that asks for the next; it ends once a frame looks as
-//! the last did (`gpu::Drawn::Same`), a few in. They come only while the canvas is on screen: from [`SETTLE`] after it maps
+//! the last did (`gpu::Drawn::Same`, `gpu::SCREEN_SLACK`), a few in. They
+//! come only while the canvas is on screen: from [`SETTLE`] after it maps
 //! (a tab flicked past starts no capture) until it unmaps. An
 //! output not on yet (switched on in the draft, not applied) has nothing to
 //! show and keeps the plain ground with its name.
