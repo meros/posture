@@ -10,9 +10,14 @@
 //! The directories are the bases, without `posture` under them, because
 //! not every caller's file is under that name (the elephant
 //! socket, mpvpaper's socket).
+//!
+//! A test program gets a home of its own in the temporary folder, whatever
+//! the environment says ([`in_test`]): a test that changes the live settings
+//! saves them, and once deleted the settings of the person who ran it.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// `$HOME`.
 pub fn home() -> Option<PathBuf> {
@@ -179,7 +184,30 @@ pub fn clone_dir(home: &Path) -> PathBuf {
 }
 
 fn env(name: &str) -> Option<OsString> {
+    if in_test() {
+        match name {
+            "HOME" => return Some(test_home().into()),
+            "XDG_CONFIG_HOME" | "XDG_STATE_HOME" | "XDG_CACHE_HOME" => return None,
+            _ => {}
+        }
+    }
     std::env::var_os(name)
+}
+
+/// Whether this process is a test program. Read from where it lies, because
+/// `cfg(test)` holds only in the crate under test, not in this one below it:
+/// cargo builds test programs into `deps`, and the ones people run beside it.
+fn in_test() -> bool {
+    static IN_TEST: OnceLock<bool> = OnceLock::new();
+    *IN_TEST.get_or_init(|| {
+        std::env::current_exe()
+            .is_ok_and(|exe| exe.parent().is_some_and(|dir| dir.ends_with("deps")))
+    })
+}
+
+/// The home of a test program: its own, and not there until something is saved.
+fn test_home() -> PathBuf {
+    std::env::temp_dir().join(format!("posture-test-home-{}", std::process::id()))
 }
 
 /// The variable, when set and not empty.
@@ -237,6 +265,16 @@ mod tests {
                 .find(|(k, _)| *k == name)
                 .map(|(_, v)| OsString::from(v))
         }
+    }
+
+    #[test]
+    fn a_test_never_gets_the_users_folders() {
+        let own = test_home();
+        for dir in [home(), config_dir(), state_dir(), cache_dir()] {
+            let dir = dir.unwrap();
+            assert!(dir.starts_with(&own), "{}", dir.display());
+        }
+        assert!(expand_home("~/Pictures").starts_with(&own));
     }
 
     #[test]

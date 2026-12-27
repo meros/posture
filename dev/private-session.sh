@@ -20,9 +20,10 @@
 #   its writes stay here. The wallpaper's colours are in that cache, and
 #   every posture process reads them. An XDG_CACHE_HOME or XDG_STATE_HOME
 #   that is not the default is the caller's own, and is kept.
-#
-# The settings (XDG_CONFIG_HOME) are the harness's to choose: the renders
-# show the user's.
+# - The panel's settings, as a copy: a render shows the user's, and a key it
+#   sends (PSTR_KEYS) can change one, which the running panel would follow.
+#   The rest of ~/.config is linked. An XDG_CONFIG_HOME that is not the
+#   default is the caller's own, and is kept.
 #
 # PSTR_LIVE=1 links the session's sound server and elephant into the
 # runtime directory, for a picture that needs their rows. What the harness
@@ -58,7 +59,7 @@ if [ -z "${PSTR_SESSION:-}" ]; then
 </busconfig>
 XML
 
-  _ps_cache="$HOME/.cache" _ps_state="$HOME/.local/state"
+  _ps_cache="$HOME/.cache" _ps_state="$HOME/.local/state" _ps_config="$HOME/.config"
   if [ "${XDG_CACHE_HOME:-$_ps_cache}" = "$_ps_cache" ]; then
     cp -r "$_ps_cache/posture" "$PSTR_SESSION/cache/" 2>/dev/null
     # The compiled shaders and the font index stay warm: a cold one is
@@ -73,6 +74,16 @@ XML
     # Not the user's problem reports: private, and no part of a picture.
     rm -rf "$PSTR_SESSION/state/posture/reports"
     export XDG_STATE_HOME="$PSTR_SESSION/state"
+  fi
+  if [ "${XDG_CONFIG_HOME:-$_ps_config}" = "$_ps_config" ]; then
+    mkdir "$PSTR_SESSION/user-config"
+    for _ps_d in "$_ps_config"/* "$_ps_config"/.[!.]*; do
+      [ -e "$_ps_d" ] && [ "${_ps_d##*/}" != posture ] && ln -s "$_ps_d" "$PSTR_SESSION/user-config/"
+    done
+    if [ -e "$_ps_config/posture" ]; then
+      cp -rL "$_ps_config/posture" "$PSTR_SESSION/user-config/" || exit 2
+    fi
+    export XDG_CONFIG_HOME="$PSTR_SESSION/user-config"
   fi
   if [ -n "${PSTR_LIVE:-}" ]; then
     _ps_live="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"

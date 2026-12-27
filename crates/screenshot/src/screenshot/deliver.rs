@@ -26,13 +26,13 @@ use super::capture::Image;
 /// `~/Pictures/Screenshots`, which matches what the panel button wrote
 /// before, so an existing folder keeps growing rather than being orphaned.
 fn directory() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
+    let home = posture_base_core::paths::home().unwrap_or_else(|| "/tmp".into());
     let folder = posture_model::store::current().capture().folder;
     if folder.is_empty() {
-        return Path::new(&home).join("Pictures/Screenshots");
+        return home.join("Pictures/Screenshots");
     }
     match folder.strip_prefix("~/") {
-        Some(rest) => Path::new(&home).join(rest),
+        Some(rest) => home.join(rest),
         None => PathBuf::from(folder),
     }
 }

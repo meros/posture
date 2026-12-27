@@ -15,7 +15,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -42,8 +42,9 @@ struct Active {
 
 /// Where video recordings land.
 fn video_directory() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
-    Path::new(&home).join("Videos/Recordings")
+    posture_base_core::paths::home()
+        .unwrap_or_else(|| "/tmp".into())
+        .join("Videos/Recordings")
 }
 
 fn stamp() -> String {

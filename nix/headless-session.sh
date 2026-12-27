@@ -15,13 +15,13 @@
 _hs_tmp="${TMPDIR:-/tmp}"
 export XDG_RUNTIME_DIR="$_hs_tmp/xdg-runtime"
 mkdir -p -m 700 "$XDG_RUNTIME_DIR"
-# The build user's HOME (/homeless-shelter) is not writable, and GTK and
-# fontconfig want a cache.
-if ! [ -w "${HOME:-/nonexistent}" ]; then
-  export HOME="$_hs_tmp/home"
-  mkdir -p "$HOME"
-fi
-export XDG_CACHE_HOME="$HOME/.cache" XDG_CONFIG_HOME="$HOME/.config"
+# A home of its own, and every folder a program saves in under it: a test once
+# deleted the settings of the person who ran it. Cargo keeps its own folder.
+export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+export HOME="$_hs_tmp/home"
+export XDG_CONFIG_HOME="$HOME/.config" XDG_STATE_HOME="$HOME/.local/state"
+export XDG_CACHE_HOME="$HOME/.cache" XDG_DATA_HOME="$HOME/.local/share"
+mkdir -p "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
 
 export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
 export GDK_BACKEND=wayland GSK_RENDERER=cairo GTK_A11Y=none

@@ -289,10 +289,11 @@ pub(super) mod tests {
         dir
     }
 
-    /// True in a child process that runs only the test `name`, with a home
-    /// and a state folder of its own, nothing on PATH and, where the kernel
-    /// lets a user make one, a network namespace with no way out. In the
-    /// parent, runs that child, checks that it passed, and is false.
+    /// True in a child process that runs only the test `name`, with a
+    /// temporary folder of its own (its home is in there), nothing on PATH
+    /// and, where the kernel lets a user make one, a network namespace with no
+    /// way out. In the parent, runs that child, checks that it passed, and is
+    /// false.
     pub fn offline(name: &str) -> bool {
         use std::os::unix::process::CommandExt;
         const CHILD: &str = "POSTURE_TEST_OFFLINE";
@@ -306,8 +307,7 @@ pub(super) mod tests {
             .args([name, "--nocapture"])
             .env_clear()
             .envs([(CHILD, "1"), ("PATH", "/var/empty")])
-            .env("HOME", &home)
-            .env("XDG_STATE_HOME", home.join("state"));
+            .env("TMPDIR", &home);
         // SAFETY: unshare is async-signal-safe and touches no memory.
         unsafe {
             child.pre_exec(|| {
