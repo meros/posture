@@ -2,7 +2,7 @@
 
 Pins, the bar's peek, the Helm's window results, the Displays page and the
 share chooser show windows and screens live. The code is `crates/jump`:
-`live.rs` (the capture worker), `gpu.rs` (the average on the GPU), `pace.rs`
+`live.rs` (the capture worker, with `live/`), `gpu.rs` (the average on the GPU), `pace.rs`
 (when the next picture is asked for), `feed.rs` (views shared by several
 pictures) and `card.rs` (the widget).
 
