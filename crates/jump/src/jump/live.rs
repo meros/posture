@@ -57,6 +57,8 @@ mod tests;
 
 use events::State;
 use source::Sent;
+// For the tests of `gpu.rs`.
+#[cfg(test)]
 pub(super) use source::out_size;
 
 /// One view's frame, averaged to the size its picture is drawn at.
