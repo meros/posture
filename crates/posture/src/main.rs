@@ -18,7 +18,25 @@ fn exec_idle() {
     );
 }
 
+/// `posture 0.1.0 (0123456789ab)`; a `cargo build` has no commit.
+fn version(rev: Option<&'static str>) -> String {
+    posture_base_core::build::set_rev(rev);
+    let version = env!("CARGO_PKG_VERSION");
+    match posture_base_core::build::rev() {
+        Some(_) => format!(
+            "posture {version} ({})",
+            posture_base_core::build::short_rev()
+        ),
+        None => format!("posture {version}"),
+    }
+}
+
 fn main() {
+    // Before the logger, the panic note and the settings: it only prints.
+    if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V")) {
+        println!("{}", version(option_env!("POSTURE_REV")));
+        return;
+    }
     // Allocator arenas and the Vulkan drivers to load, while the process is
     // still one thread (crates/base-core/src/process_tune.rs).
     posture_base_core::process_tune::init();

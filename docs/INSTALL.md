@@ -45,6 +45,21 @@ itself. On sway and SwayFX the cards are plain and opaque.
 Do not give Posture your own nixpkgs with `follows` at first: it is built and
 tested with the one in its lock file.
 
+### Stay on a release
+
+`github:meros/posture` is the newest `main`. A tag from the [list of
+releases](https://github.com/meros/posture/releases) keeps you on that
+version:
+
+```nix
+inputs.posture.url = "github:meros/posture/<tag>";
+```
+
+A tag never moves, so `nix flake update` changes nothing then. To update, read
+"What you must do" in the [release notes](RELEASE_NOTES.md), write the new tag
+and rebuild. Poise has tags of its own; the notes say which two were tested
+together. `posture --version` says what is installed.
+
 ### If you have a sway config of your own
 
 Posture starts with systemd's `graphical-session.target`. Sway's default

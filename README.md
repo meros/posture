@@ -108,6 +108,9 @@ Only NixOS is supported. Posture installs with a NixOS module, on `nixos-unstabl
 }
 ```
 
+This follows the newest `main`. To stay on a [release](https://github.com/meros/posture/releases), put
+its tag at the end: `github:meros/posture/<tag>`.
+
 Use Poise's module in place of sway's if you want Poise. Then run `sudo nixos-rebuild switch`, log
 out and log in again.
 
@@ -155,6 +158,7 @@ You can read the full roadmap in [docs/ROADMAP.md](docs/ROADMAP.md).
 | Page | What it answers |
 | --- | --- |
 | [docs/INSTALL.md](docs/INSTALL.md) | Installing, updating, going back, and what to do when something is wrong |
+| [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) | Changes in each release, and what a version number means |
 | [docs/TOUR.md](docs/TOUR.md) | More pictures: audio, Bluetooth, power, settings and more |
 | [docs/COMMANDS.md](docs/COMMANDS.md) | What each `posture` command does |
 | [docs/SETTINGS.md](docs/SETTINGS.md) | How to change Posture's settings in the shell or from scripts |
