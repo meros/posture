@@ -246,7 +246,8 @@ and Bar tabs is `nix <section>` into the clipboard.
   specific match wins (an exact serial over make and model over a
   connector), the earlier of equals; the profile on screen stays while it
   still matches. It matches again only when the set of connected outputs
-  changes, when the profiles change, and after `swaymsg reload`. Every
+  changes, when the profiles change, and after `swaymsg reload` (also when
+  the config's layout arrives up to 5 s after the reload was heard). Every
   configuration is tested before it is applied; one the compositor refuses
   leaves the outputs as they were and posts a notification. An output no
   profile names and the compositor left at scale 1 gets a scale from its
