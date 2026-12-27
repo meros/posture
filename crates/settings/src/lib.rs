@@ -30,11 +30,14 @@ mod index_tests;
 mod panes;
 pub mod window;
 
-use std::cell::OnceCell;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use gtk4::prelude::*;
 
 use posture_host::Host;
+
+use panes::{Demo, View};
 
 /// Which sidebar group a pane sits in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -64,6 +67,7 @@ struct Pane {
     prefixes: &'static [&'static str],
     /// The pane's rows, for the search index (`posture_settings_kit::search::Entry`).
     search: &'static [posture_settings_kit::search::Entry],
+    build: fn() -> Rc<dyn View>,
 }
 
 static PANES: [Pane; 10] = [
@@ -76,6 +80,7 @@ static PANES: [Pane; 10] = [
             ":look", ":appear", ":wall", ":bg", ":paper", ":motion", ":theme",
         ],
         search: panes::look::SEARCH,
+        build: || Rc::new(panes::look::LookPane::new()),
     },
     Pane {
         name: "glass",
@@ -84,6 +89,7 @@ static PANES: [Pane; 10] = [
         group: Group::Settings,
         prefixes: &[":glass", ":material"],
         search: panes::glass::SEARCH,
+        build: || Rc::new(panes::glass::GlassPane::new()),
     },
     Pane {
         name: "idle",
@@ -94,6 +100,7 @@ static PANES: [Pane; 10] = [
             ":idle", ":lock", ":timeout", ":sleep", ":sudo", ":elevate", ":admin",
         ],
         search: panes::idle::SEARCH,
+        build: || Rc::new(panes::idle::IdlePane::new()),
     },
     Pane {
         name: "bar",
@@ -102,6 +109,7 @@ static PANES: [Pane; 10] = [
         group: Group::Settings,
         prefixes: &[":bar", ":clock", ":osd", ":pins"],
         search: panes::bar::SEARCH,
+        build: || Rc::new(panes::bar::BarPane::new()),
     },
     Pane {
         name: "input",
@@ -117,6 +125,7 @@ static PANES: [Pane; 10] = [
             ":keys",
         ],
         search: panes::input::SEARCH,
+        build: || Rc::new(panes::input::InputPane::new()),
     },
     Pane {
         name: "alerts",
@@ -125,6 +134,7 @@ static PANES: [Pane; 10] = [
         group: Group::Settings,
         prefixes: &[":alerts", ":shot", ":capture"],
         search: panes::alerts::SEARCH,
+        build: || Rc::new(panes::alerts::AlertsPane::new()),
     },
     Pane {
         name: "launcher",
@@ -133,6 +143,7 @@ static PANES: [Pane; 10] = [
         group: Group::Settings,
         prefixes: &[":launch", ":search"],
         search: panes::launcher::SEARCH,
+        build: || Rc::new(panes::launcher::LauncherPane::new()),
     },
     Pane {
         name: "displays",
@@ -141,6 +152,7 @@ static PANES: [Pane; 10] = [
         group: Group::Settings,
         prefixes: &[":monitor", ":output", ":arrange"],
         search: panes::displays::SEARCH,
+        build: || Rc::new(panes::displays::DisplaysPane::new()),
     },
     Pane {
         name: "system",
@@ -150,6 +162,7 @@ static PANES: [Pane; 10] = [
         group: Group::Machine,
         prefixes: panes::system::PREFIXES,
         search: panes::system::SEARCH,
+        build: || Rc::new(panes::system::SystemPane::new()),
     },
     Pane {
         name: "quality",
@@ -158,6 +171,7 @@ static PANES: [Pane; 10] = [
         group: Group::Machine,
         prefixes: &[":quality", ":report", ":crash"],
         search: panes::quality::SEARCH,
+        build: || Rc::new(panes::quality::QualityPane::new()),
     },
 ];
 
@@ -241,7 +255,7 @@ pub enum Open {
     Search(String),
 }
 
-type OnPage = std::rc::Rc<std::cell::RefCell<Option<Box<dyn Fn(&str)>>>>;
+type OnPage = Rc<RefCell<Option<Box<dyn Fn(&str)>>>>;
 
 pub struct SettingsSection {
     root: gtk4::Box,
@@ -249,7 +263,7 @@ pub struct SettingsSection {
     nav: gtk4::ListBox,
     results: gtk4::ListBox,
     /// Each hit's target (`posture_settings_kit::search::Target::id`), by its row's index.
-    hits: std::cell::RefCell<Vec<String>>,
+    hits: RefCell<Vec<String>>,
     nav_scroller: gtk4::ScrolledWindow,
     results_scroller: gtk4::ScrolledWindow,
     /// The sidebar row of each pane, by stack name.
@@ -264,26 +278,17 @@ pub struct SettingsSection {
     /// Every row that edits the settings file, with its keys and its name,
     /// marked while the file changes it from the system's
     /// (`mark_changed`).
-    marks: std::cell::RefCell<Vec<Mark>>,
+    marks: RefCell<Vec<Mark>>,
     /// Itself, for the handlers a pane gets when it is built.
     me: std::rc::Weak<SettingsSection>,
     // Each pane is built the first time it is shown: all ten at once were
     // about 4 000 widgets, kept for the life of the process, for a surface
     // that is open a few minutes a week and on one pane at a time.
-    look: OnceCell<panes::look::LookPane>,
-    idle: OnceCell<panes::idle::IdlePane>,
-    bar: OnceCell<panes::bar::BarPane>,
-    input: OnceCell<panes::input::InputPane>,
-    alerts: OnceCell<panes::alerts::AlertsPane>,
-    launcher: OnceCell<panes::launcher::LauncherPane>,
-    displays: OnceCell<panes::displays::DisplaysPane>,
-    glass: OnceCell<panes::glass::GlassPane>,
-    system: OnceCell<panes::system::SystemPane>,
-    quality: OnceCell<panes::quality::QualityPane>,
+    built: RefCell<Vec<(&'static str, Rc<dyn View>)>>,
 }
 
 impl SettingsSection {
-    pub fn new() -> std::rc::Rc<Self> {
+    pub fn new() -> Rc<Self> {
         install_search();
 
         let stack = posture_ui::ui::page_stack(
@@ -355,12 +360,12 @@ impl SettingsSection {
         root.append(&posture_ui::ui::separator(gtk4::Orientation::Vertical));
         root.append(&content);
 
-        let this = std::rc::Rc::new_cyclic(|me| SettingsSection {
+        let this = Rc::new_cyclic(|me| SettingsSection {
             root,
             search,
             nav,
             results,
-            hits: std::cell::RefCell::default(),
+            hits: RefCell::default(),
             nav_scroller,
             results_scroller,
             rows,
@@ -368,18 +373,9 @@ impl SettingsSection {
             pane_scroller: scroller,
             title,
             on_page: OnPage::default(),
-            marks: std::cell::RefCell::default(),
+            marks: RefCell::default(),
             me: me.clone(),
-            look: OnceCell::new(),
-            idle: OnceCell::new(),
-            bar: OnceCell::new(),
-            input: OnceCell::new(),
-            alerts: OnceCell::new(),
-            launcher: OnceCell::new(),
-            displays: OnceCell::new(),
-            glass: OnceCell::new(),
-            system: OnceCell::new(),
-            quality: OnceCell::new(),
+            built: RefCell::default(),
         });
         this.wire();
         this.install_marks();
@@ -391,9 +387,9 @@ impl SettingsSection {
     /// the settings file changes it from the system's, and give it a
     /// right-click that puts the system's back, for that row alone. The
     /// pane's Reset does the same for all of it.
-    fn install_marks(self: &std::rc::Rc<Self>) {
+    fn install_marks(self: &Rc<Self>) {
         // Weak: the section holds the root the slot is tied to.
-        let weak = std::rc::Rc::downgrade(self);
+        let weak = Rc::downgrade(self);
         posture_model::store::watch(&self.root, move |_| {
             if let Some(this) = weak.upgrade() {
                 this.mark_changed();
@@ -454,70 +450,12 @@ impl SettingsSection {
         if self.stack.child_by_name(name).is_some() {
             return true;
         }
-        let widget: gtk4::Widget = match name {
-            "look" => self
-                .look
-                .get_or_init(panes::look::LookPane::new)
-                .widget()
-                .clone()
-                .upcast(),
-            "glass" => self
-                .glass
-                .get_or_init(panes::glass::GlassPane::new)
-                .widget()
-                .clone()
-                .upcast(),
-            "idle" => self
-                .idle
-                .get_or_init(panes::idle::IdlePane::new)
-                .widget()
-                .clone()
-                .upcast(),
-            "bar" => self
-                .bar
-                .get_or_init(panes::bar::BarPane::new)
-                .widget()
-                .clone()
-                .upcast(),
-            "input" => self
-                .input
-                .get_or_init(panes::input::InputPane::new)
-                .widget()
-                .clone()
-                .upcast(),
-            "alerts" => self
-                .alerts
-                .get_or_init(panes::alerts::AlertsPane::new)
-                .widget()
-                .clone()
-                .upcast(),
-            "launcher" => self
-                .launcher
-                .get_or_init(panes::launcher::LauncherPane::new)
-                .widget()
-                .clone()
-                .upcast(),
-            "displays" => self
-                .displays
-                .get_or_init(panes::displays::DisplaysPane::new)
-                .widget()
-                .clone()
-                .upcast(),
-            "system" => self
-                .system
-                .get_or_init(panes::system::SystemPane::new)
-                .widget()
-                .clone()
-                .upcast(),
-            "quality" => self
-                .quality
-                .get_or_init(panes::quality::QualityPane::new)
-                .widget()
-                .clone()
-                .upcast(),
-            _ => return false,
+        let Some(pane) = PANES.iter().find(|p| p.name == name) else {
+            return false;
         };
-        self.stack.add_named(&widget, Some(name));
+        let view = (pane.build)();
+        self.stack.add_named(view.widget(), Some(name));
+        self.built.borrow_mut().push((pane.name, view));
         self.mark_pane(name);
         true
     }
@@ -548,9 +486,9 @@ impl SettingsSection {
         }
     }
 
-    fn wire(self: &std::rc::Rc<Self>) {
+    fn wire(self: &Rc<Self>) {
         {
-            let weak = std::rc::Rc::downgrade(self);
+            let weak = Rc::downgrade(self);
             self.nav.connect_row_selected(move |_, row| {
                 let (Some(this), Some(row)) = (weak.upgrade(), row) else {
                     return;
@@ -572,7 +510,7 @@ impl SettingsSection {
             });
         }
         {
-            let weak = std::rc::Rc::downgrade(self);
+            let weak = Rc::downgrade(self);
             self.search.connect_search_changed(move |entry| {
                 if let Some(this) = weak.upgrade() {
                     this.search_for(entry.text().trim());
@@ -581,7 +519,7 @@ impl SettingsSection {
         }
         {
             // Enter takes the first hit; Down walks into the hits.
-            let weak = std::rc::Rc::downgrade(self);
+            let weak = Rc::downgrade(self);
             self.search.connect_activate(move |entry| {
                 let Some(this) = weak.upgrade() else {
                     return;
@@ -596,7 +534,7 @@ impl SettingsSection {
                 }
             });
             let keys = gtk4::EventControllerKey::new();
-            let weak = std::rc::Rc::downgrade(self);
+            let weak = Rc::downgrade(self);
             keys.connect_key_pressed(move |_, key, _, _| {
                 let Some(this) = weak.upgrade() else {
                     return glib::Propagation::Proceed;
@@ -626,7 +564,7 @@ impl SettingsSection {
         for list in [&self.nav, &self.results] {
             let keys = gtk4::EventControllerKey::new();
             keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
-            let weak = std::rc::Rc::downgrade(self);
+            let weak = Rc::downgrade(self);
             keys.connect_key_pressed(move |_, key, _, _| {
                 use gtk4::gdk::Key;
                 let Some(this) = weak.upgrade() else {
@@ -647,7 +585,7 @@ impl SettingsSection {
             list.add_controller(keys);
         }
         {
-            let weak = std::rc::Rc::downgrade(self);
+            let weak = Rc::downgrade(self);
             self.results.connect_row_activated(move |_, row| {
                 if let Some(this) = weak.upgrade() {
                     this.open_hit(row);
@@ -827,37 +765,35 @@ impl SettingsSection {
 
     /// The Displays pane's apply, for the render harness.
     pub fn demo_displays(&self) {
-        self.ensure_pane("displays");
-        if let Some(d) = self.displays.get() {
-            d.demo_apply();
-        }
+        self.demo(Demo::Apply);
     }
 
     /// Every Displays dropdown choice in turn, for the stall script.
     pub fn demo_displays_cycle(&self) {
+        self.demo(Demo::Cycle);
+    }
+
+    fn demo(&self, demo: Demo) {
         self.ensure_pane("displays");
-        if let Some(d) = self.displays.get() {
-            d.demo_cycle();
+        if let Some(displays) = self.view("displays") {
+            displays.demo(demo);
         }
     }
 
-    /// Re-read one pane from what it edits, by its stack name.
+    fn view(&self, name: &str) -> Option<Rc<dyn View>> {
+        let built = self.built.borrow();
+        built
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, view)| view.clone())
+    }
+
     /// Re-read one pane from what it edits, by its stack name, if it is
     /// built (one that is not reads it when it is).
     fn refresh_pane(&self, name: &str) {
-        match name {
-            "look" => self.look.get().map(|p| p.refresh()),
-            "idle" => self.idle.get().map(|p| p.refresh()),
-            "bar" => self.bar.get().map(|p| p.refresh()),
-            "input" => self.input.get().map(|p| p.refresh()),
-            "alerts" => self.alerts.get().map(|p| p.refresh()),
-            "launcher" => self.launcher.get().map(|p| p.refresh()),
-            "displays" => self.displays.get().map(|p| p.refresh()),
-            "glass" => self.glass.get().map(|p| p.refresh()),
-            "system" => self.system.get().map(|p| p.refresh()),
-            "quality" => self.quality.get().map(|p| p.refresh()),
-            _ => None,
-        };
+        if let Some(view) = self.view(name) {
+            view.refresh();
+        }
     }
 
     /// Re-read every built pane from what it edits. Settings refreshes

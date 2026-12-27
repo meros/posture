@@ -38,6 +38,8 @@ use posture_ui::{
     ui::{Kind, Text, Tone},
 };
 
+use super::{Demo, View};
+
 /// How close, in canvas pixels, an edge has to come to another to snap.
 pub(crate) const SNAP: usize = 4;
 /// Logical pixels an arrow key moves an output; with Shift, ten times as far.
@@ -306,10 +308,6 @@ impl DisplaysPane {
         DisplaysPane { pane }
     }
 
-    pub fn widget(&self) -> &gtk4::Box {
-        &self.pane.root
-    }
-
     /// For the render harness (`preview.rs`): move the last output below
     /// the first, as a drag would, and apply it, so the question and the
     /// revert can be seen against a nested compositor.
@@ -406,13 +404,26 @@ impl DisplaysPane {
         }
         go(steps.into_iter());
     }
+}
+
+impl View for DisplaysPane {
+    fn widget(&self) -> &gtk4::Box {
+        &self.pane.root
+    }
 
     /// The panel opened: read the outputs when the tab is next on screen.
-    pub fn refresh(&self) {
+    fn refresh(&self) {
         if self.pane.root.is_mapped() {
             self.pane.read_service();
         } else {
             self.pane.stale.set(true);
+        }
+    }
+
+    fn demo(&self, demo: Demo) {
+        match demo {
+            Demo::Apply => self.demo_apply(),
+            Demo::Cycle => self.demo_cycle(),
         }
     }
 }
@@ -1068,18 +1079,3 @@ pub const SEARCH: &[Entry] = &[
     row("Display", "Adaptive sync", "The refresh follows the frames", &["vrr", "freesync", "gsync", "variable refresh"]),
     row("Profiles", "", "Layouts applied when displays connect", &["profile", "kanshi", "docking", "dock", "external monitor"]),
 ];
-
-#[cfg(test)]
-mod search_anchors {
-    /// Every entry of `SEARCH` names a row this pane builds, and every row
-    /// it builds has an entry.
-    #[test]
-    fn the_search_table_matches_the_rows() {
-        posture_settings_kit::search::anchors::check(
-            "displays",
-            super::SEARCH,
-            &[include_str!("displays.rs")],
-            &["Display"],
-        );
-    }
-}

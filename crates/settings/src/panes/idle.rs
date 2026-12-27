@@ -27,8 +27,10 @@ use posture_model::{
 };
 use posture_settings_kit::{
     form,
-    form::{Durations, dropdown_row, scale_row, section_box, switch_row, time_row},
+    form::{Durations, Toggle, dropdown_row, scale_row, section_box, switch_row, time_row},
 };
+
+use super::View;
 
 /// The rungs each dropdown offers. The saved value is added if it is not
 /// one of them (`form::Durations`).
@@ -156,7 +158,7 @@ struct Clock {
     rungs: Vec<u8>,
 }
 
-/// The short line under a row whose name does not say enough
+/// The short line under a timer whose name does not say enough
 /// (`form::subtitle`).
 fn subtitle_for(label: &str) -> Option<&'static str> {
     Some(match label {
@@ -164,11 +166,6 @@ fn subtitle_for(label: &str) -> Option<&'static str> {
         "Screen off after" => "Counted while the lock screen is up",
         "Screen off on battery" => "A shorter wait on battery",
         "Suspend after" => "On battery only",
-        "Lock when I walk away" => "Uses the presence sensor",
-        "Face for administrator access" => "The camera can answer admin prompts",
-        "Card for terminal sudo" => "A password card for sudo, too",
-        "Pill under the lens" => "Says what the camera sees",
-        "Typing ends the face check" => "A key press stops the camera",
         _ => return None,
     })
 }
@@ -202,66 +199,58 @@ struct State {
     /// The [`LOCK`] entries that the host has ([`on_host`]). A switch that is
     /// not on the page must not be kept: its handler holds this state, and
     /// only what is in the tree is cut loose when settings close.
-    lock: Vec<(&'static LockSwitch, gtk4::Switch)>,
+    lock: Vec<(&'static Toggle<Idle>, gtk4::Switch)>,
     /// The [`ELEVATE`] entries that the host has.
-    elevate: Vec<(&'static Toggle, gtk4::Switch)>,
+    elevate: Vec<(&'static Toggle<Elevate>, gtk4::Switch)>,
     status: gtk4::Label,
     guard: form::Sync,
 }
 
-/// One switch on the Lock group: which field it edits.
-struct LockSwitch {
-    label: &'static str,
-    hint: &'static str,
-    get: fn(&Idle) -> bool,
-    set: fn(&mut Idle, bool),
-}
-
-static LOCK: [LockSwitch; 2] = [
-    LockSwitch {
+/// The switches of the Lock group.
+static LOCK: [Toggle<Idle>; 2] = [
+    Toggle {
         label: "Lock when I walk away",
         hint: "Lock a few seconds after the presence sensor sees you leave. Off, walking away is no different from sitting still.",
+        line: Some("Uses the presence sensor"),
         get: |i| i.walk_away_lock,
         set: |i, v| i.walk_away_lock = v,
     },
-    LockSwitch {
+    Toggle {
         label: "Face unlock",
         hint: "Try the camera while the lock screen is up. Takes effect from the next lock.",
+        line: None,
         get: |i| i.face_unlock,
         set: |i, v| i.face_unlock = v,
     },
 ];
 
-/// One switch on the Administrator access group: which field it edits.
-struct Toggle {
-    label: &'static str,
-    hint: &'static str,
-    get: fn(&Elevate) -> bool,
-    set: fn(&mut Elevate, bool),
-}
-
-static ELEVATE: [Toggle; 4] = [
+/// The switches of the Administrator access group.
+static ELEVATE: [Toggle<Elevate>; 4] = [
     Toggle {
         label: "Face for administrator access",
         hint: "Let the camera answer when administrator rights are asked for. Off, the fingerprint and the password remain; nothing here makes it easier than the password.",
+        line: Some("The camera can answer admin prompts"),
         get: |e| e.face,
         set: |e, v| e.face = v,
     },
     Toggle {
         label: "Card for terminal sudo",
         hint: "When sudo asks in a terminal, show the same card apps get: type the password there or in the terminal. Off, the terminal keeps the prompt and the camera is not used for it.",
+        line: Some("A password card for sudo, too"),
         get: |e| e.terminal_card,
         set: |e, v| e.terminal_card = v,
     },
     Toggle {
         label: "Pill under the lens",
         hint: "While the camera runs, a pill by the lens says what it sees. Off, the card's caption reports instead.",
+        line: Some("Says what the camera sees"),
         get: |e| e.cue,
         set: |e, v| e.cue = v,
     },
     Toggle {
         label: "Typing ends the face check",
         hint: "The first keystroke in the password field stops the camera. Off, it runs out its window alongside the typing.",
+        line: Some("A key press stops the camera"),
         get: |e| e.typing_abandons_face,
         set: |e, v| e.typing_abandons_face = v,
     },
@@ -421,10 +410,7 @@ impl IdlePane {
         );
         let mut lock_switches = Vec::new();
         for entry in LOCK.iter().filter(|t| on_host(t.label, host)) {
-            let (row, switch) = switch_row(entry.label, entry.hint, (entry.get)(&idle));
-            if let Some(line) = subtitle_for(entry.label) {
-                form::subtitle(&row, line);
-            }
+            let (row, switch) = entry.row(&idle);
             lock.append(&row);
             lock_switches.push((entry, switch));
         }
@@ -439,10 +425,7 @@ impl IdlePane {
         let elevate_now = store::current().elevate();
         let mut elevate = Vec::new();
         for toggle in ELEVATE.iter().filter(|t| on_host(t.label, host)) {
-            let (row, switch) = switch_row(toggle.label, toggle.hint, (toggle.get)(&elevate_now));
-            if let Some(line) = subtitle_for(toggle.label) {
-                form::subtitle(&row, line);
-            }
+            let (row, switch) = toggle.row(&elevate_now);
             admin.append(&row);
             elevate.push((toggle, switch));
         }
@@ -586,12 +569,14 @@ impl IdlePane {
 
         IdlePane { root, state }
     }
+}
 
-    pub fn widget(&self) -> &gtk4::Box {
+impl View for IdlePane {
+    fn widget(&self) -> &gtk4::Box {
         &self.root
     }
 
-    pub fn refresh(&self) {
+    fn refresh(&self) {
         self.state.sync();
     }
 }
@@ -679,47 +664,17 @@ mod tests {
 
     #[test]
     fn every_access_switch_moves_exactly_one_field() {
-        let base = Elevate::default();
-        let mut seen = Vec::new();
-        for toggle in &ELEVATE {
-            let mut e = base;
-            (toggle.set)(&mut e, false);
-            assert!(!(toggle.get)(&e), "{}", toggle.label);
-            let fields = [
-                ("face", e.face != base.face),
-                ("terminal_card", e.terminal_card != base.terminal_card),
-                ("cue", e.cue != base.cue),
-                (
-                    "typing_abandons_face",
-                    e.typing_abandons_face != base.typing_abandons_face,
-                ),
-            ];
-            let changed: Vec<&str> = fields.iter().filter(|(_, c)| *c).map(|(n, _)| *n).collect();
-            assert_eq!(changed.len(), 1, "{} moved {changed:?}", toggle.label);
-            seen.push(changed[0]);
-        }
-        seen.sort_unstable();
+        let moved = form::fields_moved(&ELEVATE, |e| serde_json::to_value(e).unwrap());
         assert_eq!(
-            seen,
-            ["cue", "face", "terminal_card", "typing_abandons_face"]
+            moved,
+            ["face", "terminal_card", "cue", "typing_abandons_face"]
         );
     }
 
     #[test]
     fn every_lock_switch_moves_its_own_field() {
-        let changed = |entry: &LockSwitch| {
-            let mut i = Idle::default();
-            let was = (entry.get)(&i);
-            (entry.set)(&mut i, !was);
-            assert_eq!((entry.get)(&i), !was, "{}", entry.label);
-            let base = Idle::default();
-            (
-                i.walk_away_lock != base.walk_away_lock,
-                i.face_unlock != base.face_unlock,
-            )
-        };
-        assert_eq!(changed(&LOCK[0]), (true, false));
-        assert_eq!(changed(&LOCK[1]), (false, true));
+        let moved = form::fields_moved(&LOCK, |i| serde_json::to_value(i).unwrap());
+        assert_eq!(moved, ["walk_away_lock", "face_unlock"]);
     }
 
     /// Which field a `Timer` moved, or every field it moved if it moved
@@ -812,21 +767,6 @@ mod tests {
                 "night_dim_after_s",
                 "night_lock_after_s"
             ]
-        );
-    }
-}
-
-#[cfg(test)]
-mod search_anchors {
-    /// Every entry of `SEARCH` names a row this pane builds, and every row
-    /// it builds has an entry.
-    #[test]
-    fn the_search_table_matches_the_rows() {
-        posture_settings_kit::search::anchors::check(
-            "idle",
-            super::SEARCH,
-            &[include_str!("idle.rs")],
-            &[],
         );
     }
 }

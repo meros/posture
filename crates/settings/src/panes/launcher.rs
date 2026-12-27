@@ -12,82 +12,87 @@ use gtk4::prelude::*;
 use posture_model::{store, store::Launcher};
 use posture_settings_kit::{
     form,
-    form::{section_box, switch_row},
+    form::{Toggle, section_box, switch_row},
 };
 
-/// One switch: its label, its hint, and the field it moves.
-struct Switch {
-    label: &'static str,
-    hint: &'static str,
-    get: fn(&Launcher) -> bool,
-    set: fn(&mut Launcher, bool),
-}
+use super::View;
 
 /// The kinds of result, in the order the list tends to show them.
-static SOURCES: &[Switch] = &[
-    Switch {
+static SOURCES: &[Toggle<Launcher>] = &[
+    Toggle {
         label: "Applications",
         hint: "Installed apps.",
+        line: None,
         get: |l| l.apps,
         set: |l, v| l.apps = v,
     },
-    Switch {
+    Toggle {
         label: "Open windows",
         hint: "\u{201c}Go to\u{201d} rows above an app that is already open, and Tab on an app for all of its windows.",
+        line: None,
         get: |l| l.windows,
         set: |l, v| l.windows = v,
     },
-    Switch {
+    Toggle {
         label: "Calculator",
         hint: "Arithmetic as you type it, or after =. Enter copies the result.",
+        line: None,
         get: |l| l.calculator,
         set: |l, v| l.calculator = v,
     },
-    Switch {
+    Toggle {
         label: "Commands",
         hint: "> runs the rest in your shell; commands on your PATH show as results.",
+        line: Some("Type > to run a command"),
         get: |l| l.commands,
         set: |l, v| l.commands = v,
     },
-    Switch {
+    Toggle {
         label: "Pages and settings",
         hint: "The Helm's pages and these settings, by name.",
+        line: Some("Helm pages and these settings"),
         get: |l| l.settings,
         set: |l, v| l.settings = v,
     },
-    Switch {
+    Toggle {
         label: "Clipboard",
         hint: "Entries from the clipboard history that match.",
+        line: None,
         get: |l| l.clipboard,
         set: |l, v| l.clipboard = v,
     },
-    Switch {
+    Toggle {
         label: "App actions",
         hint: "Actions and menus that apps publish, such as a new private window.",
+        line: Some("Such as a new private window"),
         get: |l| l.menus,
         set: |l, v| l.menus = v,
     },
-    Switch {
+    Toggle {
         label: "Web search",
         hint: "A row that searches the web for what you typed.",
+        line: None,
         get: |l| l.web_search,
         set: |l, v| l.web_search = v,
     },
-    Switch {
+    Toggle {
         label: "Files",
         hint: "Files by name. A large home folder makes the list slower to fill.",
+        line: None,
         get: |l| l.files,
         set: |l, v| l.files = v,
     },
-    Switch {
+    Toggle {
         label: "Bookmarks",
         hint: "Browser bookmarks.",
+        line: None,
         get: |l| l.bookmarks,
         set: |l, v| l.bookmarks = v,
     },
-    Switch {
+    Toggle {
         label: "Emoji and symbols",
         hint: "Emoji and Unicode characters by name.",
+        line: None,
         get: |l| l.symbols,
         set: |l, v| l.symbols = v,
     },
@@ -107,7 +112,7 @@ fn describe(l: &Launcher) -> String {
 }
 
 struct State {
-    switches: Vec<(gtk4::Switch, &'static Switch)>,
+    switches: Vec<(gtk4::Switch, &'static Toggle<Launcher>)>,
     frecency: gtk4::Switch,
     status: gtk4::Label,
     guard: form::Sync,
@@ -149,15 +154,7 @@ impl LauncherPane {
         );
         let mut switches = Vec::new();
         for s in SOURCES {
-            let (row, w) = switch_row(s.label, s.hint, (s.get)(&l));
-            if let Some(line) = match s.label {
-                "Commands" => Some("Type > to run a command"),
-                "Pages and settings" => Some("Helm pages and these settings"),
-                "App actions" => Some("Such as a new private window"),
-                _ => None,
-            } {
-                form::subtitle(&row, line);
-            }
+            let (row, w) = s.row(&l);
             results.append(&row);
             switches.push((w, s));
         }
@@ -238,12 +235,14 @@ impl LauncherPane {
 
         LauncherPane { root, state }
     }
+}
 
-    pub fn widget(&self) -> &gtk4::Box {
+impl View for LauncherPane {
+    fn widget(&self) -> &gtk4::Box {
         &self.root
     }
 
-    pub fn refresh(&self) {
+    fn refresh(&self) {
         self.state.sync();
     }
 }
@@ -278,31 +277,9 @@ mod tests {
     /// Every switch moves its own field and only that one.
     #[test]
     fn each_switch_owns_one_field() {
-        for s in SOURCES {
-            let mut l = Launcher::default();
-            let before = (s.get)(&l);
-            (s.set)(&mut l, !before);
-            assert_eq!((s.get)(&l), !before, "{}", s.label);
-            let changed = SOURCES
-                .iter()
-                .filter(|o| (o.get)(&l) != (o.get)(&Launcher::default()))
-                .count();
-            assert_eq!(changed, 1, "{} moved another switch", s.label);
-        }
-    }
-}
-
-#[cfg(test)]
-mod search_anchors {
-    /// Every entry of `SEARCH` names a row this pane builds, and every row
-    /// it builds has an entry.
-    #[test]
-    fn the_search_table_matches_the_rows() {
-        posture_settings_kit::search::anchors::check(
-            "launcher",
-            super::SEARCH,
-            &[include_str!("launcher.rs")],
-            &[],
-        );
+        let mut moved = form::fields_moved(SOURCES, |l| serde_json::to_value(l).unwrap());
+        moved.sort_unstable();
+        moved.dedup();
+        assert_eq!(moved.len(), SOURCES.len());
     }
 }

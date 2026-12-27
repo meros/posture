@@ -27,73 +27,77 @@ use posture_model::{
 };
 use posture_settings_kit::{
     form,
-    form::{dropdown_row, section_box, switch_row},
+    form::{Toggle, dropdown_row, section_box, switch_row},
 };
+
+use super::View;
 
 /// Where a volume or brightness press draws, in the order the dropdown
 /// lists them.
 const OSD_PLACES: [(&str, bool); 2] = [("Centre card", false), ("In the bar", true)];
 
-/// One segment switch: its row and which field it flips.
-struct Segment {
-    label: &'static str,
-    hint: &'static str,
-    get: fn(&Bar) -> bool,
-    set: fn(&mut Bar, bool),
-}
-
-static SEGMENTS: [Segment; 9] = [
-    Segment {
+/// The segments, and the switch for each.
+static SEGMENTS: [Toggle<Bar>; 9] = [
+    Toggle {
         label: "Media mark",
         hint: "What is playing, at the left of the right cluster.",
+        line: Some("What is playing"),
         get: |b| b.media,
         set: |b, v| b.media = v,
     },
-    Segment {
+    Toggle {
         label: "Tray",
         hint: "Status-notifier icons from applications.",
+        line: None,
         get: |b| b.tray,
         set: |b, v| b.tray = v,
     },
-    Segment {
+    Toggle {
         label: "Messages",
         hint: "Slack, Teams, Discord and Telegram while they run or have messages waiting, with the unread count. A click brings the window back.",
+        line: None,
         get: |b| b.messages,
         set: |b, v| b.messages = v,
     },
-    Segment {
+    Toggle {
         label: "Battery",
         hint: "The battery level. A machine without a battery shows nothing here anyway.",
+        line: None,
         get: |b| b.battery,
         set: |b, v| b.battery = v,
     },
-    Segment {
+    Toggle {
         label: "Presence",
         hint: "Whether the presence sensor sees you. Shows while Lock when I walk away is on (Idle & Lock).",
+        line: Some("Whether the sensor sees you"),
         get: |b| b.presence,
         set: |b, v| b.presence = v,
     },
-    Segment {
+    Toggle {
         label: "Backup",
         hint: "One mark for the nightly backup: quiet when it ran, amber when it failed or is two nights old.",
+        line: Some("Whether last night's backup ran"),
         get: |b| b.backup,
         set: |b, v| b.backup = v,
     },
-    Segment {
+    Toggle {
         label: "Fyr",
         hint: "One mark for the Fyr daemon on this machine. A click starts or stops it; a stop ends every running agent turn.",
+        line: Some("Start or stop the agent daemon"),
         get: |b| b.fyr,
         set: |b, v| b.fyr = v,
     },
-    Segment {
+    Toggle {
         label: "System update",
         hint: "A mark while a pre-built NixOS update is waiting, building or failed. A click on a waiting update switches to it. Nothing shows while the system is up to date.",
+        line: Some("Switch to a pre-built update"),
         get: |b| b.nx_update,
         set: |b, v| b.nx_update = v,
     },
-    Segment {
+    Toggle {
         label: "Light or dark",
         hint: "The mode's glyph beside the clock. A click moves Auto to Dark to Light.",
+        line: Some("Switch the mode from the bar"),
         get: |b| b.look_mode,
         set: |b, v| b.look_mode = v,
     },
@@ -112,7 +116,7 @@ fn on_host(label: &str, host: Host) -> bool {
 }
 
 /// The segments `host` can show.
-fn segments_on(host: Host) -> impl Iterator<Item = &'static Segment> {
+fn segments_on(host: Host) -> impl Iterator<Item = &'static Toggle<Bar>> {
     SEGMENTS.iter().filter(move |s| on_host(s.label, host))
 }
 
@@ -146,26 +150,12 @@ fn describe(bar: &Bar, pins: &Pins, host: Host) -> String {
     )
 }
 
-/// The short line under a segment whose name does not say enough
-/// (`form::subtitle`).
-fn subtitle_for(label: &str) -> Option<&'static str> {
-    Some(match label {
-        "Media mark" => "What is playing",
-        "Presence" => "Whether the sensor sees you",
-        "Backup" => "Whether last night's backup ran",
-        "Fyr" => "Start or stop the agent daemon",
-        "System update" => "Switch to a pre-built update",
-        "Light or dark" => "Switch the mode from the bar",
-        _ => return None,
-    })
-}
-
 struct State {
     clock_24h: gtk4::Switch,
     clock_date: gtk4::Switch,
     osd: gtk4::DropDown,
     host: Host,
-    segments: Vec<(&'static Segment, gtk4::Switch)>,
+    segments: Vec<(&'static Toggle<Bar>, gtk4::Switch)>,
     pin_size: gtk4::DropDown,
     pin_corner: gtk4::DropDown,
     status: gtk4::Label,
@@ -247,10 +237,7 @@ impl BarPane {
         );
         let mut segments = Vec::new();
         for segment in segments_on(host) {
-            let (row, switch) = switch_row(segment.label, segment.hint, (segment.get)(&bar));
-            if let Some(line) = subtitle_for(segment.label) {
-                form::subtitle(&row, line);
-            }
+            let (row, switch) = segment.row(&bar);
             segments_group.append(&row);
             segments.push((segment, switch));
         }
@@ -374,12 +361,14 @@ impl BarPane {
 
         BarPane { root, state }
     }
+}
 
-    pub fn widget(&self) -> &gtk4::Box {
+impl View for BarPane {
+    fn widget(&self) -> &gtk4::Box {
         &self.root
     }
 
-    pub fn refresh(&self) {
+    fn refresh(&self) {
         self.state.sync();
     }
 }
@@ -461,23 +450,7 @@ mod tests {
 
     #[test]
     fn every_segment_switch_moves_exactly_one_field() {
-        let base = Bar::default();
-        let mut moved = Vec::new();
-        for segment in &SEGMENTS {
-            let mut b = base;
-            (segment.set)(&mut b, !(segment.get)(&base));
-            let json = serde_json::to_value(b).unwrap();
-            let base_json = serde_json::to_value(base).unwrap();
-            let changed: Vec<String> = json
-                .as_object()
-                .unwrap()
-                .iter()
-                .filter(|(k, v)| base_json[k.as_str()] != **v)
-                .map(|(k, _)| k.clone())
-                .collect();
-            assert_eq!(changed.len(), 1, "{} moved {changed:?}", segment.label);
-            moved.push(changed[0].clone());
-        }
+        let mut moved = form::fields_moved(&SEGMENTS, |b| serde_json::to_value(b).unwrap());
         moved.sort();
         assert_eq!(
             moved,
@@ -492,21 +465,6 @@ mod tests {
                 "presence",
                 "tray"
             ]
-        );
-    }
-}
-
-#[cfg(test)]
-mod search_anchors {
-    /// Every entry of `SEARCH` names a row this pane builds, and every row
-    /// it builds has an entry.
-    #[test]
-    fn the_search_table_matches_the_rows() {
-        posture_settings_kit::search::anchors::check(
-            "bar",
-            super::SEARCH,
-            &[include_str!("bar.rs")],
-            &[],
         );
     }
 }
