@@ -7,7 +7,7 @@ use std::path::Path;
 /// row it builds has an entry. A pane is `NAME.rs` and the files in `NAME/`.
 #[test]
 fn the_search_tables_match_the_rows() {
-    let panes = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/panes");
+    let panes = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("src/panes");
     for pane in &crate::PANES {
         let mut files = vec![panes.join(format!("{}.rs", pane.name))];
         if let Ok(folder) = fs::read_dir(panes.join(pane.name)) {
