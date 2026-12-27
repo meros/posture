@@ -58,8 +58,6 @@ More pictures: [TOUR.md](TOUR.md).
 - **Sway**: Cards are plain and opaque, with no glass or workspace transitions. Screen sharing
   and the sound and brightness keys are not tested on sway.
 - **SwayFX and others**: SwayFX is not tested. Hyprland, niri, GNOME, and KDE are not supported.
-- **Displays page on sway**: While it is open in settings, it sometimes copies the screen without
-  end, which costs power.
 - **Clipboard history**: Text only, and gone after a restart, on purpose.
 - **Login and users**: The login screen and switching users are in the code, but not supported.
 - **Face unlock**: Needs a camera service that is not published.
