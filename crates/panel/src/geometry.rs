@@ -16,6 +16,12 @@ pub const SEARCH_MAX_H: f64 = 480.0;
 /// flanking).
 pub const CINEMA_FLANK_SCALE: f64 = 0.88;
 
+/// How far a CinemaScope card's picture stands in from the card's edge: the
+/// gutter and the border, so its `--radius-tile` corners are concentric with
+/// the card's (docs/design-system.md §3.6).
+pub const CINEMA_CARD_INSET: f64 =
+    (posture_tokens::CARD_GUTTER + posture_tokens::CARD_BORDER) as f64;
+
 /// Bottom margin for the DaVinci Grading Rail in logical pixels.
 pub const GRADING_BOTTOM_MARGIN: f64 = 16.0;
 
@@ -145,10 +151,11 @@ impl StageGeometry {
 
         let deck_gutter = f64::from(posture_tokens::space(5)); // 16 px panoramic air gap
         let deck_avail_h = (h - deck_top_y - bottom_pad).max(160.0);
-        // Card padding (space-3 * 2 = 16 px) + footer (~56 px) = 72 px vertical chrome,
-        // 16 px horizontal padding.
-        let card_pad_x = f64::from(posture_tokens::space(3)) * 2.0;
-        let card_chrome_h = 74.0;
+        // The card's gutter and border on every side; below the picture also
+        // the foot: 12 px of air (the box's 4 and the foot's 8) and two
+        // lines of text (32 px).
+        let card_pad_x = CINEMA_CARD_INSET * 2.0;
+        let card_chrome_h = CINEMA_CARD_INSET * 2.0 + 12.0 + 32.0;
         let cinema_wide = w >= 860.0;
 
         // 3-card panoramic deck: center (1.0x) + two flanks (0.88x) inside 94vw.
@@ -494,6 +501,27 @@ mod tests {
         let short = StageGeometry::compute(1200.0, 480.0);
         assert!(!short.search_show_footer);
         assert!(short.search_slab.height < SEARCH_MAX_H);
+    }
+
+    #[test]
+    fn a_window_cards_picture_is_concentric_with_the_card() {
+        assert_eq!(
+            f64::from(posture_tokens::radius("card")) - CINEMA_CARD_INSET,
+            f64::from(posture_tokens::radius("tile"))
+        );
+        for (w, h) in [(2560.0, 1440.0), (1440.0, 900.0), (1000.0, 700.0)] {
+            let g = StageGeometry::compute(w, h);
+            for (card, pic) in [
+                (g.cinema_slots[1], g.cinema_pic_size),
+                (g.cinema_solo, g.cinema_solo_pic_size),
+            ] {
+                assert_eq!(
+                    card.width - f64::from(pic.0),
+                    CINEMA_CARD_INSET * 2.0,
+                    "at {w}x{h}"
+                );
+            }
+        }
     }
 
     #[test]

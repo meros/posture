@@ -125,7 +125,9 @@ pub fn cinema_card(slot_number: usize) -> CinemaCard {
     frame.add_css_class("ui-cinema-frame");
     lifted::adopt(&frame);
     frame.set_halign(gtk4::Align::Center);
-    frame.set_valign(gtk4::Align::Center);
+    // At the top, never centred in height to spare: the picture is in the
+    // card's corners, as far from the top as from the sides (§3.6).
+    frame.set_valign(gtk4::Align::Start);
     frame.set_vexpand(true);
     frame.set_child(Some(&placeholder));
 

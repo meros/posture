@@ -13,7 +13,7 @@ pub use cinemascope::{
     CinemaCard, WorkspaceRail, cinema_card, set_cinema_active, workspace_rail, ws_pill,
 };
 pub use grading::{
-    GradingPod, GradingRailCard, grading_pod, grading_rail, grading_segmented,
+    GradingPod, GradingRailCard, add_grading_control, grading_pod, grading_rail, grading_segmented,
     grading_toggle_state, set_grading_comparing, set_grading_pod_active,
     set_grading_segment_active, set_grading_toggle_state,
 };
