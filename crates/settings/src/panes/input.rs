@@ -29,6 +29,8 @@ use posture_settings_kit::{
 };
 use posture_ui::ui;
 
+use super::View;
+
 const PROFILES: [(&str, AccelProfile); 2] = [
     ("Adaptive", AccelProfile::Adaptive),
     ("Flat", AccelProfile::Flat),
@@ -865,14 +867,16 @@ impl InputPane {
         let state = state.clone();
         service::devices(move |devices| state.take_devices(devices));
     }
+}
 
-    pub fn widget(&self) -> &gtk4::Box {
+impl View for InputPane {
+    fn widget(&self) -> &gtk4::Box {
         &self.root
     }
 
     /// Re-read the settings, and ask sway for the devices: the one IPC
     /// round trip this tab makes, when the panel opens.
-    pub fn refresh(&self) {
+    fn refresh(&self) {
         self.state.sync();
         Self::read_devices(&self.state);
     }
@@ -1102,20 +1106,5 @@ mod tests {
             state.take_devices(devices);
             rows.assert_gone("replaced device rows");
         });
-    }
-}
-
-#[cfg(test)]
-mod search_anchors {
-    /// Every entry of `SEARCH` names a row this pane builds, and every row
-    /// it builds has an entry.
-    #[test]
-    fn the_search_table_matches_the_rows() {
-        posture_settings_kit::search::anchors::check(
-            "input",
-            super::SEARCH,
-            &[include_str!("input.rs")],
-            &[],
-        );
     }
 }

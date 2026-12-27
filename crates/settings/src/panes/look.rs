@@ -35,6 +35,8 @@ use posture_system::wallpaper::{apply, candidates, candidates_dir, system_defaul
 use posture_tokens::{Accent, Contrast, Neutral, Palette, Tint as Reach};
 use posture_ui::theme::wallpaper::Sample;
 
+use super::View;
+
 /// Thumbnail size, in logical pixels. 16:9, four to a row in the card.
 const THUMB_W: i32 = 132;
 /// Thumbnails shown until "Show all": one row, the picked one among them,
@@ -1255,14 +1257,16 @@ impl LookPane {
 
         LookPane { root, state }
     }
+}
 
-    pub fn widget(&self) -> &gtk4::Box {
+impl View for LookPane {
+    fn widget(&self) -> &gtk4::Box {
         &self.root
     }
 
     /// Pick up files added to the candidates directory since the pane was
     /// built, and re-mark the selection.
-    pub fn refresh(&self) {
+    fn refresh(&self) {
         self.state.rescan();
     }
 }
@@ -1337,23 +1341,5 @@ mod tests {
         assert_eq!(speed_index(4.0), 5);
         assert_eq!(speed_index(1.2), 3);
         assert_eq!(speed_index(1.3), 4);
-    }
-}
-
-#[cfg(test)]
-mod search_anchors {
-    /// Every entry of `SEARCH` names a row this pane builds, and every row
-    /// it builds has an entry.
-    #[test]
-    fn the_search_table_matches_the_rows() {
-        posture_settings_kit::search::anchors::check(
-            "look",
-            super::SEARCH,
-            &[
-                include_str!("look.rs"),
-                include_str!("look/daylight_group.rs"),
-            ],
-            &[],
-        );
     }
 }

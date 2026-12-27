@@ -245,6 +245,55 @@ pub fn switch_row(label: &str, hint: &str, active: bool) -> (gtk4::Box, gtk4::Sw
     (row, switch)
 }
 
+/// A switch for one field of the settings section `S`: its row, and how to
+/// read and write the field.
+pub struct Toggle<S: 'static> {
+    pub label: &'static str,
+    /// The tooltip.
+    pub hint: &'static str,
+    /// The short line under a label that does not say enough ([`subtitle`]).
+    pub line: Option<&'static str>,
+    pub get: fn(&S) -> bool,
+    pub set: fn(&mut S, bool),
+}
+
+impl<S> Toggle<S> {
+    pub fn row(&self, section: &S) -> (gtk4::Box, gtk4::Switch) {
+        let (row, switch) = switch_row(self.label, self.hint, (self.get)(section));
+        if let Some(line) = self.line {
+            subtitle(&row, line);
+        }
+        (row, switch)
+    }
+}
+
+/// For the panes' tests: the field each of `toggles` moves, in their order.
+/// Fails when one moves another number of fields than one, or does not read
+/// back what it wrote.
+pub fn fields_moved<S: Default>(
+    toggles: &[Toggle<S>],
+    json: impl Fn(&S) -> serde_json::Value,
+) -> Vec<String> {
+    let base = json(&S::default());
+    let field = |toggle: &Toggle<S>| {
+        let mut section = S::default();
+        let on = !(toggle.get)(&section);
+        (toggle.set)(&mut section, on);
+        assert_eq!((toggle.get)(&section), on, "{}", toggle.label);
+        let now = json(&section);
+        let mut moved: Vec<String> = now
+            .as_object()
+            .expect("a section is an object")
+            .iter()
+            .filter(|(key, value)| base[key.as_str()] != **value)
+            .map(|(key, _)| key.clone())
+            .collect();
+        assert_eq!(moved.len(), 1, "{} moved {moved:?}", toggle.label);
+        moved.remove(0)
+    };
+    toggles.iter().map(field).collect()
+}
+
 /// Rows that only mean something while a switch above them is on: indented
 /// one step under it, and insensitive as a whole (the label with the
 /// control) while it is off, so a row that cannot change says so the same

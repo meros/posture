@@ -21,6 +21,8 @@ use posture_settings_kit::{
     form::{dropdown_row, scale_row, section_box, switch_row},
 };
 
+use super::View;
+
 fn describe(alerts: &Alerts, capture: &Capture) -> String {
     format!(
         "System default: {} popups, {}, {} at a time, quiet hours {}, by context {}; shots {} to {}",
@@ -404,12 +406,14 @@ impl AlertsPane {
 
         AlertsPane { root, state }
     }
+}
 
-    pub fn widget(&self) -> &gtk4::Box {
+impl View for AlertsPane {
+    fn widget(&self) -> &gtk4::Box {
         &self.root
     }
 
-    pub fn refresh(&self) {
+    fn refresh(&self) {
         self.state.sync();
     }
 }
@@ -437,18 +441,3 @@ pub const SEARCH: &[Entry] = &[
     row("Quiet by context", "Full screen", "Quiet while a window is full screen", &["fullscreen", "game", "video", "movie"]).keys(&["alerts.quiet_when_fullscreen"]).toggle("alerts.quiet_when_fullscreen"),
     row("Quiet by context", "In a call", "Quiet while the camera or a call app runs", &["call", "meeting", "camera", "microphone", "zoom", "teams"]).keys(&["alerts.quiet_in_calls"]).toggle("alerts.quiet_in_calls"),
 ];
-
-#[cfg(test)]
-mod search_anchors {
-    /// Every entry of `SEARCH` names a row this pane builds, and every row
-    /// it builds has an entry.
-    #[test]
-    fn the_search_table_matches_the_rows() {
-        posture_settings_kit::search::anchors::check(
-            "alerts",
-            super::SEARCH,
-            &[include_str!("alerts.rs")],
-            &[],
-        );
-    }
-}

@@ -23,6 +23,8 @@ use posture_ui::{
     ui::{Text, Tone},
 };
 
+use super::View;
+
 /// How often the folder is read while the tab is open.
 const TICK: Duration = Duration::from_secs(2);
 
@@ -116,14 +118,16 @@ impl QualityPane {
         }
         QualityPane { root, state }
     }
+}
 
-    pub fn widget(&self) -> &gtk4::Box {
+impl View for QualityPane {
+    fn widget(&self) -> &gtk4::Box {
         &self.root
     }
 
     /// Nothing to re-read from the settings file: the list follows the
     /// folder while mapped.
-    pub fn refresh(&self) {
+    fn refresh(&self) {
         read(&self.state);
     }
 }
@@ -298,20 +302,5 @@ mod tests {
             fill(&state, vec![saved("a", 2)]);
             rows.assert_gone("replaced report rows");
         });
-    }
-}
-
-#[cfg(test)]
-mod search_anchors {
-    /// Every entry of `SEARCH` names a row this pane builds, and every row
-    /// it builds has an entry.
-    #[test]
-    fn the_search_table_matches_the_rows() {
-        posture_settings_kit::search::anchors::check(
-            "quality",
-            super::SEARCH,
-            &[include_str!("quality.rs")],
-            &[],
-        );
     }
 }

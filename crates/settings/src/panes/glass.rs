@@ -38,6 +38,8 @@ use posture_ui::{
     glass::{SurfaceKind, System, Tuning},
 };
 
+use super::View;
+
 /// How long after the last slider motion the compositor is told.
 ///
 /// Each push is one `layer_effects` per namespace and each of those re-walks
@@ -364,8 +366,10 @@ impl GlassPane {
             state: Some(state),
         }
     }
+}
 
-    pub fn widget(&self) -> &gtk4::Box {
+impl View for GlassPane {
+    fn widget(&self) -> &gtk4::Box {
         &self.root
     }
 
@@ -375,7 +379,7 @@ impl GlassPane {
     /// re-read from the system here — this process is the thing that changed
     /// the material — so this only repairs widgets, which costs nothing and
     /// means the pane cannot be caught showing a stale slider.
-    pub fn refresh(&self) {
+    fn refresh(&self) {
         if let Some(state) = &self.state {
             state.sync_controls();
         }
@@ -743,20 +747,5 @@ mod tests {
         let got = t.geometry(shipped);
         assert_eq!(got.bezel, 10.0);
         assert_eq!(got.thickness, 39.0);
-    }
-}
-
-#[cfg(test)]
-mod search_anchors {
-    /// Every entry of `SEARCH` names a row this pane builds, and every row
-    /// it builds has an entry.
-    #[test]
-    fn the_search_table_matches_the_rows() {
-        posture_settings_kit::search::anchors::check(
-            "glass",
-            super::SEARCH,
-            &[include_str!("glass.rs")],
-            &[],
-        );
     }
 }

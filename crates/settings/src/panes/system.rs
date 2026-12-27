@@ -33,6 +33,8 @@ use posture_ui::{
     ui::{Kind, Status, Text, Tone},
 };
 
+use super::View;
+
 /// How often the tab re-reads while it is open.
 const POLL: Duration = Duration::from_secs(30);
 /// How often a running action's log is read.
@@ -321,14 +323,16 @@ impl SystemPane {
 
         SystemPane { pane }
     }
+}
 
-    pub fn widget(&self) -> &gtk4::Box {
+impl View for SystemPane {
+    fn widget(&self) -> &gtk4::Box {
         &self.pane.root
     }
 
     /// The panel opened. The map handler does the reading, and only when
     /// this tab is the one on screen.
-    pub fn refresh(&self) {
+    fn refresh(&self) {
         if self.pane.root.is_mapped() {
             self.pane.read();
         }
@@ -789,20 +793,5 @@ mod tests {
             pane.show_news(&s);
             rows.assert_gone("replaced commit rows");
         });
-    }
-}
-
-#[cfg(test)]
-mod search_anchors {
-    /// Every entry of `SEARCH` names a row this pane builds, and every row
-    /// it builds has an entry.
-    #[test]
-    fn the_search_table_matches_the_rows() {
-        posture_settings_kit::search::anchors::check(
-            "system",
-            super::SEARCH,
-            &[include_str!("system.rs")],
-            &[],
-        );
     }
 }

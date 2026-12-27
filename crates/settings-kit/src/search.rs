@@ -704,7 +704,7 @@ pub fn resolve_grading_controls_in(
     out
 }
 
-/// The check each pane's test runs on its own table and source: every
+/// The check the settings test runs on each pane's table and source: every
 /// entry names a group and a row the pane builds, and every row the pane
 /// builds has an entry. `loose_groups` are groups whose overline is not a
 /// literal in the source (Displays titles a group by its output).
