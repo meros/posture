@@ -161,8 +161,7 @@ pub fn highlight(w: &impl IsA<gtk4::Widget>) {
     // Harness hook: dev/render.sh starts its shots a few seconds after it
     // opens the panel, give or take, so `POSTURE_HIGHLIGHT_HOLD_MS` holds
     // the light long enough for a shot to land on it.
-    let hold = std::env::var("POSTURE_HIGHLIGHT_HOLD_MS")
-        .ok()
+    let hold = posture_base_core::demo::var("POSTURE_HIGHLIGHT_HOLD_MS")
         .and_then(|v| v.parse().ok())
         .unwrap_or(HIGHLIGHT_HOLD_MS);
     let weak = w.downgrade();

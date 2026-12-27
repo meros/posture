@@ -23,7 +23,9 @@
 
 use std::process::{Command, Stdio};
 
-/// A test run: see the module docs.
+/// A test run: see the module docs. Read from the environment and not as
+/// a `demo` switch, which does nothing without the harness's marker: a test
+/// that lacked the marker would then restart the machine.
 pub fn dry_session() -> bool {
     std::env::var_os("POSTURE_DRY_SESSION").is_some()
 }

@@ -40,7 +40,7 @@ pub fn run(component: &str) {
         // render harness's PSTR_SETTINGS=1, with an XDG_CONFIG_HOME of its
         // own), so a preview shows the Look inputs it names (a tint, an
         // accent) rather than the binary's defaults.
-        if std::env::var_os("POSTURE_PREVIEW_SETTINGS").is_some() {
+        if posture_base_core::demo::var("POSTURE_PREVIEW_SETTINGS").is_some() {
             posture_model::store::init();
         }
         theme::load_css();
@@ -93,7 +93,7 @@ pub fn run(component: &str) {
             // POSTURE_PREVIEW_LAYER=1 hosts the lock content on a layer
             // surface named like the session lock, so the harness's real
             // `layer_effects "session-lock"` material draws behind it.
-            let layer_surface = std::env::var_os("POSTURE_PREVIEW_LAYER").map(|_| {
+            let layer_surface = posture_base_core::demo::var("POSTURE_PREVIEW_LAYER").map(|_| {
                 posture_ui::glass::apply_saved();
                 posture_ui::shell::Surface::builder(app, posture_ui::shell::Namespace::SessionLock)
                     .fill()
@@ -169,7 +169,7 @@ pub fn run(component: &str) {
             // rejection. The real surfaces follow the key from the start.
             set.tick();
             set.follow_caps_lock();
-            for state in std::env::var("POSTURE_PREVIEW_LOCK_STATE")
+            for state in posture_base_core::demo::var("POSTURE_PREVIEW_LOCK_STATE")
                 .unwrap_or_default()
                 .split(',')
                 .map(str::trim)
@@ -222,7 +222,7 @@ pub fn run(component: &str) {
         if component == "polkit" {
             use posture_polkit::dialog::{Callbacks, Card, Methods, PolkitDialog};
             use posture_ui::auth_field::Tone;
-            if std::env::var_os("POSTURE_PREVIEW_LAYER").is_some() {
+            if posture_base_core::demo::var("POSTURE_PREVIEW_LAYER").is_some() {
                 posture_ui::glass::apply_saved();
             }
             let dialog = PolkitDialog::new(app);
@@ -243,7 +243,7 @@ pub fn run(component: &str) {
                 message: request.message.as_str(),
                 icon_name: "",
                 action_id: request.action_id.as_str(),
-                command: std::env::var("POSTURE_PREVIEW_POLKIT_STATE")
+                command: posture_base_core::demo::var("POSTURE_PREVIEW_POLKIT_STATE")
                     .unwrap_or_default()
                     .contains("command")
                     .then_some("systemctl restart example"),
@@ -273,8 +273,8 @@ pub fn run(component: &str) {
                 password: true,
                 ..Methods::default()
             };
-            for state in std::env::var("POSTURE_PREVIEW_POLKIT_STATE")
-                .unwrap_or_else(|_| "fp,prompt".into())
+            for state in posture_base_core::demo::var("POSTURE_PREVIEW_POLKIT_STATE")
+                .unwrap_or_else(|| "fp,prompt".into())
                 .split(',')
                 .map(str::trim)
             {
@@ -324,7 +324,7 @@ pub fn run(component: &str) {
         // it, so the compositor's glass and the mode's material are behind it.
         // A plain toplevel has neither, and in light mode its dark text then
         // sits on nothing.
-        let surface = std::env::var_os("POSTURE_PREVIEW_LAYER").map(|_| {
+        let surface = posture_base_core::demo::var("POSTURE_PREVIEW_LAYER").map(|_| {
             posture_ui::glass::apply_saved();
             posture_ui::shell::Surface::builder(app, posture_ui::shell::Namespace::Panel)
                 .card(posture_ui::ui::Card::Floating)
@@ -425,7 +425,7 @@ pub fn run(component: &str) {
                 // `=leave` also hides the page three seconds later, as
                 // closing the panel does, which must revert at once.
                 if c == "settings.displays"
-                    && let Some(how) = std::env::var_os("POSTURE_PREVIEW_DISPLAYS_APPLY")
+                    && let Some(how) = posture_base_core::demo::var("POSTURE_PREVIEW_DISPLAYS_APPLY")
                 {
                     let s: &'static posture_settings::SettingsSection = s;
                     glib::timeout_add_local_once(std::time::Duration::from_secs(2), move || {
@@ -438,7 +438,7 @@ pub fn run(component: &str) {
                     }
                 }
                 if c == "settings.displays"
-                    && std::env::var_os("POSTURE_PREVIEW_DISPLAYS_CYCLE").is_some()
+                    && posture_base_core::demo::var("POSTURE_PREVIEW_DISPLAYS_CYCLE").is_some()
                 {
                     let s: &'static posture_settings::SettingsSection = s;
                     glib::timeout_add_local_once(std::time::Duration::from_secs(2), move || {

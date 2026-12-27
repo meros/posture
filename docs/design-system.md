@@ -278,7 +278,7 @@ These are the only colour names a rule may use.
 |---|---|---|
 | `--surface-key` | `#32302f` at 0.50 | what a glass card paints, and only so the compositor finds its shape (§4). Never shown. Where the compositor draws no glass: `--neutral-4`, opaque. |
 | `--card-edge` | transparent | a card's 1px border. Where the compositor draws no glass: `--border-strong`. |
-| `--surface-raised` | `--neutral-4` | a surface with no glass behind it (the `.no-glass` fallback, the greeter's bare card) |
+| `--surface-raised` | `--neutral-4` | a surface with no glass behind it (`Card::Solid`, the greeter's bare card) |
 | `--scrim` | black at 0.20 | the ground of a well and of an editor's canvas |
 
 **Text**
@@ -471,7 +471,7 @@ visibly on a flat light backdrop. One token for the rest:
 
 | Token | Value | Use |
 |---|---|---|
-| `--shadow-solid` | `0 8px 32px rgb(0 0 0 / 0.45)` | a surface with no glass (`.no-glass`) |
+| `--shadow-solid` | `0 8px 32px rgb(0 0 0 / 0.45)` | a popup, which has no glass behind it (a dropdown's list) |
 
 ### 3.8 Motion
 

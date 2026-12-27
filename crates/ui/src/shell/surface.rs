@@ -83,8 +83,7 @@ struct Inner {
 fn rest_after() -> Duration {
     static AFTER: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
     *AFTER.get_or_init(|| {
-        std::env::var("POSTURE_REST_AFTER_MS")
-            .ok()
+        posture_base_core::demo::var("POSTURE_REST_AFTER_MS")
             .and_then(|v| v.parse().ok())
             .map_or(Duration::from_secs(5), Duration::from_millis)
     })

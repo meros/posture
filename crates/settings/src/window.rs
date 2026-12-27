@@ -126,9 +126,7 @@ impl SettingsWindow {
         // Harness hook: the nested session in dev/render.sh has no
         // keyboard, so `POSTURE_SETTINGS_QUERY` types a search on open,
         // for a shot of the hits.
-        if let Ok(query) = std::env::var("POSTURE_SETTINGS_QUERY")
-            && !query.is_empty()
-        {
+        if let Some(query) = posture_base_core::demo::var("POSTURE_SETTINGS_QUERY") {
             let section = self.section.clone();
             glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
                 section.search_text(&query)

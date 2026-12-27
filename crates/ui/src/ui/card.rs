@@ -44,17 +44,6 @@ pub fn is_card(w: &impl IsA<gtk4::Widget>) -> bool {
     w.has_css_class("ui-card")
 }
 
-/// Pin a glass card flush against the top edge of the output (square top
-/// corners, rounded bottom corners), or restore all four corners. Notifies
-/// `effect_shape` so the compositor outline follows on the next frame.
-pub fn set_flush_top(w: &impl IsA<gtk4::Widget>, flush: bool) {
-    if w.has_css_class("flush-top") == flush {
-        return;
-    }
-    toggle(w, "flush-top", flush);
-    crate::effect_shape::moved(w);
-}
-
 /// The per-corner radii `[tl, tr, br, bl]` of a glass card, or `None` when
 /// `w` is not one.
 ///
@@ -204,10 +193,6 @@ mod tests {
                     ".ui-card.flush-top".to_string(),
                     "0 0 var(--radius-card) var(--radius-card)".to_string()
                 ),
-                (
-                    ".ui-card.thin.flush-top".to_string(),
-                    "0 0 var(--radius-thin) var(--radius-thin)".to_string()
-                ),
             ],
             "a glass card's radius changed in CSS: teach ui::card::glass_radius the same"
         );
@@ -236,11 +221,6 @@ mod tests {
             assert!(is_card(&floating));
             assert_eq!(glass_radius(&floating), Some([card_r; 4]));
 
-            set_flush_top(&floating, true);
-            assert_eq!(glass_radius(&floating), Some([0.0, 0.0, card_r, card_r]));
-            set_flush_top(&floating, false);
-            assert_eq!(glass_radius(&floating), Some([card_r; 4]));
-
             let flush = vbox(0);
             adopt(&flush, Card::FlushTop);
             assert_eq!(glass_radius(&flush), Some([0.0, 0.0, card_r, card_r]));
@@ -248,8 +228,6 @@ mod tests {
             let thin = vbox(0);
             adopt(&thin, Card::Thin);
             assert_eq!(glass_radius(&thin), Some([thin_r; 4]));
-            set_flush_top(&thin, true);
-            assert_eq!(glass_radius(&thin), Some([0.0, 0.0, thin_r, thin_r]));
 
             let solid = vbox(0);
             adopt(&solid, Card::Solid);

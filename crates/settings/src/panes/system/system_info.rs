@@ -496,9 +496,7 @@ fn read_builds(facts: Snapshot) -> Snapshot {
 // ── Fixtures ────────────────────────────────────────────────────────────
 
 pub fn fixture_name() -> Option<String> {
-    std::env::var("POSTURE_SYSTEM_FIXTURE")
-        .ok()
-        .filter(|s| !s.is_empty())
+    posture_base_core::demo::var("POSTURE_SYSTEM_FIXTURE")
 }
 
 const REV_A: &str = "98c70da6d63e744c8adec7cac59de0be2b33a812";

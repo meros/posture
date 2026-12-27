@@ -112,7 +112,7 @@ impl BluetoothService {
     pub fn start() -> Rc<Self> {
         // dev/leak-soak.sh: a scan that never settles, so the section
         // rebuilds its rows as it does beside a busy street.
-        if std::env::var_os("POSTURE_FAKE_BLUETOOTH").is_some() {
+        if posture_base_core::demo::var("POSTURE_FAKE_BLUETOOTH").is_some() {
             return Self::churning();
         }
         let (state_tx, state_rx) = async_channel::unbounded::<BtState>();

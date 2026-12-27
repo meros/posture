@@ -71,7 +71,7 @@ enum Rank {
 /// render harness has no keyboard to latch, and the Caps Lock line is one of
 /// the states whose arrival has to be shown not to move the card.
 pub fn caps_lock_on() -> bool {
-    if let Ok(v) = std::env::var("POSTURE_PREVIEW_CAPS") {
+    if let Some(v) = posture_base_core::demo::var("POSTURE_PREVIEW_CAPS") {
         return v == "1";
     }
     keyboard().is_some_and(|kb| kb.is_caps_locked())

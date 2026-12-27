@@ -88,11 +88,6 @@ pub fn check_non_overlapping(poses: &[Pose]) -> Result<(), (usize, usize)> {
     Ok(())
 }
 
-/// Whether any pair in `poses` overlaps.
-pub fn has_overlap(poses: &[Pose]) -> bool {
-    check_non_overlapping(poses).is_err()
-}
-
 /// Stage-local visual rectangle `(x, y, width, height)` in logical pixels.
 type Rect = (f64, f64, f64, f64);
 
@@ -537,7 +532,8 @@ impl SpatialStage {
     }
 
     /// Target pose of `child`, if present on this stage.
-    pub fn target_pose(&self, child: &impl IsA<gtk4::Widget>) -> Option<Pose> {
+    #[cfg(test)]
+    fn target_pose(&self, child: &impl IsA<gtk4::Widget>) -> Option<Pose> {
         let w = child.upcast_ref();
         self.imp()
             .entries
@@ -558,7 +554,8 @@ impl SpatialStage {
     }
 
     /// Whether any child spring is still in flight.
-    pub fn is_animating(&self) -> bool {
+    #[cfg(test)]
+    fn is_animating(&self) -> bool {
         self.imp().entries.borrow().iter().any(|e| !e.is_settled())
     }
 
@@ -642,7 +639,7 @@ mod tests {
             check_non_overlapping(&[a, touching, overlapping]),
             Err((0, 2))
         );
-        assert!(has_overlap(&[a, overlapping]));
+        assert!(check_non_overlapping(&[a, overlapping]).is_err());
 
         // Centered scale shrinks visual rect symmetrically: a 100x50 box at
         // (0,0) scaled 0.5 occupies (25, 12.5, 50, 25).

@@ -171,7 +171,7 @@ pub fn card(
     content.append(&prompt);
     let (area, view) = ui::text_area(5);
     content.append(&area);
-    if let Ok(seed) = std::env::var("POSTURE_REPORT_TEXT") {
+    if let Some(seed) = posture_base_core::demo::var("POSTURE_REPORT_TEXT") {
         view.buffer().set_text(&seed);
     }
 
@@ -292,7 +292,7 @@ pub fn card(
     // Harness hook: the nested session has no keyboard, so
     // `POSTURE_REPORT_SAVE=1` presses Save after two seconds, down the
     // same path the button takes.
-    if std::env::var("POSTURE_REPORT_SAVE").is_ok_and(|v| !v.is_empty()) {
+    if posture_base_core::demo::var("POSTURE_REPORT_SAVE").is_some() {
         glib::timeout_add_local_once(std::time::Duration::from_secs(2), move || submit());
     }
     surface

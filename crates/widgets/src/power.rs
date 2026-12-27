@@ -86,7 +86,7 @@ enum Fixture {
 
 impl Fixture {
     fn from_env() -> Option<Fixture> {
-        match std::env::var("POSTURE_PREVIEW_POWER").ok()?.as_str() {
+        match posture_base_core::demo::var("POSTURE_PREVIEW_POWER")?.as_str() {
             "charging" => Some(Fixture::Charging),
             "low" => Some(Fixture::Low),
             "saver" => Some(Fixture::Saver),

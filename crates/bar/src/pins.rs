@@ -116,7 +116,7 @@ pub fn build() -> gtk4::Widget {
     // Harness hook: the nested session in dev/render.sh has no pointer, so
     // `POSTURE_PINS_OPEN=1` opens the popover on its own once pins exist,
     // down the same path a click takes.
-    if std::env::var("POSTURE_PINS_OPEN").is_ok_and(|v| !v.is_empty()) {
+    if posture_base_core::demo::var("POSTURE_PINS_OPEN").is_some() {
         let weak = Rc::downgrade(&ui);
         let opened = std::cell::Cell::new(false);
         pin::watch(&revealer, move |_| {

@@ -36,8 +36,7 @@ use posture_settings::window::SettingsWindow;
 
 /// `POSTURE_DROP_AFTER_MS`, when it is set: the leak soak's.
 fn drop_after_env() -> Option<Duration> {
-    std::env::var("POSTURE_DROP_AFTER_MS")
-        .ok()
+    posture_base_core::demo::var("POSTURE_DROP_AFTER_MS")
         .and_then(|v| v.parse().ok())
         .map(Duration::from_millis)
 }

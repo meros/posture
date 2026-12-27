@@ -186,8 +186,8 @@ impl CommandStream {
     }
 
     /// Cancel and wait for the supervisor thread to finish reaping the child.
-    /// Useful in tests to deterministically assert zero surviving processes.
-    pub fn cancel_and_wait(&mut self) {
+    #[cfg(test)]
+    fn cancel_and_wait(&mut self) {
         self.cancel();
         if let Some(handle) = self.supervisor.take() {
             let _ = handle.join();
