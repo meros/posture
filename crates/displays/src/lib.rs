@@ -15,7 +15,9 @@
 //! connected outputs changed (the panel's own applies and the Disable
 //! button also end in `done`, and must not be undone), when the profiles
 //! in the settings changed, and after `swaymsg reload`, which puts the
-//! config's `output` lines back. An apply that changes nothing is never
+//! config's `output` lines back. The reload is heard on another socket than
+//! the outputs, so it can come first: for a few seconds after it, the first
+//! `done` that no longer shows the profile is answered too, once. An apply that changes nothing is never
 //! sent: it would be a modeset, and a modeset blanks the screen.
 //!
 //! `failed` leaves the outputs as they were (the compositor stores nothing)
@@ -30,6 +32,7 @@ mod wayland;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use matcher::PlanError;
 pub use matcher::{HeadPlan, HeadState, Mode, ModeChoice, dpi_scale};
@@ -83,6 +86,10 @@ const DEFAULT: &str = "(scale from density)";
 /// The name a layout from the Displays tab is sent under.
 const BY_HAND: &str = "(arranged by hand)";
 
+/// How long after a reload its heads may arrive. The reload is heard over
+/// sway IPC and the heads over output management, in either order.
+const RELOAD_HEADS: Duration = Duration::from_secs(5);
+
 /// Who asked for a configuration and wants its answer.
 type Reply = Box<dyn FnOnce(Outcome)>;
 
@@ -134,6 +141,9 @@ struct Engine {
     retry: Cell<bool>,
     /// That match is running now: what it sends is the one retry.
     retrying: Cell<bool>,
+    /// Until when heads that no longer show the profile are a reload's
+    /// doing, and not the owner's. Any configuration sent ends it.
+    reload_until: Cell<Option<Instant>>,
     next_id: Cell<u64>,
 }
 
@@ -162,11 +172,11 @@ pub fn start(notify: impl Fn(&str, &str) + 'static) {
     store::observe_section_forever(|s| s.displays(), move |_| engine.rematch());
 }
 
-/// Sway reloaded its config and put its own `output` lines back: show the
-/// profile again.
+/// Sway reloaded its config and puts its own `output` lines back: show the
+/// profile again, now or when the outputs that say so arrive.
 pub fn on_reload() {
     if let Some(e) = engine() {
-        e.rematch();
+        e.reloaded();
     }
 }
 
@@ -292,6 +302,7 @@ impl Engine {
             pending: RefCell::new(None),
             retry: Cell::new(false),
             retrying: Cell::new(false),
+            reload_until: Cell::new(None),
             next_id: Cell::new(1),
         }
     }
@@ -311,7 +322,7 @@ impl Engine {
                 let retry = self.retry.replace(false);
                 if retry {
                     self.rematch_as_retry();
-                } else if changed {
+                } else if changed || self.undone_by_reload() {
                     self.rematch();
                 } else {
                     self.publish();
@@ -329,6 +340,10 @@ impl Engine {
             log::info!("displays: layout by hand: {outcome:?}");
             if outcome == Outcome::Succeeded {
                 *self.current.borrow_mut() = None;
+                self.reload_until.set(None);
+            } else if self.undone_by_reload() {
+                // The reload's heads may have come while this was on its way.
+                self.rematch();
             }
             reply(outcome);
             self.publish();
@@ -366,6 +381,23 @@ impl Engine {
             }
         }
         self.publish();
+    }
+
+    /// The compositor reloaded its config. Its heads may be here already, or
+    /// come in the next `done`s.
+    fn reloaded(&self) {
+        self.reload_until.set(Some(Instant::now() + RELOAD_HEADS));
+        self.rematch();
+    }
+
+    /// Whether heads that no longer show the profile are a reload's doing.
+    /// Not while a configuration is on its way: they may be its own.
+    fn undone_by_reload(&self) -> bool {
+        self.pending.borrow().is_none()
+            && self
+                .reload_until
+                .get()
+                .is_some_and(|until| Instant::now() < until)
     }
 
     /// [`Self::rematch`] after a `cancelled`: what it sends is the one retry.
@@ -431,6 +463,9 @@ impl Engine {
         // This one replaces a retry that still waits. Left waiting, it would
         // go off on a `done` this configuration makes half way through.
         self.retry.set(false);
+        // One answer to each reload: an output that cannot take the profile
+        // is not asked again, and a layout by hand stays.
+        self.reload_until.set(None);
         let before = self.pending.replace(Some(Pending {
             id,
             serial: self.serial.get(),
@@ -702,5 +737,122 @@ mod tests {
             heads: vec![other],
         });
         assert!(rec.sent.borrow().is_empty() && said.borrow().is_empty());
+    }
+
+    /// The profile is on screen, applied and answered.
+    fn showing_big() -> (Engine, Rc<Recorder>, Rc<RefCell<Vec<String>>>) {
+        let (e, rec, said) = engine(vec![profile("big", 2.0)]);
+        e.event(heads(1, 1.0));
+        answer(&e, &rec, Outcome::Succeeded);
+        e.event(heads(2, 2.0));
+        assert_eq!(rec.sent.borrow().len(), 1);
+        (e, rec, said)
+    }
+
+    #[test]
+    fn a_reload_heard_before_its_heads_still_puts_the_profile_back() {
+        let (e, rec, _) = showing_big();
+        e.reloaded();
+        assert_eq!(rec.sent.borrow().len(), 1, "nothing to put back yet");
+        // A `done` that changes nothing does not use the reload up.
+        e.event(heads(3, 2.0));
+        e.event(heads(4, 1.0));
+        assert_eq!(rec.sent.borrow().len(), 2);
+        assert_eq!(rec.sent.borrow()[1].1, 4, "against the config's heads");
+        answer(&e, &rec, Outcome::Succeeded);
+        e.event(heads(5, 2.0));
+        // The reload is dealt with: a change by hand stays.
+        e.event(heads(6, 1.5));
+        assert_eq!(rec.sent.borrow().len(), 2);
+    }
+
+    #[test]
+    fn a_reload_heard_after_its_heads_puts_the_profile_back_once() {
+        let (e, rec, _) = showing_big();
+        e.event(heads(3, 1.0));
+        assert_eq!(rec.sent.borrow().len(), 1);
+        e.reloaded();
+        assert_eq!(rec.sent.borrow().len(), 2);
+        answer(&e, &rec, Outcome::Succeeded);
+        e.event(heads(4, 2.0));
+        e.event(heads(5, 1.5));
+        assert_eq!(rec.sent.borrow().len(), 2);
+    }
+
+    #[test]
+    fn an_output_that_cannot_take_the_profile_is_not_fought_after_a_reload() {
+        // The compositor says yes and shows another scale.
+        let (e, rec, _) = showing_big();
+        e.reloaded();
+        e.event(heads(3, 1.0));
+        answer(&e, &rec, Outcome::Succeeded);
+        e.event(heads(4, 1.75));
+        e.event(heads(5, 1.75));
+        assert_eq!(rec.sent.borrow().len(), 2);
+        // It says no.
+        let (e, rec, said) = showing_big();
+        e.reloaded();
+        e.event(heads(3, 1.0));
+        answer(&e, &rec, Outcome::Failed);
+        e.event(heads(4, 1.0));
+        assert_eq!(rec.sent.borrow().len(), 2);
+        assert_eq!(said.borrow().len(), 1);
+    }
+
+    fn by_hand(e: &Engine) {
+        let plan = vec![HeadPlan::Enable {
+            mode: None,
+            position: None,
+            scale: Some(1.5),
+            transform: None,
+            adaptive_sync: None,
+        }];
+        let h = e.heads.borrow().clone();
+        e.send_with(BY_HAND, &plan, &h, Some(Box::new(|_| {})));
+    }
+
+    #[test]
+    fn a_layout_by_hand_right_after_a_reload_stays() {
+        let (e, rec, _) = showing_big();
+        e.reloaded();
+        by_hand(&e);
+        // Its heads may come before its answer.
+        e.event(heads(3, 1.5));
+        answer(&e, &rec, Outcome::Succeeded);
+        e.event(heads(4, 1.5));
+        assert_eq!(rec.sent.borrow().len(), 2);
+        assert!(e.current.borrow().is_none());
+    }
+
+    #[test]
+    fn a_layout_by_hand_on_its_way_at_a_reload_stays_when_it_succeeds() {
+        let (e, rec, _) = showing_big();
+        by_hand(&e);
+        e.reloaded();
+        e.event(heads(3, 1.5));
+        answer(&e, &rec, Outcome::Succeeded);
+        e.event(heads(4, 1.5));
+        assert_eq!(rec.sent.borrow().len(), 2);
+    }
+
+    #[test]
+    fn a_layout_by_hand_that_loses_to_a_reload_leaves_the_profile() {
+        let (e, rec, _) = showing_big();
+        by_hand(&e);
+        e.reloaded();
+        e.event(heads(3, 1.0));
+        assert_eq!(rec.sent.borrow().len(), 2, "its answer comes first");
+        answer(&e, &rec, Outcome::Cancelled);
+        assert_eq!(rec.sent.borrow().len(), 3, "the profile is put back");
+        assert_eq!(rec.sent.borrow()[2].1, 3);
+    }
+
+    #[test]
+    fn a_change_long_after_a_reload_is_the_owners() {
+        let (e, rec, _) = showing_big();
+        e.reloaded();
+        e.reload_until.set(Some(Instant::now()));
+        e.event(heads(3, 1.5));
+        assert_eq!(rec.sent.borrow().len(), 1);
     }
 }
