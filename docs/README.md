@@ -12,6 +12,7 @@ December 2026, and commits and issues from before then use that name.
 | Document | Covers |
 |---|---|
 | [INSTALL.md](INSTALL.md) | Installing Posture on NixOS, updating, going back, and what to do when something is wrong |
+| [RELEASE_NOTES.md](RELEASE_NOTES.md) | Changes in each release, and what a version number means |
 | [TOUR.md](TOUR.md) | Pictures of the parts that the README does not show |
 | [COMMANDS.md](COMMANDS.md) | What each `posture` command does |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | The render harness, the checks and the crate layout |

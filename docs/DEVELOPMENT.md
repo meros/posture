@@ -16,6 +16,8 @@ own variables, `POSTURE_` the program's.
 
 `dev/check.sh` is for you, while you work: nothing waits for it, and GitHub answers for the pull request. `dev/changed.sh` decides what a change can break; a file it does not know counts as code. A push that can change a picture ends with a line that names `dev/gate.sh`: say in the pull request whether you ran it.
 
+`dev/release.sh COMMIT` checks that a commit can be released and prints the release. Its first lines say what to do before and after.
+
 ## Tools
 
 - `dev/check.sh` is the one command to run after an edit: format, every test (the widget tests in a headless sway of their own, and nothing of yours in reach: a test program has a home of its own in the temporary folder) and clippy. It always takes the whole workspace, since cargo compiles only what an edit reaches. `cargo test -p <crate>` is slower: it picks other dependency features and compiles about sixty crates again.

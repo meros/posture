@@ -1,0 +1,79 @@
+# Release notes
+
+Newest first. Each version starts with what you must do.
+
+## What a version number means
+
+- **Middle number (0.1 to 0.2)**: Posture is young, so versions start with 0. This number rises
+  when you may need a change. Anything removed or changed in meaning is under "What you must do".
+- **Last number (0.1.1)**: It goes up for fixes only. Your settings, `posture` commands, key
+  bindings, and NixOS module options keep working.
+- **Poise pair**: [Poise](https://github.com/meros/poise) and Posture update apart. Posture asks
+  what the compositor can do and never compares versions. Each release lists the tested pair.
+- **Tags and `main`**: A tag never moves. `main` is newer and passes the same automatic checks,
+  but has been used less. Fixes go into the next version, not older ones. No support is promised.
+
+## 0.1.0
+
+First tagged release of Posture, a desktop shell in one Rust and GTK 4 program for sway-compatible
+Wayland compositors. It is for people with a tiling desktop on sway or Poise on NixOS who want one
+program and one look instead of a bar, a launcher, a notification daemon, a locker, and more.
+Tested together with Poise 0.10.0.
+
+### What you must do
+
+- **New users**: Nothing.
+- **Upgrading from swaypplet**: That was its name until December 2026. It copies your old settings
+  at first start. Use `posture` and `programs.posture` in your config.
+- **Builds from `main` in December 2026**: The TV cast, the VNC screen, the task board, the
+  separate launcher window, and the command `posture bar` are gone. The bar is part of `posture`.
+
+### What you get
+
+- **Launcher and bar**: Launcher and control panel in one search field (`Super+Space`),
+  workspace switcher (`Super+Tab`), and a bar with workspaces, tray, media, battery, and clock.
+- **Notifications**: Grouped notifications with quiet hours, held while you share your screen.
+- **Lock and idle**: Lock screen with password and fingerprint, idle manager, and a password
+  dialog for administrator rights.
+- **Capture and sharing**: Screenshots, recording, and a chooser for screen sharing.
+- **Settings and look**: Light and dark, night light, settings in the shell, display profiles.
+- **On Poise**: Glass, transitions, and live pictures drawn by the compositor.
+- **Reports**: Crash and problem reports stay on your computer.
+
+More pictures: [TOUR.md](TOUR.md).
+
+### What it needs
+
+- **System**: NixOS on `nixos-unstable` with flakes, plus Poise or sway.
+- **Network and Bluetooth**: NetworkManager for the network page and BlueZ for the Bluetooth page.
+  The module turns on neither.
+- **Disk and build**: About 1.2 GB in the Nix store. There is no binary cache, so Nix compiles it
+  on your computer.
+
+### Known limits
+
+- **Graphics**: Tested with Intel graphics on NixOS, partly in virtual machines. AMD and NVIDIA
+  are not tested.
+- **Other distributions**: Not supported. The lock screen from Nix does not work with their PAM.
+- **Sway**: Cards are plain and opaque, with no glass or workspace transitions. Screen sharing
+  and the sound and brightness keys are not tested on sway.
+- **SwayFX and others**: SwayFX is not tested. Hyprland, niri, GNOME, and KDE are not supported.
+- **Displays page on sway**: While it is open in settings, it sometimes copies the screen without
+  end, which costs power.
+- **Clipboard history**: Text only, and gone after a restart, on purpose.
+- **Login and users**: The login screen and switching users are in the code, but not supported.
+- **Face unlock**: Needs a camera service that is not published.
+- **Language and extensions**: English only. No plugins.
+
+### Install, and go back
+
+```nix
+inputs.posture.url = "github:meros/posture/v0.1.0";
+# modules: posture.nixosModules.default  and
+#   { programs.sway.enable = true; programs.posture.enable = true; }
+```
+
+Rebuild, then log out and in. Check the lock before you need it: `posture lock --check` and
+`loginctl lock-session`. To go back, remove the module or choose the generation before in the boot
+menu, and log in again. Full steps, and what to turn off in a sway config of your own:
+[INSTALL.md](INSTALL.md).

@@ -7,6 +7,7 @@ binding or a script:
 
 | Command | What it does |
 |---|---|
+| `posture --version` | the version, and the commit it was built from |
 | `posture launcher` | open the panel on its search |
 | `posture jump` | the Super+Tab switcher |
 | `posture share` | the chooser for screen sharing, run by xdg-desktop-portal-wlr ([SHARING.md](SHARING.md)) |
