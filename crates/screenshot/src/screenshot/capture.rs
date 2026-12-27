@@ -19,7 +19,7 @@
 //! means a region capture and a full-output capture are the same round trip.
 
 use std::os::fd::{AsFd, OwnedFd};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use wayland_client::protocol::{wl_buffer, wl_output, wl_registry, wl_shm, wl_shm_pool};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, delegate_noop};
@@ -175,8 +175,9 @@ fn with_source(
         (),
     );
 
+    let deadline = Instant::now() + patience;
     // The session answers with a size and a set of formats, then `done`.
-    dispatch_until(&conn, &mut queue, &mut state, patience, |s| {
+    dispatch_until(&conn, &mut queue, &mut state, deadline, |s| {
         s.constraints.is_some() || s.stopped
     })?;
 
@@ -212,7 +213,7 @@ fn with_source(
         frame.damage_buffer(0, 0, width as i32, height as i32);
         frame.capture();
 
-        dispatch_until(&conn, &mut queue, &mut state, patience, |s| {
+        dispatch_until(&conn, &mut queue, &mut state, deadline, |s| {
             s.frame.is_some()
         })?;
         let outcome = state.frame.take();
@@ -235,7 +236,7 @@ fn with_source(
                 // The new constraints ride in on the same failure; wait for
                 // the `done` that closes them before trying again.
                 state.constraints = None;
-                dispatch_until(&conn, &mut queue, &mut state, patience, |s| {
+                dispatch_until(&conn, &mut queue, &mut state, deadline, |s| {
                     s.constraints.is_some() || s.stopped
                 })?;
             }
@@ -291,7 +292,7 @@ fn to_rgba(src: &[u8], width: u32, height: u32, format: wl_shm::Format) -> Vec<u
     out
 }
 
-/// How long each answer of the compositor may take before a capture gives up.
+/// How long the compositor may take over a capture, all its answers together.
 ///
 /// Somebody asked for this picture and waits for it, so a slow answer is better
 /// than none. The first capture of a session is the slow one: 350 to 380 ms
@@ -312,11 +313,9 @@ fn dispatch_until(
     conn: &Connection,
     queue: &mut wayland_client::EventQueue<Capture>,
     state: &mut Capture,
-    patience: Duration,
+    deadline: Instant,
     ready: impl Fn(&Capture) -> bool,
 ) -> Result<(), String> {
-    let deadline = std::time::Instant::now() + patience;
-
     loop {
         queue
             .dispatch_pending(state)
@@ -325,7 +324,7 @@ fn dispatch_until(
             return Ok(());
         }
 
-        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err("capture timed out".into());
         }

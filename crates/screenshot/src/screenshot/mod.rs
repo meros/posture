@@ -119,10 +119,14 @@ pub fn claim() -> Option<Claim> {
     BUSY.with(|b| (!b.replace(true)).then_some(Claim(())))
 }
 
-/// Say on screen that there is no picture. Somebody pressed a key and waits:
-/// without this nothing at all happens, as if the key was dead. Why is in the
-/// log: write that first, as an error, or the journal does not keep it.
-fn failed() {
+/// What [`failed`] says when there is no picture at all.
+const NOTHING_TAKEN: &str = "No screenshot was taken";
+
+/// Say on screen that there is no picture: `what` is the first line. Somebody
+/// pressed a key and waits: without this nothing at all happens, as if the key
+/// was dead. Why is in the log: write that first, as an error, or the journal
+/// does not keep it.
+fn failed(what: &str) {
     let Some(store) = STORE.with(|s| s.borrow().clone()) else {
         return;
     };
@@ -132,7 +136,7 @@ fn failed() {
             app_name: "Screenshot".into(),
             // The default is the epoch, which the card shows as its age.
             timestamp: std::time::SystemTime::now(),
-            summary: "No screenshot was taken".into(),
+            summary: what.into(),
             body: "The picture did not arrive. Try again.".into(),
             expire_timeout: 8000,
             ..Default::default()
@@ -295,10 +299,10 @@ mod tests {
     fn a_shot_that_failed_says_so_on_screen() {
         use posture_notifyd::store::NotificationStore;
         // Before `install` there is nowhere to say it.
-        failed();
+        failed(NOTHING_TAKEN);
         let store = std::rc::Rc::new(RefCell::new(NotificationStore::new()));
         STORE.with(|s| s.replace(Some(store.clone())));
-        failed();
+        failed(NOTHING_TAKEN);
         let store = store.borrow();
         let said: Vec<_> = store.all().iter().map(|n| &n.summary).collect();
         assert_eq!(said, ["No screenshot was taken"]);

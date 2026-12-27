@@ -164,7 +164,7 @@ fn open(
     let monitors = monitors();
     if monitors.is_empty() {
         log::error!("screenshot: no screen to take a picture of");
-        super::failed();
+        super::failed(super::NOTHING_TAKEN);
         done(None);
         return;
     }
@@ -174,6 +174,8 @@ fn open(
     // neighbour's screenshot.
     let pending = Rc::new(RefCell::new(Vec::new()));
     let remaining = Rc::new(std::cell::Cell::new(monitors.len()));
+    // Screens without a picture: the selector opens on the others.
+    let missing = Rc::new(RefCell::new(Vec::new()));
     let done = Rc::new(RefCell::new(Some(Box::new(done) as Box<dyn FnOnce(_)>)));
 
     // The request's moment, for the debug log's "how long until the selector
@@ -182,6 +184,7 @@ fn open(
     for name in monitors {
         let pending = pending.clone();
         let remaining = remaining.clone();
+        let missing = missing.clone();
         let done = done.clone();
         let app = app.clone();
         let for_thread = name.clone();
@@ -199,7 +202,10 @@ fn open(
             move |result| {
                 match result {
                     Ok(image) => pending.borrow_mut().push((name, image)),
-                    Err(e) => log::error!("screenshot: {name}: {e}"),
+                    Err(e) => {
+                        log::error!("screenshot: {name}: {e}");
+                        missing.borrow_mut().push(name);
+                    }
                 }
                 remaining.set(remaining.get() - 1);
                 if remaining.get() > 0 {
@@ -210,9 +216,12 @@ fn open(
                     return;
                 };
                 if captured.is_empty() {
-                    super::failed();
+                    super::failed(super::NOTHING_TAKEN);
                     done(None);
                     return;
+                }
+                for name in missing.take() {
+                    super::failed(&format!("No picture of the screen {name}"));
                 }
                 present(&app, mode, switchable, captured, done, asked);
             },

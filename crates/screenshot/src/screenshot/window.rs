@@ -271,7 +271,7 @@ fn take(picker: &Rc<Picker>, id: String) {
                 }
                 Err(e) => {
                     log::error!("screenshot: window: {e}");
-                    super::failed();
+                    super::failed(super::NOTHING_TAKEN);
                 }
             }
             close(&picker);
