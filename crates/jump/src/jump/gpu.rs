@@ -44,10 +44,22 @@ const MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
 /// is free (`live.rs`).
 const OUT_SLOTS: usize = 3;
 
+/// How far, of 255 levels, a picture of a whole screen may be from the last
+/// one and still look the same (`Gpu::downscale`).
+///
+/// Such a picture may be on that screen, and then it is in itself. Two frames
+/// are on their way at a time (`pace.rs`), so each is made of the last but
+/// one: two rows of frames that never meet. Both close in on one picture, but
+/// rounded to a level the pixel that lies on its own image can rest at either
+/// of two neighbours, and with one row at each the picture went back and
+/// forth between them at every refresh for as long as the page was open. One
+/// level is not seen, and a slow fade is shown as soon as it adds up to two.
+pub const SCREEN_SLACK: u8 = 1;
+
 /// What averaging a captured picture gave.
 pub enum Drawn {
     Frame(GpuFrame),
-    /// Pixel for pixel the last frame given: nothing to show.
+    /// It looks as the last frame given: nothing to show.
     Same,
     /// Every output buffer is still GTK's.
     Busy,
@@ -182,6 +194,7 @@ pub struct Gpu {
     u_ratio: Option<glow::UniformLocation>,
     u_end: Option<glow::UniformLocation>,
     u_opaque: Option<glow::UniformLocation>,
+    u_slack: Option<glow::UniformLocation>,
 }
 
 type ImageTargetFn = unsafe extern "system" fn(target: u32, image: *const c_void);
@@ -276,6 +289,7 @@ impl Gpu {
                 gl.uniform_1_i32(at.as_ref(), unit as i32);
             }
         }
+        let u_slack = unsafe { gl.get_uniform_location(differ, "slack") };
         log::info!("jump: gpu frames on {}", path.display());
         Ok(Gpu {
             dev,
@@ -293,6 +307,7 @@ impl Gpu {
             u_ratio,
             u_end,
             u_opaque,
+            u_slack,
         })
     }
 
@@ -356,12 +371,14 @@ impl Gpu {
     /// A frame that looks as the last one given is not given again. That is
     /// what a crop shows while its window draws somewhere else, and what
     /// ends the loop of a picture on the screen it is of: each frame there
-    /// is new damage, which asks for the next one.
+    /// is new damage, which asks for the next one. `slack` is how many of
+    /// 255 levels a pixel may be off and still look the same.
     pub fn downscale(
         &self,
         src: &CaptureBuffer,
         (x0, y0, w, h): (u32, u32, u32, u32),
         (width, height): (u32, u32),
+        slack: u8,
         pool: &mut Pool,
     ) -> Result<Drawn, String> {
         let index = match pool.free(width, height) {
@@ -393,7 +410,7 @@ impl Gpu {
             gl.uniform_2_f32(self.u_end.as_ref(), (x0 + w) as f32, (y0 + h) as f32);
             gl.uniform_1_i32(self.u_opaque.as_ref(), i32::from(opaque(src.fourcc)));
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
-            let asked = last.is_some_and(|last| self.ask_differs(slot, last));
+            let asked = last.is_some_and(|last| self.ask_differs(slot, last, slack));
             // The frame crosses to GTK finished. Waiting here costs the
             // worker the draw of a small frame; an implicit fence would
             // cost nothing here but is not honoured by every driver.
@@ -421,14 +438,17 @@ impl Gpu {
         Ok(Drawn::Frame(frame))
     }
 
-    /// Have the GPU count whether any pixel of `one` differs from `other`'s,
-    /// in [`Gpu::query`], once it is done. The pass draws into `one`'s mark,
-    /// a target of its own, since a texture that is read cannot be the target.
-    unsafe fn ask_differs(&self, one: &OutSlot, other: &OutSlot) -> bool {
+    /// Have the GPU count whether any pixel of `one` is more than `slack`
+    /// levels from `other`'s, in [`Gpu::query`], once it is done. The pass
+    /// draws into `one`'s mark, a target of its own, since a texture that is
+    /// read cannot be the target.
+    unsafe fn ask_differs(&self, one: &OutSlot, other: &OutSlot, slack: u8) -> bool {
         let gl = &self.gl;
         unsafe {
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(one.mark.1));
             gl.use_program(Some(self.differ));
+            // Half a level more, for the rounding of the fractions.
+            gl.uniform_1_f32(self.u_slack.as_ref(), (f32::from(slack) + 0.5) / 255.0);
             gl.active_texture(glow::TEXTURE1);
             gl.bind_texture(glow::TEXTURE_2D, Some(other.texture));
             gl.active_texture(glow::TEXTURE0);
@@ -811,15 +831,18 @@ void main() {
 }
 "#;
 
-/// Draws only the pixels where two frames of one size differ.
+/// Draws only the pixels where two frames of one size differ by more than
+/// `slack` in a channel.
 const DIFFER: &str = r#"#version 300 es
 precision highp float;
 uniform highp sampler2D one;
 uniform highp sampler2D other;
+uniform float slack;
 out vec4 color;
 void main() {
     ivec2 at = ivec2(gl_FragCoord.xy);
-    if (texelFetch(one, at, 0) == texelFetch(other, at, 0)) discard;
+    vec4 off = abs(texelFetch(one, at, 0) - texelFetch(other, at, 0));
+    if (all(lessThan(off, vec4(slack)))) discard;
     color = vec4(1.0);
 }
 "#;
@@ -1023,7 +1046,7 @@ mod tests {
         fill(&mut buffer, &pixels);
         let (ow, oh) = crate::jump::live::out_size(cut.2, cut.3, size);
         let mut pool = Pool::default();
-        let frame = given(gpu.downscale(&buffer, cut, (ow, oh), &mut pool));
+        let frame = given(gpu.downscale(&buffer, cut, (ow, oh), 0, &mut pool));
         let got = read(&pool, &frame);
         let rgba = matches!(fourcc, ABGR8888 | XBGR8888);
         let want = reference(&pixels, w, cut, (ow, oh), opaque(fourcc), rgba);
@@ -1062,9 +1085,12 @@ mod tests {
         let (cut, size) = ((0, 0, 200, 300), (100, 150));
         let mut pool = Pool::default();
         fill(&mut buffer, &pixels);
-        let first = given(gpu.downscale(&buffer, cut, size, &mut pool));
+        let first = given(gpu.downscale(&buffer, cut, size, 0, &mut pool));
         let mut same = |buffer: &CaptureBuffer| {
-            matches!(gpu.downscale(buffer, cut, size, &mut pool), Ok(Drawn::Same))
+            matches!(
+                gpu.downscale(buffer, cut, size, 0, &mut pool),
+                Ok(Drawn::Same)
+            )
         };
         assert!(same(&buffer));
         // The window draws outside the piece that is shown.
@@ -1080,12 +1106,102 @@ mod tests {
             *v = v.wrapping_add(128);
         }
         fill(&mut buffer, &pixels);
-        let next = given(gpu.downscale(&buffer, cut, size, &mut pool));
+        let next = given(gpu.downscale(&buffer, cut, size, 0, &mut pool));
         assert!(matches!(
-            gpu.downscale(&buffer, cut, size, &mut pool),
+            gpu.downscale(&buffer, cut, size, 0, &mut pool),
             Ok(Drawn::Same)
         ));
         drop(next);
+        gpu.release_pool(&mut pool);
+        gpu.release_capture(buffer);
+    }
+
+    /// A picture of the screen it is on, as the Displays page shows one: each
+    /// frame has in it the one the screen showed when it was copied, the last
+    /// but one while two are on their way (`SCREEN_SLACK`). How many frames
+    /// until one looks as the last; `None` when it does not end.
+    fn frames_until_rest(gpu: &Gpu, seed: u32, slack: u8) -> Option<u32> {
+        // The tile in the middle, a third of the screen each way.
+        let ((w, h), (tw, th)) = ((96usize, 60usize), (32usize, 20usize));
+        // A ground of cells at two neighbouring levels: a mean of some of
+        // each lies between the two, where a pixel can go either way.
+        let ground = |x: usize, y: usize| {
+            let cell = (x / 6 + y / 6 * 16) as u32 + seed * 160;
+            120 + (cell.wrapping_mul(0x9e37_79b1) >> 31) as u8
+        };
+        let shot = |shown: &[u8]| {
+            let mut px = Vec::with_capacity(w * h * 4);
+            for (y, x) in (0..h).flat_map(|y| (0..w).map(move |x| (y, x))) {
+                let (tx, ty) = (x.wrapping_sub(tw), y.wrapping_sub(th));
+                if tx < tw && ty < th {
+                    px.extend(&shown[(ty * tw + tx) * 4..][..4]);
+                } else {
+                    px.extend([ground(x, y); 3]);
+                    px.push(255);
+                }
+            }
+            px
+        };
+        let mut buffer = gpu
+            .capture_buffer(w as u32, h as u32, XRGB8888, &[MOD_LINEAR])
+            .expect("capture buffer");
+        let mut pool = Pool::default();
+        // What the page showed as it opened: dark, then light.
+        let mut shown = [0u8, 255].map(|v| [v, v, v, 255].repeat(tw * th));
+        let mut rest = None;
+        for n in 0..40 {
+            fill(&mut buffer, &shot(&shown[0]));
+            let (cut, size) = ((0, 0, w as u32, h as u32), (tw as u32, th as u32));
+            match gpu.downscale(&buffer, cut, size, slack, &mut pool) {
+                Ok(Drawn::Same) => {
+                    rest = Some(n);
+                    break;
+                }
+                drawn => {
+                    let frame = given(drawn);
+                    shown.rotate_left(1);
+                    shown[1] = read(&pool, &frame);
+                }
+            }
+        }
+        gpu.release_pool(&mut pool);
+        gpu.release_capture(buffer);
+        rest
+    }
+
+    #[test]
+    fn a_picture_of_its_own_screen_comes_to_rest() {
+        let Some(gpu) = gpu() else { return };
+        let endless = |slack| {
+            (0..32)
+                .filter(|seed| frames_until_rest(&gpu, *seed, slack).is_none())
+                .count()
+        };
+        // Held to the last bit, some never end: what the slack is for.
+        assert!(endless(0) > 0);
+        assert_eq!(endless(SCREEN_SLACK), 0);
+    }
+
+    #[test]
+    fn a_screen_two_levels_off_is_given() {
+        let Some(gpu) = gpu() else { return };
+        let mut buffer = gpu
+            .capture_buffer(64, 64, XRGB8888, &[MOD_LINEAR])
+            .expect("capture buffer");
+        let mut pool = Pool::default();
+        let mut drawn = |level: u8, slack: u8| {
+            fill(&mut buffer, &[level, level, level, 255].repeat(64 * 64));
+            let whole = (0, 0, 64, 64);
+            let drawn = gpu.downscale(&buffer, whole, (64, 64), slack, &mut pool);
+            matches!(drawn, Ok(Drawn::Frame(_)))
+        };
+        assert!(drawn(100, SCREEN_SLACK));
+        // A slow fade: one level is not shown, the two it adds up to are.
+        assert!(!drawn(101, SCREEN_SLACK));
+        assert!(drawn(102, SCREEN_SLACK));
+        assert!(!drawn(101, SCREEN_SLACK));
+        // A window's pictures are held to the last bit.
+        assert!(drawn(101, 0));
         gpu.release_pool(&mut pool);
         gpu.release_capture(buffer);
     }
@@ -1135,7 +1251,8 @@ mod bench {
             let mut run = |n: u32| {
                 let t = std::time::Instant::now();
                 for _ in 0..n {
-                    let drawn = gpu.downscale(&buffer, (0, 0, 2900, 1736), (800, 479), &mut pool);
+                    let drawn =
+                        gpu.downscale(&buffer, (0, 0, 2900, 1736), (800, 479), 0, &mut pool);
                     drop(drawn.expect("draw"));
                 }
                 t.elapsed().as_secs_f64() * 1000.0 / f64::from(n)

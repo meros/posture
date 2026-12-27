@@ -823,7 +823,12 @@ impl Source {
 
     /// [`hush`], for a window. A screen is never out of its own sight.
     fn hush(&self) -> Option<Duration> {
-        hush(self.pace).filter(|_| !self.id.starts_with(OUTPUT))
+        hush(self.pace).filter(|_| !self.is_screen())
+    }
+
+    /// Whether it is an output, not a window.
+    fn is_screen(&self) -> bool {
+        self.id.starts_with(OUTPUT)
     }
 
     /// When the copy in flight counts as stuck. None in flight is this
@@ -885,7 +890,13 @@ impl Source {
         let cut = region(view.want.crop, capture.width, capture.height);
         let size = out_size(cut.2, cut.3, view.want.size);
         view.gpu.get_or_insert_with(|| buffer.gpu.clone());
-        match buffer.gpu.downscale(capture, cut, size, &mut view.out) {
+        // A window is never in its own picture; a screen may be.
+        let slack = if self.is_screen() {
+            gpu::SCREEN_SLACK
+        } else {
+            0
+        };
+        match (buffer.gpu).downscale(capture, cut, size, slack, &mut view.out) {
             Ok(gpu::Drawn::Frame(buffer)) => {
                 let frame = Frame {
                     id: self.id.clone(),

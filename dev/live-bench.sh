@@ -243,6 +243,9 @@ for scene in "${scenes[@]}"; do
       before="$(grep -c 'copy ' "$LOG")"
       "$BIN" page :monitor >/dev/null 2>&1; sleep 2.5
       limit "pictures the page took when it opened" "$(($(grep -c 'copy ' "$LOG") - before))" -ge 1
+      # The bar's clock is on this screen. A minute that turns while we count
+      # is no rest: it is three or four copies more, and rightly so.
+      left=$((60 - 10#$(date +%S))); [ "$left" -gt $((FOR + 1)) ] || sleep $((left + 1))
       measure displays 0
       limit "copies of a screen at rest" "$copied" -le 3
       "$BIN" toggle >/dev/null 2>&1; sleep 0.8 ;;
