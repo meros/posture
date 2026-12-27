@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use posture_host::Host;
 
-use crate::panes::View;
+use crate::panes::{self, View};
 
 /// Which sidebar group a pane sits in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
