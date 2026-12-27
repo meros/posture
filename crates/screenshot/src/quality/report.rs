@@ -435,7 +435,7 @@ mod tests {
             attach_log: true,
         };
         let dir = write(&store::root(), &draft, &["a line".into()], "dark").unwrap();
-        assert!(dir.starts_with(std::env::var("XDG_STATE_HOME").unwrap()));
+        assert!(dir.starts_with(std::env::temp_dir()));
         let png = std::fs::read(dir.join("screenshot.png")).unwrap();
         assert!(png.starts_with(b"\x89PNG"));
         assert!(dir.join("log.txt").exists());

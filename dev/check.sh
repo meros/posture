@@ -12,7 +12,7 @@
 # and compiles about sixty crates again.
 #
 # The widget tests get a headless sway of their own (nix/headless-session.sh),
-# never the session's.
+# never the session's, and a home of their own.
 #
 # PSTR_JOBS sets how many crates compile at once: two.
 # After an edit in `ui` eight took 5.4 GB and two 1.3 GB, and a third job
@@ -54,7 +54,14 @@ if [ -z "$tests_only" ]; then
   clippy=$!
 fi
 
-# In a subshell: the session changes the environment (HOME's cache, the
+# What the person who runs this has saved: no test may change it. Their state
+# folder is not compared, since the panel they use writes there all day; the
+# planted files below stand for it.
+settings="${XDG_CONFIG_HOME:-$HOME/.config}/posture"
+saved() { find "$@" -printf '%p %i %s %T@\n' 2>/dev/null | sort; }
+before="$(saved "$settings")"
+
+# In a subshell: the session changes the environment (the home, the
 # runtime directory), which clippy must not see.
 if (
   TMPDIR="$(mktemp -d /tmp/pstr-check-XXXXXX)" || exit 1
@@ -62,7 +69,21 @@ if (
   trap 'headless_session_stop 2>/dev/null; rm -rf --one-file-system "$TMPDIR"' EXIT
   # shellcheck source=nix/headless-session.sh
   source nix/headless-session.sh || exit 1
-  cargo test --workspace --quiet --no-fail-fast
+  # A test program has a home of its own (crates/base-core/src/paths.rs). One
+  # that goes around it, or starts another program, meets these.
+  own=("$XDG_CONFIG_HOME/posture" "$XDG_STATE_HOME/posture" "$XDG_CACHE_HOME/posture")
+  mkdir "${own[@]}" || exit 1
+  for file in "${own[0]}"/{settings,glass}.json \
+    "${own[1]}"/{launcher-frecency,workspace-labels}.json "${own[2]}/wallpaper-source"; do
+    echo '{}' >"$file"
+  done
+  planted="$(saved "${own[@]}")"
+  cargo test --workspace --quiet --no-fail-fast || failed=1
+  if ! diff <(echo "$planted") <(saved "${own[@]}"); then
+    echo "a test changed files in the home folder (< before, > after): take the path from posture_base_core::paths"
+    failed=1
+  fi
+  exit "${failed:-0}"
 ) >"$log" 2>&1; then
   awk '/^test result: ok/ { n += $4 } END { print "check: " n " tests passed" }' "$log"
   echo "check: compiled in $compiled s, tests ran in $((SECONDS - compiled)) s"
@@ -70,6 +91,10 @@ else
   grep -vE '^(running [0-9]+ tests?|test result: ok\..*|[.iF]+( [0-9]+/[0-9]+)?|)$' "$log" | tail -n 300
   sed -nE 's/^---- (.*) stdout ----$/  failed: \1/p' "$log"
   echo "check: tests failed (whole log: $log)"; status=1
+fi
+if ! diff <(echo "$before") <(saved "$settings"); then
+  echo "check: $settings changed while the tests ran (< before, > after): unless you changed a setting, a test did"
+  status=1
 fi
 
 if [ -z "$tests_only" ]; then
