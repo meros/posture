@@ -75,8 +75,10 @@ button.ui-ws-pill.active .ui-ws-pill-count {
 
 /* ── Panoramic 16:9 Live Window Cards ── */
 
+/* The card's gutter, so the picture in its corners is concentric with it
+   (§3.6). `geometry.rs` sizes the card from the same gutter. */
 .ui-cinema-card {
-    padding: var(--space-3);
+    padding: var(--space-4);
     transition: outline-color var(--motion-state);
 }
 
@@ -86,11 +88,11 @@ button.ui-ws-pill.active .ui-ws-pill-count {
 }
 
 .ui-cinema-frame {
-    border-radius: var(--radius-nested);
+    border-radius: var(--radius-tile);
 }
 
 .ui-cinema-placeholder {
-    border-radius: var(--radius-nested);
+    border-radius: var(--radius-tile);
     background-color: var(--fill-1);
     color: var(--fg-muted);
 }
@@ -100,7 +102,7 @@ button.ui-ws-pill.active .ui-ws-pill-count {
 }
 
 .ui-cinema-foot {
-    padding: var(--space-2) var(--space-2) 0;
+    padding: var(--space-3) var(--space-2) 0;
 }
 
 .ui-cinema-title {

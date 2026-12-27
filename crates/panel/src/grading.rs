@@ -878,7 +878,7 @@ fn rebuild_pods(inner: &Rc<GradingInner>, resolved: Vec<ResolvedControl>) {
                 });
 
                 pod.body.append(&state_lbl);
-                pod.body.append(&switch);
+                ui::add_grading_control(&pod, &switch);
                 PodWidget::Toggle { switch, state_lbl }
             }
             ControlKind::Slider {
@@ -906,7 +906,7 @@ fn rebuild_pods(inner: &Rc<GradingInner>, resolved: Vec<ResolvedControl>) {
                     apply_pod_edit(&inner, PodEdit::Numeric(target, snapped));
                 });
 
-                pod.body.append(&scale);
+                ui::add_grading_control(&pod, &scale);
                 PodWidget::Slider {
                     scale,
                     min,

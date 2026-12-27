@@ -41,9 +41,9 @@ pub fn grading_rail() -> GradingRailCard {
 
     let divider = separator(gtk4::Orientation::Vertical);
 
-    let actions = hbox(2);
+    let actions = hbox(3);
     actions.add_css_class("ui-grading-actions");
-    actions.set_valign(gtk4::Align::Center);
+    actions.set_valign(gtk4::Align::Fill);
 
     let cmp_inner = vbox(0);
     cmp_inner.set_valign(gtk4::Align::Center);
@@ -72,7 +72,6 @@ pub fn grading_rail() -> GradingRailCard {
     let open_btn = gtk4::Button::with_label("↗");
     open_btn.add_css_class("ui-grading-open");
     open_btn.set_focusable(false);
-    open_btn.set_valign(gtk4::Align::Center);
     open_btn.set_cursor_from_name(Some("pointer"));
     open_btn.set_tooltip_text(Some("Open full Settings pane (Shift+Enter)"));
 
@@ -121,11 +120,13 @@ pub fn grading_pod(label_text: &str, slot_number: usize) -> GradingPod {
     let root = vbox(2);
     root.add_css_class("ui-grading-pod");
     root.set_hexpand(true);
-    root.set_valign(gtk4::Align::Center);
+    // Every pod as tall as the rail: its corners are the rail's (§3.6).
+    root.set_valign(gtk4::Align::Fill);
 
     let head = hbox(2);
     head.add_css_class("ui-grading-pod-head");
-    head.set_valign(gtk4::Align::Center);
+    // The head takes the height to spare, which keeps the control at the foot.
+    head.set_vexpand(true);
 
     let label = gtk4::Label::new(Some(label_text));
     label.add_css_class("ui-grading-pod-label");
@@ -147,7 +148,7 @@ pub fn grading_pod(label_text: &str, slot_number: usize) -> GradingPod {
     let body = hbox(2);
     body.add_css_class("ui-grading-pod-body");
     body.set_hexpand(true);
-    body.set_valign(gtk4::Align::Center);
+    body.set_valign(gtk4::Align::End);
 
     root.append(&head);
     root.append(&body);
@@ -159,6 +160,13 @@ pub fn grading_pod(label_text: &str, slot_number: usize) -> GradingPod {
         keycap,
         body,
     }
+}
+
+/// Put a slider or a switch in a [`GradingPod`]'s body, set in from the pod's
+/// edge as far as a control that short has to be (§3.6).
+pub fn add_grading_control(pod: &GradingPod, control: &impl IsA<gtk4::Widget>) {
+    control.add_css_class("ui-grading-control");
+    pod.body.append(control);
 }
 
 /// Mark a [`GradingPod`] as the keyboard-active pod in the rail.

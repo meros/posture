@@ -773,6 +773,8 @@ fn sync_cards_and_feed(inner: &Rc<CinemaInner>, animate: bool, entering: bool) {
             p.set_size_request(pic_w, pic_h);
             p.set_halign(gtk4::Align::Center);
             p.set_valign(gtk4::Align::Center);
+            // The stylesheet's radius rounds the frame, not what is drawn in it.
+            p.set_corners([posture_tokens::radius("tile") as f32; 4]);
             slot.card.frame.add_overlay(&p);
             *slot.picture.borrow_mut() = Some(p.clone());
             p
