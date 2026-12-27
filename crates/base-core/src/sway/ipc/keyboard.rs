@@ -2,7 +2,6 @@
 
 use swayipc::EventType;
 
-use super::command::run_command;
 use super::connect::connect;
 
 /// Short two-letter indicator for an XKB layout name ("Swedish" → "SE",

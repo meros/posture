@@ -2,8 +2,6 @@
 
 use swayipc::EventType;
 
-use crate::service::reconnect;
-
 use super::connect::connect;
 
 /// The words a sway binding sends to the panel without starting a process:

@@ -4,7 +4,6 @@ use std::cell::RefCell;
 
 use swayipc::Connection;
 
-use super::ask::ask;
 use super::connect::connect;
 
 /// Fire a sway command (workspace switch on bar click, etc.) without

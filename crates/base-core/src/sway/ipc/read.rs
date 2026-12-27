@@ -1,6 +1,7 @@
 //! The compositor's tree as our own types.
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
 use swayipc::{Node, NodeType};
 

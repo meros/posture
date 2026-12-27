@@ -70,7 +70,7 @@ pub(super) enum Sent {
 }
 
 /// A window's dmabuf, which the compositor copies it into on the GPU.
-struct Buffer {
+pub(super) struct Buffer {
     pub(super) gpu: Rc<Gpu>,
     pub(super) capture: Option<gpu::CaptureBuffer>,
     pub(super) buffer: wl_buffer::WlBuffer,
