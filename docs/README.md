@@ -38,7 +38,7 @@ December 2026, and commits and issues from before then use that name.
 
 Every one that boots a nested sway does it in a session of its own
 (`dev/private-session.sh`): runtime directory, bus without services, and
-copies of the panel's cache and state, so a run changes nothing in yours.
+copies of the panel's settings, cache and state, so a run changes nothing in yours.
 It draws in software, so that a run in the background cannot hold up the
 desktop's frames; `PSTR_GPU=1` draws on the GPU. The tools that time frames
 or count GPU buffers do so by themselves.
