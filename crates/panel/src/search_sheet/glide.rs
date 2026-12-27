@@ -37,9 +37,9 @@ pub fn moved_enough(from: (f64, f64), to: (f64, f64)) -> bool {
 pub(super) fn update_scroller_budget(inner: &Rc<SearchSheetInner>) {
     let g = inner.state.borrow().geom;
     let max_slab_h = g.search_slab.height.round() as i32;
-    let width = (g.search_slab.width.round() as i32 - posture_tokens::space(3) * 2).max(200);
+    let width = (g.search_slab.width.round() as i32 - posture_tokens::space(4) * 2).max(200);
 
-    let pad_and_gaps = posture_tokens::space(3) * 2 + posture_tokens::space(2) * 2 + 4;
+    let pad_and_gaps = posture_tokens::space(4) * 2 + posture_tokens::space(2) * 2 + 4;
     let mut chrome = pad_and_gaps;
 
     if inner.card.notice.is_visible() {
