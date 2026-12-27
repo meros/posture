@@ -148,6 +148,12 @@ mod tests {
         assert_eq!(radius("nested") * 2, component("menu-item-height"));
         assert_eq!(radius("nested") * 2, component("control-height"));
         assert_eq!(radius("nested") * 2, component("field-height"));
+        // The auth field's submit button, --space-3 from the pill's end, is
+        // as far from its top and bottom.
+        assert_eq!(
+            (component("row-height") - component("control-height-small")) as i32,
+            2 * space(3)
+        );
         // The card around its corner fills.
         assert_eq!(radius("tile") + CARD_GUTTER + CARD_BORDER, radius("card"));
         // The bar: a capsule around 28px pill trays.

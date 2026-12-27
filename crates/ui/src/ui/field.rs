@@ -156,6 +156,10 @@ pub fn auth_input(input: &impl IsA<gtk4::Widget>, with_submit: bool) -> AuthInpu
         btn.set_can_target(false);
         btn.set_valign(gtk4::Align::Center);
         slot.add_overlay(&btn);
+        // The slot is as wide as the button, not as the narrower mark: else
+        // the button spills toward the pill's end and is not concentric
+        // with it.
+        slot.set_measure_overlay(&btn, true);
         Some(btn)
     } else {
         None
@@ -203,4 +207,22 @@ impl FieldState {
 /// Turn a state of a `ui::field` (its `root`) on or off.
 pub fn set_field_state(field: &impl IsA<gtk4::Widget>, state: FieldState, on: bool) {
     toggle(field, state.class(), on);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_submit_slot_is_as_wide_as_the_button() {
+        crate::gtk_test::run("the auth field's submit slot", || {
+            let field = auth_input(&gtk4::PasswordEntry::new(), true);
+            let submit = field.submit.expect("asked for a submit button");
+            // A button wider than the fingerprint mark, whatever the font.
+            submit.set_size_request(120, -1);
+            let slot = submit.parent().expect("the button sits in its slot");
+            let width = |w: &gtk4::Widget| w.measure(gtk4::Orientation::Horizontal, -1).0;
+            assert_eq!(width(&slot), width(submit.upcast_ref()));
+        });
+    }
 }
