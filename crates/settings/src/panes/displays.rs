@@ -348,8 +348,7 @@ impl DisplaysPane {
             return;
         }
         let to = (b.0 - a.0 + 30.0, b.1 - a.1 + 60.0);
-        let hold: u64 = std::env::var("POSTURE_DEMO_DRAG_HOLD_MS")
-            .ok()
+        let hold: u64 = posture_base_core::demo::var("POSTURE_DEMO_DRAG_HOLD_MS")
             .and_then(|v| v.parse().ok())
             .unwrap_or(1500);
         const STEPS: u32 = 24;
@@ -486,7 +485,7 @@ impl Pane {
             p.root.connect_map(move |_| {
                 // POSTURE_DEMO_DISPLAYS_DRAG=1: once, a second after the
                 // tab first shows (`DisplaysPane::demo_drag`).
-                if std::env::var_os("POSTURE_DEMO_DISPLAYS_DRAG").is_some()
+                if posture_base_core::demo::var("POSTURE_DEMO_DISPLAYS_DRAG").is_some()
                     && !q.demoed.replace(true)
                 {
                     let r = q.clone();

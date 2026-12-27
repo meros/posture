@@ -180,7 +180,8 @@ fn kill(pid: u32) {
 }
 
 fn run(tx: &async_channel::Sender<CaptureState>, gate: &Gate) {
-    let program = std::env::var("POSTURE_PW_DUMP").unwrap_or_else(|_| "pw-dump".into());
+    let program =
+        posture_base_core::demo::var("POSTURE_PW_DUMP").unwrap_or_else(|| "pw-dump".into());
     reconnect(
         "capture",
         || session(&program, tx, gate),

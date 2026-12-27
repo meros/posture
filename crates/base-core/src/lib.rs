@@ -8,6 +8,7 @@
 pub mod build;
 pub mod clients;
 pub mod dbus;
+pub mod demo;
 pub mod face;
 pub mod fmt;
 pub mod fs;

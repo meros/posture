@@ -12,9 +12,7 @@ use super::{ActiveConnection, ConnectivityState, NetworkInterface, VpnConnection
 
 /// The fixture the environment asks for, if any.
 pub fn requested() -> Option<String> {
-    std::env::var("POSTURE_NET_FIXTURE")
-        .ok()
-        .filter(|s| !s.is_empty())
+    posture_base_core::demo::var("POSTURE_NET_FIXTURE")
 }
 
 fn wifi(

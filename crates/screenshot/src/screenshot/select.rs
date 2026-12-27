@@ -348,7 +348,7 @@ fn log_first_frame(window: &gtk4::Window, asked: std::time::Instant) {
 /// it has no pointer to drag out. Ignored when unset, which is always in a
 /// real session.
 fn seed_rect(sheet: &Sheet) {
-    let Ok(spec) = std::env::var("PSTR_SELECT_RECT") else {
+    let Some(spec) = posture_base_core::demo::var("PSTR_SELECT_RECT") else {
         return;
     };
     let parts: Vec<f64> = spec

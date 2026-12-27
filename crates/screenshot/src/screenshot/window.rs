@@ -200,7 +200,7 @@ fn show(app: &gtk4::Application, windows: Vec<(scene::Window, String, String)>, 
     // Harness hook: the nested session in dev/render.sh has no keyboard, so
     // `POSTURE_PICK_FIRST=1` takes the first window on its own, down the
     // same path Enter takes.
-    if std::env::var("POSTURE_PICK_FIRST").is_ok_and(|v| !v.is_empty()) {
+    if posture_base_core::demo::var("POSTURE_PICK_FIRST").is_some() {
         let grid = grid.clone();
         glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || {
             if let Some(first) = grid.child_at_index(0) {

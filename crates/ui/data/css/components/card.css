@@ -41,16 +41,6 @@
     border-radius: 0 0 var(--radius-card) var(--radius-card);
 }
 
-.ui-card.thin.flush-top {
-    border-radius: 0 0 var(--radius-thin) var(--radius-thin);
-}
-
-.no-glass .ui-card {
-    background-color: var(--surface-raised);
-    border: 1px solid var(--border-strong);
-    box-shadow: var(--shadow-solid);
-}
-
 /* ── Group: a fill inside a card (never glass on glass) ─────────────── */
 
 .ui-group {

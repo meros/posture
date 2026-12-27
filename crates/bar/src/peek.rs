@@ -89,7 +89,7 @@ pub fn attach(button: &gtk4::Button, workspace: String, on_screen: Rc<dyn Fn(&st
     // Harness hook: the nested session in dev/render.sh has no pointer, so
     // `POSTURE_PEEK_OPEN=<workspace>` opens that button's peek on its own,
     // down the same path a hover takes after its delay.
-    if std::env::var("POSTURE_PEEK_OPEN").is_ok_and(|w| w == workspace) {
+    if posture_base_core::demo::var("POSTURE_PEEK_OPEN").is_some_and(|w| w == workspace) {
         let state = state.clone();
         let button_w = button.downgrade();
         let workspace = workspace.clone();
