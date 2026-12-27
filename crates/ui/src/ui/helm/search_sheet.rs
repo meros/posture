@@ -63,9 +63,10 @@ pub fn search_sheet() -> SearchSheetCard {
     let list = vbox(1);
     list.set_hexpand(true);
 
+    // The bar is one of our own, in the card's gutter (`search_list`).
     let scroller = gtk4::ScrolledWindow::builder()
         .hscrollbar_policy(gtk4::PolicyType::Never)
-        .vscrollbar_policy(gtk4::PolicyType::Automatic)
+        .vscrollbar_policy(gtk4::PolicyType::External)
         .propagate_natural_width(false)
         .propagate_natural_height(true)
         .min_content_height(0)
@@ -108,7 +109,7 @@ pub fn search_sheet() -> SearchSheetCard {
     footer.append(&count);
 
     root.append(&notice);
-    root.append(&scroll_fade(&scroller));
+    root.append(&search_list(&scroller));
     root.append(&tray);
     root.append(&footer);
 
@@ -122,6 +123,38 @@ pub fn search_sheet() -> SearchSheetCard {
         hints,
         count,
     }
+}
+
+/// The list and its scroll bar, which stands in the card's right gutter: a
+/// bar beside the rows takes its width from them, and their right corners are
+/// then not concentric with the card's (design-system §3.6).
+fn search_list(scroller: &gtk4::ScrolledWindow) -> gtk4::Overlay {
+    let rows = scroll_fade(scroller);
+    rows.set_margin_end(posture_tokens::CARD_GUTTER as i32);
+
+    let adj = scroller.vadjustment();
+    let bar = gtk4::Scrollbar::new(gtk4::Orientation::Vertical, Some(&adj));
+    bar.add_css_class("ui-search-bar");
+    bar.set_halign(gtk4::Align::End);
+    bar.set_visible(false);
+    let weak = bar.downgrade();
+    adj.connect_changed(move |adj| {
+        if let Some(bar) = weak.upgrade() {
+            bar.set_visible(adj.upper() - adj.lower() > adj.page_size());
+        }
+    });
+
+    let list = gtk4::Overlay::new();
+    list.add_css_class("ui-search-list");
+    list.set_child(Some(&rows));
+    list.add_overlay(&bar);
+    list
+}
+
+/// Set a line of the tray's words in from its edge, which its chips and its
+/// preview reach.
+pub fn search_words_adopt(line: &gtk4::Box) {
+    line.add_css_class("ui-search-words");
 }
 
 /// Update the fixed-pool footer hint slots and right-hand status label in place

@@ -26,6 +26,7 @@ use super::{INHIBITOR_DURATIONS, TrayWidget, sync_tray_focus_visuals};
 /// The tray's first line: what it is about, and a hint or a value at its end.
 fn heading(title: &str, end: &gtk4::Label) -> gtk4::Box {
     let head = ui::hbox(2);
+    ui::search_words_adopt(&head);
     let over = ui::overline(title, Tone::Faint);
     over.set_hexpand(true);
     over.set_xalign(0.0);
@@ -229,6 +230,7 @@ pub(super) fn slider(inner: &Rc<SearchSheetInner>, ctrl: InlineControl, title: &
         apply_numeric_edit(&inner, target, snapped);
     });
 
+    ui::search_words_adopt(&slider_row);
     slider_row.append(&min_lbl);
     slider_row.append(&scale);
     slider_row.append(&max_lbl);
@@ -317,6 +319,7 @@ pub(super) fn clipboard(inner: &Rc<SearchSheetInner>, item: &SearchResult, key: 
 fn colour(text: &str, (r, g, b): (u8, u8, u8)) -> gtk4::Box {
     let (h, sat, l) = rgb_to_hsl(r, g, b);
     let row = ui::hbox(3);
+    ui::search_words_adopt(&row);
     let swatch = ui::search_swatch((r, g, b), 46, 32);
     let info = ui::vbox(1);
     info.set_hexpand(true);
@@ -370,6 +373,7 @@ pub(super) fn destructive(inner: &Rc<SearchSheetInner>, item: &SearchResult, key
     let cached = inner.state.borrow().destructive_counts.clone();
 
     let head = ui::hbox(3);
+    ui::search_words_adopt(&head);
     let msg = cached
         .as_ref()
         .map(|c| format_open_windows_warning(c))

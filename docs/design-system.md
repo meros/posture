@@ -439,6 +439,9 @@ The rules that follow from it:
   concentric with the card. A card may pad more where no fill reaches a
   corner (the polkit card's top, over the shield; the keybind sheet), never
   less: a compact card keeps its gutter and gives up spacing elsewhere.
+- **A scroll bar beside corner fills stands in the gutter** (the search
+  sheet's), not between the rows and it: a bar that takes its width from the
+  rows moves their right corners out of the card's.
 - **A control in a card's corner is a row tall** (`Size::Large`, 40px), so
   its capsule is the card's radius less the gutter. A smaller control there
   stands further in, at `--radius-card` − its own radius (the
