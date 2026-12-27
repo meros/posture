@@ -31,7 +31,7 @@ own variables, `POSTURE_` the program's.
 
 ## Code layout
 
-The code is a Cargo workspace of 34 crates. Nix builds each crate as its own derivation (`nix/package.nix`, from the generated `Cargo.nix`), so a rebuild compiles the crate you changed, the crates that use it and the binary. Everything else comes from the store.
+The code is a Cargo workspace of 35 crates. Nix builds each crate as its own derivation (`nix/package.nix`, from the generated `Cargo.nix`), so a rebuild compiles the crate you changed, the crates that use it and the binary. Everything else comes from the store.
 
 | Layer | Crates | What they hold |
 |---|---|---|
@@ -45,6 +45,6 @@ The code is a Cargo workspace of 34 crates. Nix builds each crate as its own der
 | | `audio`, `devices`, `notifyd`, `displays`, `ambient` | sound; network, input and Bluetooth; the notification daemon; output management; night light and the wallpaper on battery |
 | Features | `jump`, `screenshot`, `quality`, `fp`, `switch-user`, `auth-card`, `lock`, `greet`, `idle`, `polkit`, `notifications`, `widgets` | Super+Tab and the key sheet; screenshots; problem and crash reports; fingerprints; user switching; the card the lock screen and the greeter share; the lock screen; the greeter; the idle manager; the polkit agent; the popups; the panel's sections |
 | Settings | `settings-kit`, `launcher`, `settings` | the form helpers and the search index; the launcher, which searches it too; the window and its ten panes (`src/panes/`, none uses another) |
-| Surfaces | `bar`, `panel`, `osd`, `dmenu`, `share`, `label`, `app`, `posture` | the status bar, the panel, the OSD, the picker, the screen sharing chooser, workspace labels; the panel process; `main.rs` |
+| Surfaces | `label`, `bar`, `panel`, `osd`, `dmenu`, `share`, `app`, `posture` | workspace labels, the status bar, the panel, the OSD, the picker, the screen sharing chooser; the panel process; `main.rs` |
 
 A crate depends only on crates in earlier rows, or earlier in its own row. The services other than `ambient` do not use the UI layer, so a change to the theme rebuilds none of them. After a change to a `Cargo.toml` or `Cargo.lock`, `dev/cargo-nix.sh` regenerates `Cargo.nix`; the pre-commit hook does it for you, and the Nix build stops with a message when it is stale.

@@ -61,6 +61,22 @@ Not yet ranked against the items above.
 | `ext-background-effect-v1` in the swayfx patch: per-card blur regions | L | fixes frost on transparent gaps; KWin, niri, Mutter have it |
 | `xdg-activation-v1` tokens from the launcher, pins and notification actions | S | correct focus for what posture raises |
 
+### Under the hood
+
+How the code is built today is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+| Candidate | Size | Why |
+|---|---|---|
+| Notifications as a process of their own, with the history on disk | M | a restart of the shell loses the history, and the bus name for about two seconds |
+| Lists that update by key (`Keyed`), and a `Scope` that ends a row's timers and work with the row | M | about 45 places still clear a list and build it again |
+| `ListView` for long lists: launcher, clipboard, notifications | M | as many widgets as fit on the screen, not as many as there are results |
+| Property tests and fuzzing for text that other programs send: notification markup, the tray, sway's JSON | M | every test today is an example somebody thought of |
+| `miri` and a sanitizer for `unsafe`, a nightly soak of two hours | M | nothing checks `unsafe` code today but its reader |
+| `cargo-deny` on GitHub, and clippy's `undocumented_unsafe_blocks` | S | known faults and licences of dependencies are not checked |
+| A version and a JSON Schema for the files in `/etc/posture` | M | a NixOS configuration could find its mistakes before it is installed |
+| `ui` split into theme, shell and components | L | every crate that draws is compiled again when `ui` changes |
+| The small commands without GTK in a program of their own, as `posture-idle` is | S | `posture fp-agent` loads GTK and never draws |
+
 ### Glass that answers to a busy backdrop
 
 The photochromic term already follows how bright the backdrop is, but not how

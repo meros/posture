@@ -42,7 +42,7 @@ the device, not its port: `net:<permanent MAC>`, `audio:<node.name>`,
 Like the wallpaper it has no system layer and is not in
 `crates/model/data/settings-defaults.json`.
 
-The Displays pane (`displays_pane.rs`) is the one that does not apply
+The Displays pane (`panes/displays.rs`) is the one that does not apply
 live: a layout can turn the only screen dark. Its arithmetic is pure and
 tested (`arrange.rs`): a dragged output lands flush against the nearest
 edge of another, snaps its free edge to theirs, never overlaps and never
@@ -206,7 +206,7 @@ and Bar tabs is `nix <section>` into the clipboard.
 ## How an edit reaches its reader
 
 - **Bar** rows are read in this process. `store::update` publishes through
-  `store::observe`, so the clock (`bar/clock.rs`), the segments
+  `store::watch`, so the clock (`bar/src/clock.rs`), the segments
   (`bar/lib.rs`) and the OSD route (`app.rs`) follow at once. The panel also stats the
   file once a second (`store::watch`), so a CLI or hand edit lands in the
   live copy without a restart.
@@ -258,7 +258,7 @@ and Bar tabs is `nix <section>` into the clipboard.
 - **Night light** (`night_light`: `enabled`, `schedule` sun | always,
   `night_k` 1700–6500) is read in this process by `services::gamma`, which
   holds the compositor's gamma tables over `zwlr_gamma_control_v1` in place
-  of gammastep. `store::observe` retargets it: a change ramps over a second.
+  of gammastep. A change in the settings ramps over a second.
   With `schedule: sun` ("At night") it asks `theme::sun::daylight_now`
   once a minute, the same day and night the automatic mode uses, and warms
   linearly in mired from +3° (day, 6500 K, no control held at all) to −6°
@@ -281,11 +281,11 @@ and Bar tabs is `nix <section>` into the clipboard.
   section's warmth slider edit this section too.
 - **Alerts**: a popup reads linger, corner and depth as it is created and
   keeps them (`notifications/stack.rs`); quiet hours is a 30 s tick plus an
-  observer (`services/notifications/quiet.rs`), edge-triggered so a manual DND
+  observer (`notifyd/src/quiet.rs`), edge-triggered so a manual DND
   toggle inside the window stands. Quiet by context (`context_quiet`, the
   master switch, over `quiet_when_sharing`, `quiet_when_mirrored`,
   `quiet_when_fullscreen` and `quiet_in_calls`) is re-read on every
-  `store::observe` by `services/notifications/context.rs`; turning a switch
+  change by `notifyd/src/context.rs`; turning a switch
   off mid-stretch ends the stretch and posts its count. The signals push:
   the sway snapshot (fullscreen on the focused output, overlapping outputs
   or wl-mirror), the PipeWire graph through `pw-dump --monitor`
@@ -348,18 +348,17 @@ and Bar tabs is `nix <section>` into the clipboard.
 
 ## Adding a setting
 
-1. Add the field to the section struct in `schema.rs`, with a
+1. Add the field to the section struct in `crates/model/src/schema/`, with a
    `#[serde(default …)]` so an older file still loads, and to the section's
    `Default`. Clamp it in the section's `sanitized` if a bad value is worse
    than ugly.
 2. `cargo test -- --ignored write_settings_defaults` to regenerate
    `crates/model/data/settings-defaults.json`.
-3. Add a row to the pane (`*_pane.rs`), using the helpers in `ui.rs` so it
-   lines up with the rest.
+3. Add a row to the pane (`crates/settings/src/panes/`), using the helpers in
+   `crates/settings-kit/src/form.rs` so it lines up with the rest.
 4. Read it where it matters: through `store::current()` plus
-   `store::observe` in the panel process, or through `cfg` in the idle
+   `store::watch` in the panel process, or through `cfg` in the idle
    loop.
-
 5. Add the row to the pane's `SEARCH` table (see below), with the keys
    it edits (`.keys(&[…])`). `cargo test` fails until you do.
 
@@ -386,7 +385,7 @@ The Helm's Wi-Fi, Bluetooth and audio pages are results too
 The index is static, one table per pane beside the code that builds it:
 
 ```rust
-// look_pane.rs
+// panes/look.rs
 pub(super) const SEARCH: &[Entry] = &[
     //   group          row (gutter label)  subtitle                       keywords
     row("Appearance", "Mode", "Dark, light, or by the sun", &["dark", "dark mode", "theme"]).keys(&["look.mode"]),
