@@ -209,8 +209,12 @@ pkgs.testers.runNixOSTest {
         machine.sleep(3)
         shot("launcher")
         machine.send_chars("foot")
-        # Return means what is on the screen: a slow machine first has to draw it.
-        machine.wait_for_text("[Ff]oot", timeout=120)
+        # Return means what is on the screen: a slow machine first has to draw it. The plain reading
+        # finds it in a moment; wait_for_text reads each picture in three ways, which took minutes.
+        def found():
+            text = machine.get_screen_text()
+            return re.search("[Ff]oot Client", text), text
+        until("foot in the launcher", found)
         machine.sleep(3)
         shot("launcher-search")
         machine.send_key("ret")
