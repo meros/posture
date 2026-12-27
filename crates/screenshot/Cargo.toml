@@ -24,5 +24,10 @@ libc.workspace = true
 wayland-client.workspace = true
 wayland-protocols.workspace = true
 
+[dev-dependencies]
+# A compositor for the tests that answers late, or never.
+wayland-server.workspace = true
+wayland-protocols = { workspace = true, features = ["server"] }
+
 [lints]
 workspace = true

@@ -6018,6 +6018,17 @@ rec {
             features = [ "client" "staging" ];
           }
         ];
+        devDependencies = [
+          {
+            name = "wayland-protocols";
+            packageId = "wayland-protocols";
+            features = [ "client" "staging" "server" ];
+          }
+          {
+            name = "wayland-server";
+            packageId = "wayland-server";
+          }
+        ];
 
       };
       "posture-settings" = rec {
@@ -8536,6 +8547,11 @@ rec {
             name = "wayland-scanner";
             packageId = "wayland-scanner";
           }
+          {
+            name = "wayland-server";
+            packageId = "wayland-server";
+            optional = true;
+          }
         ];
         features = {
           "client" = [ "wayland-client" ];
@@ -8543,7 +8559,7 @@ rec {
           "wayland-client" = [ "dep:wayland-client" ];
           "wayland-server" = [ "dep:wayland-server" ];
         };
-        resolvedDefaultFeatures = [ "client" "staging" "wayland-client" ];
+        resolvedDefaultFeatures = [ "client" "server" "staging" "wayland-client" "wayland-server" ];
       };
       "wayland-protocols-wlr" = rec {
         crateName = "wayland-protocols-wlr";
@@ -8610,6 +8626,46 @@ rec {
           }
         ];
 
+      };
+      "wayland-server" = rec {
+        crateName = "wayland-server";
+        version = "0.31.14";
+        edition = "2021";
+        sha256 = "0xad6xz36fyxz5s0lwsj6shdzwsv8pp53pkp75bklwhgpqlrrphd";
+        libName = "wayland_server";
+        authors = [
+          "Elinor Berger <elinor@safaradeg.net>"
+        ];
+        dependencies = [
+          {
+            name = "bitflags";
+            packageId = "bitflags 2.13.2";
+          }
+          {
+            name = "downcast-rs";
+            packageId = "downcast-rs";
+          }
+          {
+            name = "rustix";
+            packageId = "rustix";
+            features = [ "fs" ];
+          }
+          {
+            name = "wayland-backend";
+            packageId = "wayland-backend";
+          }
+          {
+            name = "wayland-scanner";
+            packageId = "wayland-scanner";
+          }
+        ];
+        features = {
+          "dlopen" = [ "wayland-backend/dlopen" ];
+          "libwayland_1_22" = [ "wayland-backend/libwayland_server_1_22" ];
+          "libwayland_1_23" = [ "libwayland_1_22" "wayland-backend/libwayland_server_1_23" ];
+          "log" = [ "dep:log" ];
+          "system" = [ "wayland-backend/server_system" ];
+        };
       };
       "wayland-sys" = rec {
         crateName = "wayland-sys";

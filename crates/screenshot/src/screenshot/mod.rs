@@ -96,6 +96,8 @@ impl Cards {
 
 thread_local! {
     static CARDS: RefCell<Cards> = RefCell::new(Cards::default());
+    /// Where [`failed`] says so.
+    static STORE: RefCell<Option<StoreRef>> = const { RefCell::new(None) };
     /// A selector or window picker is on screen, or its capture is in flight.
     static BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -117,8 +119,30 @@ pub fn claim() -> Option<Claim> {
     BUSY.with(|b| (!b.replace(true)).then_some(Claim(())))
 }
 
+/// Say on screen that there is no picture. Somebody pressed a key and waits:
+/// without this nothing at all happens, as if the key was dead. Why is in the
+/// log: write that first, as an error, or the journal does not keep it.
+fn failed() {
+    let Some(store) = STORE.with(|s| s.borrow().clone()) else {
+        return;
+    };
+    posture_notifyd::store::store_add(
+        &store,
+        posture_notifyd::Notification {
+            app_name: "Screenshot".into(),
+            // The default is the epoch, which the card shows as its age.
+            timestamp: std::time::SystemTime::now(),
+            summary: "No screenshot was taken".into(),
+            body: "The picture did not arrive. Try again.".into(),
+            expire_timeout: 8000,
+            ..Default::default()
+        },
+    );
+}
+
 /// Wire the card buttons up. Called once, at startup, alongside the store.
 pub fn install(app: &gtk4::Application, store: &StoreRef) {
+    STORE.with(|s| s.replace(Some(store.clone())));
     let app = app.clone();
     let store_for_actions = store.clone();
     store
@@ -265,6 +289,19 @@ mod tests {
         assert!(Shot::parse(Some("output")) == Shot::Screen);
         assert!(Shot::parse(Some("pick")) == Shot::Pick);
         assert!(Shot::parse(Some("colour")) == Shot::Pick);
+    }
+
+    #[test]
+    fn a_shot_that_failed_says_so_on_screen() {
+        use posture_notifyd::store::NotificationStore;
+        // Before `install` there is nowhere to say it.
+        failed();
+        let store = std::rc::Rc::new(RefCell::new(NotificationStore::new()));
+        STORE.with(|s| s.replace(Some(store.clone())));
+        failed();
+        let store = store.borrow();
+        let said: Vec<_> = store.all().iter().map(|n| &n.summary).collect();
+        assert_eq!(said, ["No screenshot was taken"]);
     }
 
     #[test]

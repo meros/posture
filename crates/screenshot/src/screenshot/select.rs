@@ -163,6 +163,8 @@ fn open(
     };
     let monitors = monitors();
     if monitors.is_empty() {
+        log::error!("screenshot: no screen to take a picture of");
+        super::failed();
         done(None);
         return;
     }
@@ -197,7 +199,7 @@ fn open(
             move |result| {
                 match result {
                     Ok(image) => pending.borrow_mut().push((name, image)),
-                    Err(e) => log::warn!("screenshot: {e}"),
+                    Err(e) => log::error!("screenshot: {name}: {e}"),
                 }
                 remaining.set(remaining.get() - 1);
                 if remaining.get() > 0 {
@@ -208,6 +210,7 @@ fn open(
                     return;
                 };
                 if captured.is_empty() {
+                    super::failed();
                     done(None);
                     return;
                 }

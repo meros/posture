@@ -19,6 +19,7 @@
 //! means a region capture and a full-output capture are the same round trip.
 
 use std::os::fd::{AsFd, OwnedFd};
+use std::time::Duration;
 
 use wayland_client::protocol::{wl_buffer, wl_output, wl_registry, wl_shm, wl_shm_pool};
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, delegate_noop};
@@ -88,7 +89,11 @@ impl Image {
 /// Blocking. `Err` when the compositor has no such output, does not advertise
 /// the capture protocol, or fails the copy.
 pub fn output(name: &str) -> Result<Image, String> {
-    with_source(|state, qh| {
+    output_over(connect()?, PATIENCE, name)
+}
+
+fn output_over(conn: Connection, patience: Duration, name: &str) -> Result<Image, String> {
+    with_source(conn, patience, |state, qh| {
         let sources = state
             .outputs_manager
             .clone()
@@ -109,7 +114,7 @@ pub fn output(name: &str) -> Result<Image, String> {
 /// Blocking. `Err` when there is no such window, the compositor does not
 /// advertise the capture protocol, or the copy fails.
 pub fn window(identifier: &str) -> Result<Image, String> {
-    with_source(|state, qh| {
+    with_source(connect()?, PATIENCE, |state, qh| {
         let sources = state
             .toplevels_manager
             .clone()
@@ -124,6 +129,10 @@ pub fn window(identifier: &str) -> Result<Image, String> {
     })
 }
 
+fn connect() -> Result<Connection, String> {
+    Connection::connect_to_env().map_err(|e| format!("wayland connect: {e}"))
+}
+
 /// The whole dance, once, on a connection of its own.
 ///
 /// A fresh connection per capture rather than one long-lived thread: the
@@ -132,9 +141,10 @@ pub fn window(identifier: &str) -> Result<Image, String> {
 /// enumeration and every capture, and serialise them. Two round trips is a
 /// cheaper price than that coupling.
 fn with_source(
+    conn: Connection,
+    patience: Duration,
     make_source: impl FnOnce(&Capture, &QueueHandle<Capture>) -> Result<ExtImageCaptureSourceV1, String>,
 ) -> Result<Image, String> {
-    let conn = Connection::connect_to_env().map_err(|e| format!("wayland connect: {e}"))?;
     let display = conn.display();
     let mut queue = conn.new_event_queue();
     let qh = queue.handle();
@@ -166,7 +176,7 @@ fn with_source(
     );
 
     // The session answers with a size and a set of formats, then `done`.
-    dispatch_until(&conn, &mut queue, &mut state, |s| {
+    dispatch_until(&conn, &mut queue, &mut state, patience, |s| {
         s.constraints.is_some() || s.stopped
     })?;
 
@@ -202,7 +212,9 @@ fn with_source(
         frame.damage_buffer(0, 0, width as i32, height as i32);
         frame.capture();
 
-        dispatch_until(&conn, &mut queue, &mut state, |s| s.frame.is_some())?;
+        dispatch_until(&conn, &mut queue, &mut state, patience, |s| {
+            s.frame.is_some()
+        })?;
         let outcome = state.frame.take();
 
         frame.destroy();
@@ -223,7 +235,7 @@ fn with_source(
                 // The new constraints ride in on the same failure; wait for
                 // the `done` that closes them before trying again.
                 state.constraints = None;
-                dispatch_until(&conn, &mut queue, &mut state, |s| {
+                dispatch_until(&conn, &mut queue, &mut state, patience, |s| {
                     s.constraints.is_some() || s.stopped
                 })?;
             }
@@ -279,16 +291,17 @@ fn to_rgba(src: &[u8], width: u32, height: u32, format: wl_shm::Format) -> Vec<u
     out
 }
 
-/// How long a capture may wait for the compositor before giving up.
+/// How long each answer of the compositor may take before a capture gives up.
 ///
-/// An output always has something to copy. A *window* does not: a toplevel on
-/// a workspace nobody is looking at may not be rendered at all, and the
-/// protocol's answer to that is silence rather than `failed` — the session is
-/// allowed to "wait an indefinite amount of time for the source content to
-/// change". Indefinite is exactly what a switcher building eleven thumbnails
-/// cannot afford, so the wait is bounded and a thumbnail that does not arrive
-/// is simply not drawn.
-const CAPTURE_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(400);
+/// Somebody asked for this picture and waits for it, so a slow answer is better
+/// than none. The first capture of a session is the slow one: 350 to 380 ms
+/// where the processor draws the screen, against 90 ms for the next, and more
+/// when the computer is busy. It was 400 ms until then, and Print did nothing.
+///
+/// There is a limit because of windows: the protocol lets the compositor wait
+/// for as long as a window draws nothing, and one on a hidden workspace may
+/// never draw. An output always has something to copy.
+const PATIENCE: Duration = Duration::from_secs(5);
 
 /// Dispatch until `ready` or the deadline, whichever comes first.
 ///
@@ -299,9 +312,10 @@ fn dispatch_until(
     conn: &Connection,
     queue: &mut wayland_client::EventQueue<Capture>,
     state: &mut Capture,
+    patience: Duration,
     ready: impl Fn(&Capture) -> bool,
 ) -> Result<(), String> {
-    let deadline = std::time::Instant::now() + CAPTURE_TIMEOUT;
+    let deadline = std::time::Instant::now() + patience;
 
     loop {
         queue
@@ -600,8 +614,27 @@ delegate_noop!(Capture: ignore wl_buffer::WlBuffer);
 unsafe impl Send for Shm {}
 
 #[cfg(test)]
+mod slow_compositor;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first picture of a session took longer than the old limit of
+    /// 400 ms on a slow computer, and Print did nothing.
+    #[test]
+    fn a_compositor_that_is_slow_still_gives_a_picture() {
+        let conn = slow_compositor::start(Some(Duration::from_millis(900)));
+        let image = output_over(conn, PATIENCE, slow_compositor::SCREEN).expect("a picture");
+        assert_eq!((image.width, image.height), (2, 2));
+    }
+
+    #[test]
+    fn a_compositor_that_never_answers_is_an_error_and_not_a_hang() {
+        let conn = slow_compositor::start(None);
+        let answer = output_over(conn, Duration::from_millis(200), slow_compositor::SCREEN);
+        assert_eq!(answer.err().as_deref(), Some("capture timed out"));
+    }
 
     fn solid(width: u32, height: u32, rgba: [u8; 4]) -> Image {
         Image {
