@@ -651,8 +651,6 @@ fn compose(state: &Rc<RefCell<LauncherState>>) {
 /// remote rows narrowed to those whose name still has every query word in
 /// it. No IO, and nothing but string compares over a dozen rows.
 fn local_pass(state: &Rc<RefCell<LauncherState>>, text: &str) {
-    let l = launcher_settings();
-    let q = sources::parse(text);
     {
         let mut s = state.borrow_mut();
         s.query = text.to_string();
@@ -662,20 +660,27 @@ fn local_pass(state: &Rc<RefCell<LauncherState>>, text: &str) {
         {
             s.only = None;
         }
-        let actions = s.actions.clone().map(|f| f()).unwrap_or_default();
-        let local = sources::local(&l, q, &actions, &s.pages, &user_shell());
-        let settings = s.settings_host.then(|| sources::settings(&l, q));
-        s.clear_settings = settings
-            .as_ref()
-            .map(|(clear, _)| clear.clone())
-            .unwrap_or_default();
-        let remote = std::mem::take(&mut s.remote);
-        let pass = sources::merge(local, settings, remote, q);
-        s.local = pass.local;
-        s.remote = pass.remote;
-        s.tail = pass.tail;
+        place(&mut s, text);
     }
     compose(state);
+}
+
+/// Put the rows made here for `text` around the remote rows there are.
+fn place(s: &mut LauncherState, text: &str) {
+    let l = launcher_settings();
+    let q = sources::parse(text);
+    let actions = s.actions.clone().map(|f| f()).unwrap_or_default();
+    let local = sources::local(&l, q, &actions, &s.pages, &user_shell());
+    let settings = s.settings_host.then(|| sources::settings(&l, q));
+    s.clear_settings = settings
+        .as_ref()
+        .map(|found| found.clear.clone())
+        .unwrap_or_default();
+    let remote = std::mem::take(&mut s.remote);
+    let pass = sources::merge(local, settings, remote, q);
+    s.local = pass.local;
+    s.remote = pass.remote;
+    s.tail = pass.tail;
 }
 
 /// An application about to start opens out of its row's icon (swayfx
@@ -854,6 +859,11 @@ fn run_search(
             running.extend(remote);
             {
                 let mut s = state.borrow_mut();
+                // The first query after the start may have been placed before
+                // the apps were read: a setting named after one then led.
+                if list_apps && plain {
+                    place(&mut s, &query);
+                }
                 // A web search row is not a match on this computer.
                 s.no_match = running.iter().all(|r| r.provider == "websearch")
                     && s.local.is_empty()
@@ -1032,6 +1042,61 @@ mod tests {
                 assert!(first.contains(answer), "{first} is not {answer}");
             }
             assert_eq!(seen.len(), 2);
+        });
+    }
+
+    /// Enter in the same turn as the text, before the apps are asked: the
+    /// row it takes is the installed app, not the setting named after it.
+    #[test]
+    fn enter_opens_the_app_a_setting_is_named_after() {
+        use posture_settings_kit::search::{Entry, Tab, install, row};
+        const LOOK: &[Entry] = &[
+            row("Appearance", "Mode", "Dark or light", &["dark"]),
+            row("Material", "Frost", "How soft the glass is", &["blur"]),
+            row("Terminal colours", "Alacritty", "Its colours", COLOURS),
+            row("Terminal colours", "foot", "Its colours", COLOURS).called("foot colours"),
+            row("Terminal colours", "Ghostty", "Its colours", COLOURS),
+            row("Terminal colours", "kitty", "Its colours", COLOURS).called("kitty colours"),
+        ];
+        const COLOURS: &[&str] = &["terminal colours"];
+        posture_ui::gtk_test::run("enter opens the app", || {
+            install(vec![Tab {
+                name: "look",
+                title: "Appearance",
+                entries: LOOK,
+            }]);
+            let view = LauncherView::new();
+            view.set_on_setting(|_| {});
+            let first = |text: &str| {
+                view.entry().set_text(text);
+                catch_up(view.entry(), &view.state);
+                let s = view.state.borrow();
+                let r = s.results.first().cloned();
+                r.map(|r| (r.provider, r.identifier)).unwrap_or_default()
+            };
+            let app = |id: &str| (apps::PROVIDER.to_string(), id.to_string());
+            let installed = [
+                ("Alacritty.desktop", "Alacritty"),
+                ("foot.desktop", "Foot"),
+                ("com.mitchellh.ghostty.desktop", "Ghostty"),
+                ("kitty.desktop", "kitty"),
+                ("darktable.desktop", "Darktable"),
+            ];
+            apps::install_for_test(&installed);
+            for (id, name) in &installed[..4] {
+                for end in 2..=name.len() {
+                    let typed = name[..end].to_lowercase();
+                    assert_eq!(first(&typed), app(id), "{typed:?}");
+                }
+                assert!(view.state.borrow().clear_settings.is_empty());
+            }
+            for query in ["dark", "blur", "foot colours", "terminal colours"] {
+                assert_eq!(first(query).0, sources::SETTING, "{query:?}");
+            }
+            // An app that is not installed leaves the setting first.
+            apps::install_for_test(&installed[..1]);
+            assert_eq!(first("foot").0, sources::SETTING);
+            assert_eq!(first("ghos").0, sources::SETTING);
         });
     }
 

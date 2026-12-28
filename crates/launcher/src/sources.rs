@@ -351,15 +351,20 @@ pub struct Pass {
 /// Put one keystroke's rows together: the rows made here, the settings rows
 /// (`None` when the host has no settings to open), and elephant's rows for
 /// the query before, narrowed to those whose name still has every query
-/// word in it.
+/// word in it. An app that a setting is named after is added when it is not
+/// among them, so Enter at once does not take the setting.
 pub fn merge(
     mut local: Vec<SearchResult>,
-    settings: Option<(Vec<SearchResult>, Vec<SearchResult>)>,
+    settings: Option<Settings>,
     mut remote: Vec<SearchResult>,
     q: Query,
 ) -> Pass {
+    let mut named_apps = Vec::new();
     let tail = match settings {
-        Some((clear, other)) => {
+        Some(Settings {
+            clear, other, apps, ..
+        }) => {
+            named_apps = apps;
             // A setting the query names goes above the page rows too:
             // "sudo" means the sudo row before the Idle & Lock tab its
             // prefix opens. Only the calculator's answer stays above it.
@@ -384,6 +389,17 @@ pub fn merge(
         // stands.
         _ => false,
     });
+    named_apps.retain(|a| {
+        !remote
+            .iter()
+            .any(|r| r.provider == a.provider && r.identifier == a.identifier)
+    });
+    // An open window of the app stays first, as in the full answer.
+    let at = remote
+        .iter()
+        .take_while(|r| r.provider == super::WINDOW_PROVIDER)
+        .count();
+    remote.splice(at..at, named_apps);
     Pass {
         local,
         remote,
@@ -396,43 +412,73 @@ pub fn merge(
 const MAX_CLEAR_SETTINGS: usize = 3;
 const MAX_OTHER_SETTINGS: usize = 4;
 
+/// What a query found among the settings.
+#[derive(Debug, Default)]
+pub struct Settings {
+    /// Above the apps.
+    pub clear: Vec<SearchResult>,
+    /// Below them.
+    pub other: Vec<SearchResult>,
+    /// The installed apps that the query means and a setting it found is
+    /// named after (`apps::namesake`).
+    pub apps: Vec<SearchResult>,
+}
+
 /// The settings rows for `q`: those that go above elephant's rows, and
 /// those that go below them. A query goes above when every word of it is a
 /// whole word of a setting's title or keywords ("dark", "blur",
 /// "resolution"); the rest ("re", "fir") trail the apps, where a word that
-/// happens to start a setting's name costs nothing.
-pub fn settings(l: &Launcher, q: Query) -> (Vec<SearchResult>, Vec<SearchResult>) {
-    settings_in(posture_settings_kit::search::find, l, q)
+/// happens to start a setting's name costs nothing. A setting named after
+/// an installed app goes below too, when the query means the app: "foot"
+/// opens Foot, and "foot colours" finds its setting.
+pub fn settings(l: &Launcher, q: Query) -> Settings {
+    settings_in(posture_settings_kit::search::find, apps::namesake, l, q)
 }
 
-/// [`settings`] over any index's `find`, so a test can bring its own.
+/// [`settings`] over any index's `find` and any apps, so a test can bring
+/// its own.
 fn settings_in(
     find: impl Fn(&str) -> Vec<posture_settings_kit::search::Hit>,
+    namesake: impl Fn(&str, &str) -> Option<SearchResult>,
     l: &Launcher,
     q: Query,
-) -> (Vec<SearchResult>, Vec<SearchResult>) {
+) -> Settings {
     let Query::Plain(text) = q else {
-        return (Vec::new(), Vec::new());
+        return Settings::default();
     };
     if !l.settings {
-        return (Vec::new(), Vec::new());
+        return Settings::default();
     }
-    let (clear, other): (Vec<_>, Vec<_>) = find(text).into_iter().partition(|h| h.clear);
+    let mut apps: Vec<SearchResult> = Vec::new();
+    let mut means_an_app = |h: &posture_settings_kit::search::Hit| {
+        let app = wants_apps(l, q).then(|| namesake(h.name, text)).flatten();
+        let found = app.is_some();
+        if let Some(app) = app
+            && !apps.iter().any(|a| a.identifier == app.identifier)
+        {
+            apps.push(words_only(app));
+        }
+        found
+    };
+    let (clear, other): (Vec<_>, Vec<_>) = find(text)
+        .into_iter()
+        .partition(|h| !means_an_app(h) && h.clear);
     let to_row = |h: posture_settings_kit::search::Hit| {
         row(SETTING, h.target.id(), h.path, h.subtitle.to_string())
     };
-    (
-        clear
+    Settings {
+        clear: clear
             .into_iter()
             .take(MAX_CLEAR_SETTINGS)
             .map(to_row)
             .collect(),
-        other
+        other: other
             .into_iter()
             .take(MAX_OTHER_SETTINGS)
             .map(to_row)
             .collect(),
-    )
+        apps,
+    }
 }
 
 /// What to try when nothing on the computer matched `text`: the
@@ -686,7 +732,11 @@ mod tests {
     #[test]
     fn a_setting_the_query_names_goes_under_the_calculator_only() {
         let local = vec![named(CALC, "= 4"), named(PAGE, "Idle & Lock")];
-        let settings = (vec![named(SETTING, "sudo")], vec![named(SETTING, "su")]);
+        let settings = Settings {
+            clear: vec![named(SETTING, "sudo")],
+            other: vec![named(SETTING, "su")],
+            apps: Vec::new(),
+        };
         let pass = merge(local, Some(settings), Vec::new(), Query::Plain("su"));
         assert_eq!(texts(&pass.local), ["= 4", "sudo", "Idle & Lock"]);
         assert_eq!(texts(&pass.tail), ["su"]);
@@ -777,7 +827,11 @@ mod tests {
                 entries: DISPLAYS,
             },
         ]);
-        let settings = |l: &Launcher, q| settings_in(|t| index.find(t), l, q);
+        let settings = |l: &Launcher, q| {
+            let found = settings_in(|t| index.find(t), |_, _| None, l, q);
+            assert!(found.apps.is_empty());
+            (found.clear, found.other)
+        };
         let l = Launcher::default();
         let (above, below) = settings(&l, Query::Plain("dark"));
         assert_eq!(above[0].text, "Appearance › Mode");
@@ -795,6 +849,47 @@ mod tests {
         };
         assert!(settings(&off, Query::Plain("dark")).0.is_empty());
         assert!(settings(&l, Query::Command("dark")).0.is_empty());
+    }
+
+    #[test]
+    fn an_app_a_setting_is_named_after_is_added_once() {
+        let app = |t| named(apps::PROVIDER, t);
+        let settings = || {
+            Some(Settings {
+                other: vec![named(SETTING, "foot colours")],
+                apps: vec![app("Foot")],
+                ..Settings::default()
+            })
+        };
+        let q = Query::Plain("foot");
+        let window = named(super::super::WINDOW_PROVIDER, "Go to foot");
+        let pass = merge(Vec::new(), settings(), vec![window, app("Foot Client")], q);
+        assert_eq!(texts(&pass.remote), ["Go to foot", "Foot", "Foot Client"]);
+        assert_eq!(texts(&pass.tail), ["foot colours"]);
+        let pass = merge(Vec::new(), settings(), pass.remote, q);
+        assert_eq!(pass.remote.len(), 3);
+    }
+
+    #[test]
+    fn a_setting_leads_where_the_apps_are_not_listed() {
+        use posture_settings_kit::search::{Index, Tab, row};
+        let index = Index::new(&[Tab {
+            name: "look",
+            title: "Appearance",
+            entries: const { &[row("Terminal colours", "foot", "Its colours", &[])] },
+        }]);
+        let foot = |l: &Launcher| {
+            settings_in(
+                |t| index.find(t),
+                |_, _| Some(named(apps::PROVIDER, "Foot")),
+                l,
+                Query::Plain("foot"),
+            )
+        };
+        let l = Launcher::default();
+        assert!(foot(&l).clear.is_empty() && foot(&l).apps.len() == 1);
+        let no_apps = Launcher { apps: false, ..l };
+        assert!(foot(&no_apps).clear.len() == 1 && foot(&no_apps).apps.is_empty());
     }
 
     #[test]

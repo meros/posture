@@ -420,6 +420,31 @@ fn find(apps: &[App], query: &str) -> Found {
     }
 }
 
+/// The installed app that a setting called `setting` is named after, when
+/// `query` means the app: the setting's name has the app's whole name in it
+/// ("foot colours", Foot), and every word of the query starts a word of the
+/// app's ("fo", "chrome" for Google Chrome, but not "foot colours"). `None`
+/// until the apps are read. Compares strings only, for the key's own frame.
+pub(crate) fn namesake(setting: &str, query: &str) -> Option<SearchResult> {
+    namesake_in(&cached()?, setting, query)
+}
+
+fn namesake_in(apps: &[App], setting: &str, query: &str) -> Option<SearchResult> {
+    let words = |s: &str| -> Vec<String> { words_of(&s.to_lowercase()).map(Into::into).collect() };
+    let (setting, query) = (words(setting), words(query));
+    if query.is_empty() {
+        return None;
+    }
+    apps.iter()
+        .find(|a| {
+            let name = words(&a.name);
+            !name.is_empty()
+                && setting.windows(name.len()).any(|w| w == name)
+                && query.iter().all(|q| name.iter().any(|n| n.starts_with(q)))
+        })
+        .map(App::row)
+}
+
 /// This many apps before the first of elephant's rows, so a short query
 /// that many apps match still shows the other kinds.
 const APPS_FIRST: usize = 7;
@@ -445,6 +470,18 @@ pub fn with_others(
 }
 
 // ── The process's list ──────────────────────────────────────────────────
+
+/// Install these apps, each an id and a name, in place of the computer's.
+#[cfg(test)]
+pub(crate) fn install_for_test(apps: &[(&str, &str)]) {
+    let app = |&(id, name): &(&str, &str)| App {
+        id: id.into(),
+        name: name.into(),
+        exec: vec!["true".into()],
+        ..App::default()
+    };
+    *APPS.lock().unwrap() = Some(Arc::new(apps.iter().map(app).collect()));
+}
 
 static APPS: Mutex<Option<Arc<Vec<App>>>> = Mutex::new(None);
 
@@ -727,6 +764,31 @@ mod tests {
             );
         }
         assert_eq!(named("").len(), 6);
+    }
+
+    #[test]
+    fn a_setting_named_after_an_app_knows_it() {
+        let apps = [
+            app("foot", "Foot", "", &[]),
+            app("footclient", "Foot Client", "", &[]),
+            app("chrome", "Google Chrome", "", &[]),
+            app("darktable", "Darktable", "", &[]),
+        ];
+        let of = |setting, query| namesake_in(&apps, setting, query).map(|r| r.text);
+        // The rule does not lean on what else the setting's name says.
+        for setting in ["foot", "foot colours", "Colours of Foot"] {
+            assert_eq!(of(setting, "foot").as_deref(), Some("Foot"));
+            assert_eq!(of(setting, "FO").as_deref(), Some("Foot"));
+            assert_eq!(of(setting, "foot colours"), None);
+        }
+        for query in ["chrome", "goo", "google chr"] {
+            assert_eq!(of("Google Chrome", query).as_deref(), Some("Google Chrome"));
+        }
+        // Part of an app's name is not the app.
+        assert_eq!(of("Chrome", "chrome"), None);
+        assert_eq!(of("Mode", "dark"), None);
+        assert_eq!(of("kitty colours", "kitty"), None);
+        assert_eq!(of("foot", ""), None);
     }
 
     fn texts(rows: Vec<SearchResult>) -> Vec<String> {

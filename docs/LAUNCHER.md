@@ -39,6 +39,8 @@ prefixes, and `:set` opens the settings where you left them.
 ### Settings
 
 A query that names a setting puts it above the apps, with its switch, choices or slider in the row.
+An installed app goes above a setting that is named after it: `foot` and `fo` give the terminal first,
+and `foot colours` gives the setting.
 For settings that change how the desktop looks, such as `dark` or `frost`, the controls move to the
 bottom edge of the screen so you can watch the desktop while you adjust them. Hold `Before`, or
 press `Alt+B`, to compare with how it was. `Shift+Enter` opens the selected setting on its settings
