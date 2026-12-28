@@ -717,8 +717,11 @@ mod tests {
             has_app_match: true,
             ..Default::default()
         };
-        // "fyr" names both an app and a setting: no GradingRail dwell.
-        assert_eq!(m.on_query("fyr", both), LatchAction::Commit(Phase::Search));
+        // "night" names both an app and a setting: no GradingRail dwell.
+        assert_eq!(
+            m.on_query("night", both),
+            LatchAction::Commit(Phase::Search)
+        );
         assert_eq!(m.commit_pending(), None);
 
         // Latched on the setting alone, then the app rows arrive: release.
@@ -728,8 +731,11 @@ mod tests {
             any_setting: true,
             ..Default::default()
         };
-        m.on_query("fyr", setting_only);
+        m.on_query("night", setting_only);
         assert_eq!(m.commit_pending(), Some(Phase::GradingRail));
-        assert_eq!(m.on_query("fyr", both), LatchAction::Commit(Phase::Search));
+        assert_eq!(
+            m.on_query("night", both),
+            LatchAction::Commit(Phase::Search)
+        );
     }
 }

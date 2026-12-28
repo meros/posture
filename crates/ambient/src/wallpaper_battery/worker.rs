@@ -91,7 +91,7 @@ pub(super) struct Worker {
     /// Sway's background is the compositor's, not the player's, and sway
     /// cannot be asked what it shows: whether this service made it black is
     /// kept here and in [`black_marker`]. The file is what a panel restarted
-    /// while black (an `nx` switch restarts it) starts from; without it the
+    /// while black (an update restarts it) starts from; without it the
     /// new process never put the wallpaper back.
     pub(super) bg_black: bool,
     /// The curtain was last told to come up (in or cover), not to go.

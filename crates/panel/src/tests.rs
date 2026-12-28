@@ -21,7 +21,6 @@ fn a_dropped_helm_is_freed() {
             audio: posture_audio::AudioService::fixture(Default::default()),
             bluetooth: posture_devices::bluetooth::BluetoothService::fixture(Default::default()),
             mpris: posture_system::mpris::MprisService::fixture(None),
-            backup: Some(posture_system::backup::BackupStatusService::start()),
             modules: posture_modules::Modules::start(&[]),
         };
         let store = Rc::new(RefCell::new(NotificationStore::new()));
@@ -31,7 +30,6 @@ fn a_dropped_helm_is_freed() {
                 ("audio level", s.audio.level_changes().len()),
                 ("bluetooth", s.bluetooth.changes().len()),
                 ("mpris", s.mpris.changes().len()),
-                ("backup", s.backup.as_ref().map_or(0, |b| b.changes().len())),
                 ("notifications", store.borrow().change_slots()),
             ]
         };
@@ -378,32 +376,6 @@ fn alt_digit_requires_alt_and_rejects_bare_digits() {
     assert_eq!(alt_digit(Key::_1, M::empty()), None);
     assert_eq!(alt_digit(Key::_2, M::CONTROL_MASK), None);
     assert_eq!(alt_digit(Key::_2, M::ALT_MASK | M::CONTROL_MASK), None);
-}
-
-/// "Back up now" starts units that only some machines have.
-#[test]
-fn the_power_page_speaks_of_backups_only_where_there_are_some() {
-    fn says(w: &gtk4::Widget, text: &str) -> bool {
-        let own = w
-            .downcast_ref::<gtk4::Label>()
-            .is_some_and(|l| l.text() == text);
-        own || std::iter::successors(w.first_child(), |c| c.next_sibling()).any(|c| says(&c, text))
-    }
-    posture_ui::gtk_test::run("power page without backups", || {
-        for has in [true, false] {
-            let services = HelmServices {
-                audio: posture_audio::AudioService::fixture(Default::default()),
-                bluetooth: posture_devices::bluetooth::BluetoothService::fixture(Default::default()),
-                mpris: posture_system::mpris::MprisService::fixture(None),
-                backup: has.then(posture_system::backup::BackupStatusService::start),
-                modules: posture_modules::Modules::start(&[]),
-            };
-            let store = Rc::new(RefCell::new(NotificationStore::new()));
-            let sections = Sections::start(&services, &store);
-            let page = super::pages::page_content("power", &sections, &gtk4::Box::default());
-            assert_eq!(says(&page, "Back up now"), has);
-        }
-    });
 }
 
 /// Posture's own prefixes win, whole or as the start of a module's.

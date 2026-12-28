@@ -31,16 +31,16 @@ mkdir -p "$RAW" "$W/config/posture" "$W/state/posture" "$W/cache/posture"
 magick -size 1440x900 xc: -sparse-color shepards \
   '0,900 #17757f  1440,900 #f2a65e  0,0 #3b3a9c  1440,0 #c0547f  700,380 #6d4fa8' \
   -resize 2880x1800 -quality 95 "$W/wall.jpg" || exit 1
-# The machine's own settings and state stay out: no backup, presence or update
-# mark in the bar, no display profile of its owner's, no NetworkManager.
+# The machine's own settings and state stay out: no presence mark or
+# module in the bar, no display profile of its owner's, no NetworkManager.
 cat > "$W/settings.json" <<'JSON'
-{ "bar": { "backup": false, "presence": false, "fyr": false, "nx_update": false },
+{ "bar": { "presence": false },
   "displays": { "profiles": [ { "name": "Desk", "outputs": [
     { "match": { "make": "Example", "model": "Monitor 27" }, "position": [0, 0] } ] } ] } }
 JSON
 echo '{}' > "$W/config/posture/settings.json"
 export POSTURE_SETTINGS_CONFIG="$W/settings.json"
-export POSTURE_HOST=nixos DBUS_SYSTEM_BUS_ADDRESS="unix:path=$W/no-system-bus"
+export POSTURE_MODULES_DIR="$W/no-modules" POSTURE_HOST=nixos DBUS_SYSTEM_BUS_ADDRESS="unix:path=$W/no-system-bus"
 [ -d "$HOME/.config/alacritty" ] && cp -rL "$HOME/.config/alacritty" "$W/config/"
 export XDG_CONFIG_HOME="$W/config" XDG_STATE_HOME="$W/state" XDG_CACHE_HOME="$W/cache"
 

@@ -37,7 +37,7 @@ use super::View;
 const OSD_PLACES: [(&str, bool); 2] = [("Centre card", false), ("In the bar", true)];
 
 /// The segments, and the switch for each.
-static SEGMENTS: [Toggle<Bar>; 9] = [
+static SEGMENTS: [Toggle<Bar>; 6] = [
     Toggle {
         label: "Media mark",
         hint: "What is playing, at the left of the right cluster.",
@@ -74,27 +74,6 @@ static SEGMENTS: [Toggle<Bar>; 9] = [
         set: |b, v| b.presence = v,
     },
     Toggle {
-        label: "Backup",
-        hint: "One mark for the nightly backup: quiet when it ran, amber when it failed or is two nights old.",
-        line: Some("Whether last night's backup ran"),
-        get: |b| b.backup,
-        set: |b, v| b.backup = v,
-    },
-    Toggle {
-        label: "Fyr",
-        hint: "One mark for the Fyr daemon on this machine. A click starts or stops it; a stop ends every running agent turn.",
-        line: Some("Start or stop the agent daemon"),
-        get: |b| b.fyr,
-        set: |b, v| b.fyr = v,
-    },
-    Toggle {
-        label: "System update",
-        hint: "A mark while a pre-built NixOS update is waiting, building or failed. A click on a waiting update switches to it. Nothing shows while the system is up to date.",
-        line: Some("Switch to a pre-built update"),
-        get: |b| b.nx_update,
-        set: |b, v| b.nx_update = v,
-    },
-    Toggle {
         label: "Light or dark",
         hint: "The mode's glyph beside the clock. A click moves Auto to Dark to Light.",
         line: Some("Switch the mode from the bar"),
@@ -108,9 +87,6 @@ static SEGMENTS: [Toggle<Bar>; 9] = [
 fn on_host(label: &str, host: Host) -> bool {
     match label {
         "Presence" => host.presence,
-        "Backup" => host.backup,
-        "Fyr" => host.fyr,
-        "System update" => host.nx,
         _ => true,
     }
 }
@@ -426,9 +402,6 @@ pub const SEARCH: &[Entry] = &[
     row("Segments", "Messages", "Slack, Teams, Discord and Telegram on the bar, with unread counts", &["slack", "teams", "discord", "telegram", "chat", "unread", "messages"]).keys(&["bar.messages"]).toggle("bar.messages"),
     row("Segments", "Battery", "The battery segment of the bar", &["power", "charge", "percentage"]).keys(&["bar.battery"]).toggle("bar.battery"),
     row("Segments", "Presence", "The presence sensor's mark", &["sensor", "proximity"]).keys(&["bar.presence"]).toggle("bar.presence"),
-    row("Segments", "Backup", "The nightly backup's glyph", &["restic", "borg", "backup status"]).keys(&["bar.backup"]).toggle("bar.backup"),
-    row("Segments", "Fyr", "Start or stop the Fyr agent daemon from the bar", &["fyrd", "agents", "server", "service", "t3"]).keys(&["bar.fyr"]).toggle("bar.fyr"),
-    row("Segments", "System update", "A waiting NixOS update on the bar; a click switches to it", &["nixos", "nx", "upgrade", "update", "rebuild", "switch", "download"]).keys(&["bar.nx_update"]).toggle("bar.nx_update"),
     row("Segments", "Light or dark", "Switch the mode from the bar", &["dark mode", "light mode", "theme", "mode toggle", "night mode", "auto"]).keys(&["bar.look_mode"]).toggle("bar.look_mode"),
     row("Volume & brightness", "Shown as", "Where a volume or brightness key shows", &["osd", "on screen display", "popup", "volume popup", "overlay"]).keys(&["bar.osd_in_bar"]).toggle("bar.osd_in_bar"),
     row("Pins & previews", "Size", "How big pins and the peek are", &["pin size", "pinned workspace", "preview size", "peek", "thumbnail", "picture in picture", "pip"]).keys(&["pins.size"]),
@@ -455,7 +428,7 @@ mod tests {
     use super::*;
 
     /// The segments that need something of the host.
-    const PARTS: [&str; 4] = ["Presence", "Backup", "Fyr", "System update"];
+    const PARTS: [&str; 1] = ["Presence"];
 
     #[test]
     fn only_a_host_with_the_part_has_its_switch() {
@@ -485,13 +458,12 @@ mod tests {
     #[test]
     fn the_status_line_names_no_segment_the_host_does_not_have() {
         let bar = Bar {
-            fyr: false,
-            nx_update: false,
+            presence: false,
             ..Bar::default()
         };
         let line = |host| describe(&bar, &Pins::default(), host);
-        assert!(line(Host::FULL).contains("fyr"));
-        assert!(!line(Host::BARE).contains("fyr") && !line(Host::BARE).contains("update"));
+        assert!(line(Host::FULL).contains("presence"));
+        assert!(!line(Host::BARE).contains("presence"));
     }
 
     #[test]
@@ -501,13 +473,10 @@ mod tests {
         assert_eq!(
             moved,
             [
-                "backup",
                 "battery",
-                "fyr",
                 "look_mode",
                 "media",
                 "messages",
-                "nx_update",
                 "presence",
                 "tray"
             ]

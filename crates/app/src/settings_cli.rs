@@ -36,7 +36,7 @@ sections and fields (crates/model/data/settings-defaults.json has every default)
              battery_blank_after_s (shorter screen-off on battery, 0 is no override),
              suspend_after_s (0 is never), walk_away_lock, face_unlock
   bar        clock_24h, clock_date, osd_in_bar, media, tray, messages, battery, presence,
-             backup, fyr, nx_update, look_mode
+             look_mode
   messages   apps (a JSON list of chat apps: docs/SETTINGS.md)
   battery_saver  enabled, when (battery|low|always), wallpaper (keep|pause|black),
              brightness (30-100, percent of what it was), dark, stop_motion,

@@ -80,8 +80,6 @@ pub struct HelmServices {
     pub audio: Rc<posture_audio::AudioService>,
     pub bluetooth: Rc<posture_devices::bluetooth::BluetoothService>,
     pub mpris: Rc<posture_system::mpris::MprisService>,
-    /// `None` on a machine without backup jobs that report here.
-    pub backup: Option<Rc<posture_system::backup::BackupStatusService>>,
     /// What this computer adds, a page each.
     pub modules: Rc<posture_modules::Modules>,
 }
@@ -95,9 +93,6 @@ impl HelmServices {
             audio,
             bluetooth: posture_devices::bluetooth::BluetoothService::start(),
             mpris: posture_system::mpris::MprisService::start(),
-            backup: posture_host::Host::here()
-                .backup
-                .then(posture_system::backup::BackupStatusService::start),
             modules,
         }
     }

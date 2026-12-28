@@ -1536,12 +1536,8 @@ dependencies = [
 name = "posture-host"
 version = "0.1.0"
 dependencies = [
- "gio",
- "glib",
- "log",
  "posture-base-core",
  "posture-system",
- "serde_json",
 ]
 
 [[package]]
@@ -1723,7 +1719,6 @@ dependencies = [
  "posture-audio",
  "posture-base-core",
  "posture-devices",
- "posture-host",
  "posture-jump",
  "posture-launcher",
  "posture-model",
@@ -1880,7 +1875,6 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "futures-util",
- "gio",
  "glib",
  "libc",
  "log",

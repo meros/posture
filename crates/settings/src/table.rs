@@ -151,7 +151,7 @@ pub(super) static PANES: [Pane; 11] = [
     },
 ];
 
-/// The part of a pane that depends on the machine: only System's, Bar's,
+/// The part of a pane that depends on the machine: only System's glyph, Bar's,
 /// Idle & Lock's and Appearance's do, and whether there is a Battery at all.
 impl Pane {
     /// Whether `host` has anything for this pane to set.
@@ -168,7 +168,6 @@ impl Pane {
 
     pub(super) fn prefixes(&self, host: Host) -> &'static [&'static str] {
         match self.name {
-            "system" => panes::system::prefixes(host),
             _ if !self.is_on(host) => &[],
             _ => self.prefixes,
         }
@@ -176,7 +175,6 @@ impl Pane {
 
     pub(super) fn search(&self, host: Host) -> &'static [posture_settings_kit::search::Entry] {
         match self.name {
-            "system" => panes::system::search(host),
             "bar" => panes::bar::search(host),
             "idle" => panes::idle::search(host),
             "look" => panes::look::search(host),

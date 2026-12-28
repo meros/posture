@@ -12,8 +12,8 @@
 //! Bar, Input, Alerts, Launcher and Displays edit `posture_model::store::Settings`, one
 //! file with one to three sections each (Glass keeps its own file,
 //! `panes/glass.rs`; Displays keeps its profiles in the `displays` section,
-//! `panes/displays.rs`). This machine: System shows this host's build
-//! against origin/main and runs nx (`panes/system.rs`), and Quality shows
+//! `panes/displays.rs`). This machine: System shows the machine's
+//! facts (`panes/system.rs`), and Quality shows
 //! the reports and crashes on this computer (`panes/quality.rs`); they edit
 //! nothing, and say so by where they sit. Every settings pane applies live
 //! and saves after the fact, and each has one Reset that puts the defaults

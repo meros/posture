@@ -177,18 +177,6 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The clone of this repository that nx builds from: `~/git/personal/posture`,
-/// or the folder's former name when it has not been renamed.
-pub fn clone_dir(home: &Path) -> PathBuf {
-    let personal = home.join("git/personal");
-    let (new, old) = (personal.join("posture"), personal.join(FORMER_NAME));
-    if !new.exists() && old.exists() {
-        old
-    } else {
-        new
-    }
-}
-
 fn env(name: &str) -> Option<OsString> {
     if in_test() {
         match name {
@@ -414,16 +402,5 @@ mod tests {
         assert!(!adopt_in(&base).unwrap());
         assert!(!base.join("posture").exists());
         std::fs::remove_dir_all(&base).unwrap();
-    }
-
-    #[test]
-    fn the_clone_is_found_under_either_name() {
-        let home = std::env::temp_dir().join(format!("posture-clone-{}", std::process::id()));
-        let personal = home.join("git/personal");
-        std::fs::create_dir_all(personal.join("swaypplet")).unwrap();
-        assert_eq!(clone_dir(&home), personal.join("swaypplet"));
-        std::fs::create_dir(personal.join("posture")).unwrap();
-        assert_eq!(clone_dir(&home), personal.join("posture"));
-        std::fs::remove_dir_all(&home).unwrap();
     }
 }

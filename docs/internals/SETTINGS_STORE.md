@@ -318,7 +318,7 @@ PSTR_SETTLE=4 POSTURE_PANEL_QUERY=dark dev/render.sh --mode panel
 | `POSTURE_HIGHLIGHT_HOLD_MS=10000` | Keep a revealed row lit long enough for the picture |
 | `POSTURE_PREVIEW_DISPLAYS_APPLY=1` | Move an output and apply it, for the Keep question and the revert. `leave` also hides the page |
 | `POSTURE_DEMO_DISPLAYS_DRAG=1` | Drag the first output past the last. `POSTURE_DEMO_DRAG_HOLD_MS` holds it before the drop |
-| `POSTURE_SYSTEM_FIXTURE=behind\|staged\|in-sync\|applying` | Give the System pane a fixed state |
+| `POSTURE_SYSTEM_FIXTURE=1` | Give the System pane a made-up machine |
 | `POSTURE_SETTINGS_CONFIG=PATH` | Read the system's layer from another file. Works outside the harness too |
 
 `journalctl -t posture-idle -f` shows the idle manager taking new timers: `idle: settings changed`, or

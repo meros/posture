@@ -5270,28 +5270,12 @@ rec {
         libName = "posture_host";
         dependencies = [
           {
-            name = "gio";
-            packageId = "gio";
-          }
-          {
-            name = "glib";
-            packageId = "glib";
-          }
-          {
-            name = "log";
-            packageId = "log";
-          }
-          {
             name = "posture-base-core";
             packageId = "posture-base-core";
           }
           {
             name = "posture-system";
             packageId = "posture-system";
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
           }
         ];
 
@@ -5890,10 +5874,6 @@ rec {
             packageId = "posture-devices";
           }
           {
-            name = "posture-host";
-            packageId = "posture-host";
-          }
-          {
             name = "posture-jump";
             packageId = "posture-jump";
           }
@@ -6431,10 +6411,6 @@ rec {
             name = "futures-util";
             packageId = "futures-util";
             usesDefaultFeatures = false;
-          }
-          {
-            name = "gio";
-            packageId = "gio";
           }
           {
             name = "glib";

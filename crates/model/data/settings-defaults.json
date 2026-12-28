@@ -39,9 +39,6 @@
     "messages": true,
     "battery": true,
     "presence": true,
-    "backup": true,
-    "fyr": true,
-    "nx_update": true,
     "look_mode": true
   },
   "messages": {

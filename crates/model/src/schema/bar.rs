@@ -33,19 +33,6 @@ pub struct Bar {
     pub battery: bool,
     #[serde(default = "yes")]
     pub presence: bool,
-    /// The nightly backup's one-glyph verdict, beside the clock.
-    #[serde(default = "yes")]
-    pub backup: bool,
-    /// The host's Fyr daemon (`fyr.service`) as a start/stop glyph beside
-    /// the backup mark (`bar/fyr.rs`). Hidden on a host that has no such
-    /// unit. `t3code` is the key the T3 Code mark had before it.
-    #[serde(default = "yes", alias = "t3code")]
-    pub fyr: bool,
-    /// A pre-built NixOS update waiting, building or failed, as a glyph
-    /// beside the Fyr mark; a click switches to it (`bar/nx_update.rs`).
-    /// Hidden while nothing is waiting.
-    #[serde(default = "yes")]
-    pub nx_update: bool,
     /// The Look mode's glyph beside the clock: Auto, Dark or Light, and a
     /// click moves to the next (`bar/look_mode.rs`).
     #[serde(default = "yes")]
@@ -63,9 +50,6 @@ impl Default for Bar {
             messages: true,
             battery: true,
             presence: true,
-            backup: true,
-            fyr: true,
-            nx_update: true,
             look_mode: true,
         }
     }
