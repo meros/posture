@@ -26,6 +26,8 @@ mod start;
 mod tray;
 mod workspaces;
 
+pub use messages::read_list as read_chat_apps;
+
 use std::rc::Rc;
 
 use gtk4::gdk;

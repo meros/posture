@@ -162,7 +162,7 @@ height are fixed.
 | `bar.clock_date` | `false` | Show weekday and date beside the time |
 | `bar.media` | `true` | Show what is playing |
 | `bar.tray` | `true` | Show app tray icons |
-| `bar.messages` | `true` | Show Slack, Teams, Discord, Telegram and Messenger with unread counts |
+| `bar.messages` | `true` | Show [chat apps](#chat-apps) with unread counts |
 | `bar.battery` | `true` | Show the battery |
 | `bar.look_mode` | `true` | Show the light and dark switch |
 | `bar.osd_in_bar` | `false` | Show volume and brightness in the bar instead of on a card |
@@ -171,6 +171,34 @@ height are fixed.
 
 A few more `bar` settings exist for sensors and services that most computers do not have. They have no
 effect without them.
+
+#### Chat apps
+
+The bar knows Slack, Teams, Discord and Telegram. `messages.apps` adds another app, or changes one of
+those. It is a list, empty by default, and has no page of its own:
+
+```sh
+posture settings set messages.apps '[{
+  "id": "messenger",
+  "name": "Messenger",
+  "windows": ["chrome-www.messenger.com__-"],
+  "notifications": ["messenger"],
+  "desktop": ["messenger-pwa"]
+}]'
+```
+
+| Field | What it says |
+|---|---|
+| `id` | A short name. `slack`, `teams`, `discord` and `telegram` change the app the bar knows, and a field you leave out keeps its value |
+| `name` | The name in the tooltip |
+| `windows` | The app's windows, by Wayland `app_id` or X11 class. `swaymsg -t get_tree` shows them |
+| `tray` | What the id of its tray icon starts with |
+| `notifications` | Words in the name of the app that sends its notifications |
+| `desktop` | The `.desktop` files that start it, without the suffix. The first one installed is used, and gives the icon |
+
+In `windows` and `desktop`, a name that ends in `-` matches everything that starts with it. Chrome puts
+the browser profile last in the names of the web apps it installs, so `chrome-www.messenger.com__-`
+matches in any profile.
 
 ### Input
 

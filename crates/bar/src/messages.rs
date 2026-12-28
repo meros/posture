@@ -1,4 +1,4 @@
-//! Messages cluster: Slack, Teams, Discord, Telegram and Messenger as small marks that
+//! Messages cluster: Slack, Teams and other chat apps as small marks that
 //! show while the client runs or has messages waiting, with the unread count
 //! beside the icon. A click brings the client's window back, and a click on
 //! the window that is in front puts it away in the scratchpad.
@@ -6,8 +6,9 @@
 //! Chat clients hide to the tray when their window closes. This cluster
 //! draws them instead of the tray, which leaves them out while the cluster
 //! is on (docs/internals/BAR.md, "Messages"): it lists only the clients in
-//! `posture_base_core::clients::CLIENTS`, only while one runs or has something
-//! waiting, and it draws no red, which stays "act now".
+//! `posture_base_core::clients`, those of the setting `messages.apps`
+//! included, only while one runs or has something waiting, and it draws no
+//! red, which stays "act now".
 //!
 //! Three event sources feed one model, with no polling: sway window events
 //! (the clients' windows and titles), the tray (the clients' items and tool
@@ -24,7 +25,7 @@ use gio::prelude::*;
 use gtk4::{gdk, prelude::*};
 
 use posture_base_core::clients::{
-    Chip, Client, Missed, Presence, Unread, badge_text, client_for_notification, merge,
+    self, Chip, Client, Missed, Presence, Unread, badge_text, client_for_notification, merge,
 };
 use posture_base_core::service::Observed;
 use posture_base_core::sway::ipc::SwayService;
@@ -66,6 +67,19 @@ impl Messages {
                 }
             }
         };
+        // The list of clients follows the settings. The sway worker and the
+        // tray's match by it, so a new list has them read again.
+        let weak = Rc::downgrade(&this);
+        let follow_list = move || {
+            if let Some(this) = weak.upgrade()
+                && read_list()
+            {
+                this.sway.reread();
+                this.tray.reread();
+                this.refresh();
+            }
+        };
+        posture_model::store::observe_forever(follow_list);
         // One per process, shared by every bar.
         sway.client_window_changes()
             .forever(refresh(Rc::downgrade(&this)));
@@ -107,7 +121,7 @@ impl Messages {
             .iter()
             .any(|w| w.client == client.id && w.focused);
         if !looking {
-            self.missed.borrow_mut().record(client.id, id);
+            self.missed.borrow_mut().record(&client.id, id);
             self.refresh();
         }
     }
@@ -135,7 +149,7 @@ impl Messages {
 
     /// What a click on the client's mark does.
     fn activate(self: &Rc<Self>, client: &'static Client) {
-        let Some(chip) = self.chip(client.id) else {
+        let Some(chip) = self.chip(&client.id) else {
             return;
         };
         match chip.presence {
@@ -160,7 +174,7 @@ impl Messages {
                 let this = self.clone();
                 glib::timeout_add_local_once(ACTIVATE_WAIT, move || {
                     let open = this
-                        .chip(client.id)
+                        .chip(&client.id)
                         .is_some_and(|c| matches!(c.presence, Presence::Open { .. }));
                     if !open {
                         launch(client);
@@ -172,11 +186,22 @@ impl Messages {
     }
 }
 
+/// Take the list of clients from the settings, and say whether it changed.
+/// Once before the services that match by it start, so that their first
+/// answer is right; [`Messages`] follows it from there.
+pub fn read_list() -> bool {
+    clients::set(posture_model::store::with(|s| s.messages().clients()))
+}
+
 /// Start the client from its desktop file, with the activation token the
 /// display hands out so the new window may take focus.
 fn launch(client: &Client) {
     let Some(info) = app_info(client) else {
-        log::warn!("messages: no desktop file {}.desktop", client.desktop_id);
+        log::warn!(
+            "messages: {} has no desktop file among {}",
+            client.name,
+            client.desktop_ids.join(", ")
+        );
         return;
     };
     let context = gdk::Display::default().map(|d| d.app_launch_context());
@@ -187,10 +212,18 @@ fn launch(client: &Client) {
 
 /// The client's desktop entry, if it is installed.
 fn app_info(client: &Client) -> Option<gio::AppInfo> {
-    let id = format!("{}.desktop", client.desktop_id);
-    gio::AppInfo::all()
-        .into_iter()
-        .find(|app| app.id().is_some_and(|i| i.as_str() == id))
+    let apps = gio::AppInfo::all();
+    let ids: Vec<_> = apps
+        .iter()
+        .map(|app| app.id().unwrap_or_default())
+        .collect();
+    let names: Vec<&str> = ids
+        .iter()
+        .map(|id| id.strip_suffix(".desktop").unwrap_or(id))
+        .collect();
+    let found = client.desktop_file(&names)?;
+    let at = names.iter().position(|name| *name == found)?;
+    apps.into_iter().nth(at)
 }
 
 /// The words on a mark's tooltip.
@@ -217,6 +250,7 @@ fn tooltip(chip: &Chip) -> String {
 // ── Widget ──────────────────────────────────────────────────────────────
 
 struct ChipUi {
+    client: &'static Client,
     button: gtk4::Button,
     badge: gtk4::Label,
 }
@@ -290,7 +324,8 @@ fn show_if_wanted(container: &gtk4::Box, has_marks: bool) {
 }
 
 /// Reconcile marks against the model: a mark is kept per client, so a
-/// pointer resting on one survives the others changing.
+/// pointer resting on one survives the others changing. A client whose entry
+/// in the settings changed gets a new mark, with its new icon.
 fn sync_marks(
     container: &gtk4::Box,
     marks: &Rc<RefCell<HashMap<&'static str, ChipUi>>>,
@@ -301,7 +336,9 @@ fn sync_marks(
     let mut map = marks.borrow_mut();
 
     map.retain(|id, ui| {
-        let keep = chips.iter().any(|c| c.client.id == *id);
+        let keep = chips
+            .iter()
+            .any(|c| c.client.id == *id && std::ptr::eq(c.client, ui.client));
         if !keep {
             container.remove(&ui.button);
         }
@@ -311,7 +348,7 @@ fn sync_marks(
     let mut prev: Option<gtk4::Button> = None;
     for chip in &chips {
         let ui = map
-            .entry(chip.client.id)
+            .entry(&chip.client.id)
             .or_insert_with(|| new_mark(container, activate, chip.client));
         update_mark(ui, chip);
         container.reorder_child_after(&ui.button, prev.as_ref());
@@ -337,7 +374,11 @@ fn new_mark(container: &gtk4::Box, activate: &Activate, client: &'static Client)
         let activate = activate.clone();
         move |_| activate(client)
     });
-    ChipUi { button, badge }
+    ChipUi {
+        client,
+        button,
+        badge,
+    }
 }
 
 fn update_mark(ui: &ChipUi, chip: &Chip) {
@@ -371,9 +412,9 @@ fn set_icon(image: &gtk4::Image, client: &Client) {
         return;
     }
     let themed = gdk::Display::default()
-        .is_some_and(|d| gtk4::IconTheme::for_display(&d).has_icon(client.id));
+        .is_some_and(|d| gtk4::IconTheme::for_display(&d).has_icon(&client.id));
     image.set_icon_name(Some(if themed {
-        client.id
+        client.id.as_str()
     } else {
         "mail-unread-symbolic"
     }));
@@ -382,11 +423,10 @@ fn set_icon(image: &gtk4::Image, client: &Client) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use posture_base_core::clients::CLIENTS;
 
     fn chip(id: &str, presence: Presence, unread: Unread) -> Chip {
         Chip {
-            client: CLIENTS.iter().find(|c| c.id == id).unwrap(),
+            client: clients::client(id).unwrap(),
             presence,
             unread,
         }
