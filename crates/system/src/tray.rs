@@ -34,6 +34,7 @@ pub struct TrayItem {
 enum Cmd {
     Activate(ActivateRequest),
     AboutToShow { address: String, menu_path: String },
+    Reread,
 }
 
 /// SNI item service; [`Observed`] documents the `Rc` lifetime story.
@@ -74,6 +75,12 @@ impl TrayService {
     /// its status or tool tip.
     pub fn presence_changes(&self) -> &Changes {
         self.presence.changes()
+    }
+
+    /// Match the items with the messaging clients again, for a list of those
+    /// that changed (`posture_base_core::clients::set`).
+    pub fn reread(&self) {
+        let _ = self.cmd.try_send(Cmd::Reread);
     }
 
     /// The messaging clients' tray items, any status.
@@ -192,6 +199,11 @@ async fn session(
                         log::warn!("tray: AboutToShow failed: {e}");
                     }
                 }
+                Some(Cmd::Reread) => {
+                    if send_changed(tx, snapshot(&client), &mut last).await.is_err() {
+                        return Ok(());
+                    }
+                }
                 None => return Ok(()), // main loop gone
             }
         }
@@ -246,7 +258,7 @@ fn snapshot(client: &Client) -> Snap {
         .filter_map(|(address, (sni, _))| {
             let client = client_for_sni(&sni.id)?;
             Some(SniPresence {
-                client: client.id,
+                client: &client.id,
                 address: address.clone(),
                 status: match sni.status {
                     Status::NeedsAttention => SniStatus::NeedsAttention,

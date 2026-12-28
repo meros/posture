@@ -650,7 +650,7 @@ impl InputPane {
         );
         let (footer, status) = form::reset_footer(
             &reset,
-            "The input and keys sections as theme/settings.nix holds them.",
+            "These settings as a NixOS option, to make them the defaults of this computer.",
             &["input", "keys"],
         );
 

@@ -11,8 +11,8 @@
 //! Several windows of the sender are its call alone: guessing one of them
 //! used to pick the window already in front, and the click did nothing.
 //!
-//! A notification without a default action is looked up in the tree (a
-//! Claude session by its pid, anything else by name) and the best match is
+//! A notification without a default action is looked up in the tree (by the
+//! process its `sender-pid` hint names, else by name) and the best match is
 //! focused.
 
 use posture_base_core::sway::tree::Pick;
@@ -118,7 +118,7 @@ pub fn activate(notif: &Notification, store: &StoreRef, then: impl FnOnce() + 's
     let store = store.clone();
     posture_base_core::sway::tree::focus_source(
         window_names(notif),
-        notif.claude_pid,
+        notif.sender_pid,
         posture_system::pid_workspace::parent_pid,
         pick,
         move |_focused| {

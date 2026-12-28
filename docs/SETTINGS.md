@@ -104,7 +104,8 @@ each change on the card you are holding. Light mode puts the look of the glass b
 the contrast of its text. Choose high contrast if you find it hard to read.
 
 Glass needs [Poise](https://github.com/meros/poise). On other compositors cards are plain and opaque.
-These settings have a file of their own, `~/.config/posture/glass.json`.
+These settings have a file of their own, `~/.config/posture/glass.json`, and
+[an option of their own](#defaults-for-the-whole-computer) on NixOS.
 
 ### Idle and lock
 
@@ -163,7 +164,7 @@ height are fixed.
 | `bar.clock_date` | `false` | Show weekday and date beside the time |
 | `bar.media` | `true` | Show what is playing |
 | `bar.tray` | `true` | Show app tray icons |
-| `bar.messages` | `true` | Show Slack, Teams, Discord, Telegram and Messenger with unread counts |
+| `bar.messages` | `true` | Show [chat apps](#chat-apps) with unread counts |
 | `bar.battery` | `true` | Show the battery |
 | `bar.look_mode` | `true` | Show the light and dark switch |
 | `bar.osd_in_bar` | `false` | Show volume and brightness in the bar instead of on a card |
@@ -172,6 +173,34 @@ height are fixed.
 
 A few more `bar` settings exist for sensors and services that most computers do not have. They have no
 effect without them.
+
+#### Chat apps
+
+The bar knows Slack, Teams, Discord and Telegram. `messages.apps` adds another app, or changes one of
+those. It is a list, empty by default, and has no page of its own:
+
+```sh
+posture settings set messages.apps '[{
+  "id": "messenger",
+  "name": "Messenger",
+  "windows": ["chrome-www.messenger.com__-"],
+  "notifications": ["messenger"],
+  "desktop": ["messenger-pwa"]
+}]'
+```
+
+| Field | What it says |
+|---|---|
+| `id` | A short name. `slack`, `teams`, `discord` and `telegram` change the app the bar knows, and a field you leave out keeps its value |
+| `name` | The name in the tooltip |
+| `windows` | The app's windows, by Wayland `app_id` or X11 class. `swaymsg -t get_tree` shows them |
+| `tray` | What the id of its tray icon starts with |
+| `notifications` | Words in the name of the app that sends its notifications |
+| `desktop` | The `.desktop` files that start it, without the suffix. The first one installed is used, and gives the icon |
+
+In `windows` and `desktop`, a name that ends in `-` matches everything that starts with it. Chrome puts
+the browser profile last in the names of the web apps it installs, so `chrome-www.messenger.com__-`
+matches in any profile.
 
 ### Input
 
@@ -323,7 +352,7 @@ posture settings set wallpaper.path ~/Pictures/pluto.jpg
 posture settings set displays.profiles '[…]' # a list, as JSON
 posture settings reset idle                  # one section back to its default
 posture settings reset                       # everything
-posture settings nix idle                    # one section written as Nix
+posture settings nix idle                    # one section as a NixOS option
 posture settings apply                       # set the saved wallpaper again
 ```
 
@@ -373,10 +402,21 @@ programs.posture.settings = {
 };
 ```
 
-To move settings you have tried out into your configuration, run `posture settings nix <section>` and
-paste the result into `programs.posture.settings`. Saved display profiles are the exception: write those
-in Nix by hand. The wallpaper and device names have no default for
-the whole computer.
+To move settings you have tried out into your configuration, press *Copy as Nix* at the end of a
+settings page, or run `posture settings nix <section>`, and paste the result. It is the whole option,
+`programs.posture.settings = { … };`. The lines inside the outer braces are the sections alone, if you
+keep them in a file of their own. The wallpaper and device names have no default for the whole
+computer.
+
+Glass is a separate option, `programs.posture.glass`, which writes `/etc/posture/glass.json`. It says
+only what differs from the glass that Posture ships, and *Copy as Nix* on the Glass page copies it:
+
+```nix
+programs.posture.glass = {
+  clarity = 0.2;
+  material.refraction = 1.4;
+};
+```
 
 [Every setting with its default](../crates/model/data/settings-defaults.json) is in the source. How
 the settings are stored and read is described in

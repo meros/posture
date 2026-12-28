@@ -171,6 +171,20 @@ impl SwayService {
         self.clients.with(Clone::clone)
     }
 
+    /// Read the tree again although nothing in it moved, for a list of
+    /// messaging clients that did ([`crate::clients::set`]). The worker waits
+    /// on the compositor, so the compositor is asked for an event.
+    pub fn reread(&self) {
+        crate::spawn::spawn_work(
+            || connect().and_then(|mut c| c.send_tick("posture reread")),
+            |sent| {
+                if let Err(e) = sent {
+                    log::warn!("sway ipc: tick failed: {e}");
+                }
+            },
+        );
+    }
+
     /// Fires on every change [`Self::changes`] reports, and also when only
     /// the windows changed: one opened, closed or moved, resized, or mapped
     /// again under a new identifier. A title change is not one. A new

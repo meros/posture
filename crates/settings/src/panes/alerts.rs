@@ -261,7 +261,7 @@ impl AlertsPane {
         );
         let (footer, status) = form::reset_footer(
             &reset,
-            "The alerts and capture sections as theme/settings.nix holds them.",
+            "The alerts and screenshots here as a NixOS option, to make them the defaults of this computer.",
             &["alerts", "capture"],
         );
 

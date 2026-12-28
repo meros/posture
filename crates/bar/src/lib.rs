@@ -26,6 +26,8 @@ mod start;
 mod tray;
 mod workspaces;
 
+pub use messages::read_list as read_chat_apps;
+
 use std::rc::Rc;
 
 use gtk4::gdk;
@@ -53,8 +55,8 @@ pub struct BarManager {
     /// microphone glyph is its only reader here.
     audio: Rc<posture_audio::AudioService>,
     /// One status watcher per bar process; every output's backup segment
-    /// reads the same snapshot.
-    backup: Rc<posture_system::backup::BackupStatusService>,
+    /// reads the same snapshot. `None` on a machine without backup jobs.
+    backup: Option<Rc<posture_system::backup::BackupStatusService>>,
     /// One MPRIS connection per bar process; every output's media mark
     /// reads the same snapshot.
     mpris: Rc<posture_system::mpris::MprisService>,
@@ -87,7 +89,9 @@ impl BarManager {
             windows: PerMonitor::new(),
             sway,
             audio,
-            backup: posture_system::backup::BackupStatusService::start(),
+            backup: posture_host::Host::here()
+                .backup
+                .then(posture_system::backup::BackupStatusService::start),
             mpris: posture_system::mpris::MprisService::start(),
             tray,
             prebuilt: posture_host::Host::here()
@@ -234,7 +238,7 @@ fn build_bar_window(bar: &BarManager, monitor: &gdk::Monitor) -> (Surface, decis
     }
     // Follows its switch itself: it also hides on a host without the unit.
     track.append(&fyr::build());
-    if posture_host::Host::here().backup {
+    if let Some(backup) = backup {
         track.append(&follow_setting(backup::build(backup), |s| s.bar().backup));
     }
     track.append(&follow_setting(look_mode::build(), |s| s.bar().look_mode));

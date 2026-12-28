@@ -28,7 +28,7 @@ pub(super) fn client_windows(root: &Node) -> Vec<ClientWindow> {
         };
         let scratchpad = workspace == Some("__i3_scratch");
         found.push(ClientWindow {
-            client: client.id,
+            client: &client.id,
             con_id: node.id,
             title: node.name.clone().unwrap_or_default(),
             workspace: workspace

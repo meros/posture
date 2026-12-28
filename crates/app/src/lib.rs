@@ -615,6 +615,8 @@ pub fn run() {
                 }
             })
         };
+        // The sway worker matches windows by this list from its first answer.
+        posture_bar::read_chat_apps();
         let sway = SwayService::start();
         let sway_model = sway.clone();
         // Once: the compositor keeps it over a reload.
@@ -639,8 +641,8 @@ pub fn run() {
                 }
             });
         }
-        // Stop-notification policy: the store resolves a
-        // notification's claude-pid hint to task + visibility here,
+        // The store resolves a
+        // notification's sender-pid hint to task + visibility here,
         // where the sway model lives.
         {
             let sway = sway.clone();

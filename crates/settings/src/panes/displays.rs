@@ -235,7 +235,7 @@ impl DisplaysPane {
         .asking("Delete saved profiles?");
         let (reset_footer, reset_status) = form::reset_footer(
             &reset,
-            "The profiles as theme/settings.nix holds them.",
+            "The profiles as a NixOS option, to make them the defaults of this computer.",
             &["displays"],
         );
         let show_source = move || {

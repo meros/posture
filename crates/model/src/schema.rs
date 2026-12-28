@@ -23,6 +23,7 @@ mod idle;
 mod input;
 mod launcher;
 mod look;
+mod messages;
 mod night;
 mod pins;
 #[cfg(test)]
@@ -36,6 +37,7 @@ pub use idle::*;
 pub use input::*;
 pub use launcher::*;
 pub use look::*;
+pub use messages::*;
 pub use night::*;
 pub use pins::*;
 
@@ -99,6 +101,8 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bar: Option<Bar>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messages: Option<Messages>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pins: Option<Pins>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys: Option<Keys>,
@@ -124,11 +128,12 @@ pub struct Settings {
 
 impl Settings {
     /// The section names, in the order the file and the pane list them.
-    pub const SECTIONS: [&'static str; 15] = [
+    pub const SECTIONS: [&'static str; 16] = [
         "wallpaper",
         "look",
         "idle",
         "bar",
+        "messages",
         "pins",
         "keys",
         "alerts",
@@ -145,10 +150,11 @@ impl Settings {
     /// The sections with a system layer, which is every one but the
     /// wallpaper (its system default is the sway config's `bg` line) and the
     /// device names (a person's own).
-    pub const NIX_SECTIONS: [&'static str; 13] = [
+    pub const NIX_SECTIONS: [&'static str; 14] = [
         "look",
         "idle",
         "bar",
+        "messages",
         "pins",
         "keys",
         "alerts",
@@ -171,6 +177,12 @@ impl Settings {
     }
     pub fn bar(&self) -> Bar {
         self.bar.or(system().bar).unwrap_or_default()
+    }
+    pub fn messages(&self) -> Messages {
+        self.messages
+            .clone()
+            .or_else(|| system().messages.clone())
+            .unwrap_or_default()
     }
     pub fn pins(&self) -> Pins {
         self.pins.or(system().pins).unwrap_or_default()
@@ -231,6 +243,7 @@ impl Settings {
             look: Some(self.look()),
             idle: Some(self.idle()),
             bar: Some(self.bar()),
+            messages: Some(self.messages()),
             pins: Some(self.pins()),
             keys: Some(self.keys()),
             alerts: Some(self.alerts()),
@@ -262,6 +275,7 @@ impl Settings {
             look: Some(Look::default()),
             idle: Some(Idle::default()),
             bar: Some(Bar::default()),
+            messages: Some(Messages::default()),
             pins: Some(Pins::default()),
             keys: Some(Keys::default()),
             alerts: Some(Alerts::default()),
@@ -282,6 +296,7 @@ impl Settings {
         Settings {
             idle: self.idle.map(Idle::sanitized),
             look: self.look.map(Look::sanitized),
+            messages: self.messages.map(Messages::sanitized),
             keys: self.keys.map(Keys::sanitized),
             alerts: self.alerts.map(Alerts::sanitized),
             night_light: self.night_light.map(NightLight::sanitized),
@@ -381,35 +396,57 @@ impl Settings {
         Ok(())
     }
 
-    /// One section as the `theme/settings.nix` attrset it would be, for
-    /// promoting a keeper into the Nix side by hand. `None` for the
-    /// wallpaper, which the sway config owns, and for a name that is not a
-    /// section.
-    pub fn section_as_nix(&self, section: &str) -> Option<String> {
-        if !Self::NIX_SECTIONS.contains(&section) {
-            return None;
-        }
+    /// `sections` as the NixOS option that makes them this computer's
+    /// defaults, `programs.posture.settings` (nix/modules/nixos.nix), to
+    /// keep what was tried out here. The lines between the first and the
+    /// last are the sections alone, for a config that has them in a file of
+    /// their own. `None` for the wallpaper, which the sway config owns, and
+    /// for a name that is not a section.
+    pub fn as_nix(&self, sections: &[&str]) -> Option<String> {
         let all = serde_json::to_value(self.effective()).ok()?;
-        let obj = all.get(section)?.as_object()?;
-        let mut out = format!(
-            "# posture settings pane, live values. Into theme/settings.nix:\n{section} = {{\n"
-        );
-        for (key, value) in obj {
-            let _ = writeln!(out, "  {key} = {};", nix_literal(value));
+        let mut out = String::from("programs.posture.settings = {\n");
+        for section in sections {
+            if !Self::NIX_SECTIONS.contains(section) {
+                return None;
+            }
+            let _ = writeln!(out, "  {section} = {};", nix_literal(all.get(section)?, 2));
         }
         out.push_str("};\n");
         Some(out)
     }
 }
 
-/// A JSON value as Nix would have it written: a scalar, `null`, or a list
-/// of them (`input.layouts`).
-fn nix_literal(value: &Value) -> String {
+/// A JSON value as Nix would have it written, its later lines indented by
+/// `indent` spaces. An attrset and a list of attrsets (`displays.profiles`)
+/// take a line per item; a list of anything else stays on one.
+fn nix_literal(value: &Value, indent: usize) -> String {
+    let lines = |open: char, close: char, lines: Vec<String>| {
+        let pad = " ".repeat(indent);
+        let body: String = lines.iter().map(|l| format!("{pad}  {l}\n")).collect();
+        format!("{open}\n{body}{pad}{close}")
+    };
     match value {
-        Value::String(s) => format!("\"{}\"", s.replace('"', "\\\"")),
+        Value::String(s) => {
+            let s = s.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("\"{}\"", s.replace("${", "\\${").replace('\n', "\\n"))
+        }
+        Value::Array(items) if items.is_empty() => "[ ]".to_string(),
         Value::Array(items) => {
-            let items: Vec<String> = items.iter().map(nix_literal).collect();
-            format!("[ {} ]", items.join(" "))
+            let literal = |v: &Value| match nix_literal(v, indent + 2) {
+                // A list has no unary minus of its own.
+                n if n.starts_with('-') => format!("({n})"),
+                other => other,
+            };
+            let literals: Vec<String> = items.iter().map(literal).collect();
+            if items.iter().any(Value::is_object) {
+                lines('[', ']', literals)
+            } else {
+                format!("[ {} ]", literals.join(" "))
+            }
+        }
+        Value::Object(fields) => {
+            let field = |(key, value)| format!("{key} = {};", nix_literal(value, indent + 2));
+            lines('{', '}', fields.iter().map(field).collect())
         }
         other => other.to_string(),
     }
@@ -443,6 +480,7 @@ macro_rules! section {
 section!(Look, look, look);
 section!(Idle, idle, idle);
 section!(Bar, bar, bar);
+section!(Messages, messages, messages);
 section!(Pins, pins, pins);
 section!(Keys, keys, keys);
 section!(Alerts, alerts, alerts);

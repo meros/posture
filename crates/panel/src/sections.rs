@@ -115,7 +115,7 @@ pub(super) struct Sections {
     pub(super) clipboard: ClipboardSection,
     pub(super) power: PowerSection,
     pub(super) users: UserSection,
-    pub(super) backup: BackupSection,
+    pub(super) backup: Option<BackupSection>,
     pub(super) switches: Vec<Rc<SwitchEntry>>,
     pub(super) store: Rc<RefCell<NotificationStore>>,
     /// A typed log out, restart or shut down waiting for its second Enter,
@@ -139,7 +139,7 @@ impl Sections {
             clipboard: ClipboardSection::new(),
             power: PowerSection::new(),
             users: UserSection::new(),
-            backup: BackupSection::new(&services.backup),
+            backup: services.backup.as_ref().map(BackupSection::new),
             switches: [tiles::wifi_spec(), tiles::bluetooth_spec()]
                 .into_iter()
                 .chain(tiles::deck_specs())
@@ -174,7 +174,9 @@ impl Sections {
         self.clipboard.refresh();
         self.power.refresh();
         self.users.refresh();
-        self.backup.refresh();
+        if let Some(backup) = &self.backup {
+            backup.refresh();
+        }
         for sw in &self.switches {
             sw.refresh();
         }

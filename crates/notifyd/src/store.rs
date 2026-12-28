@@ -15,8 +15,8 @@ type ReplyCb = dyn Fn(u32, &str);
 /// An xdg-activation token for the sender of an invoked action.
 type TokenCb = dyn Fn(u32, &str);
 
-/// A Claude session located for stop-notification policy:
-/// which task owns it, and whether its workspace is showing on any output.
+/// Where the process behind a notification is (its `sender-pid` hint):
+/// which task it belongs to, and whether its workspace is showing on any output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TaskRef {
     /// Task number 1–4 (the workspace ":tN" infix).
@@ -237,11 +237,10 @@ impl NotificationStore {
     /// Add or replace a notification. Returns `(assigned_id, pending_callbacks)`.
     /// Caller **must** call `pending.fire()` after releasing the borrow.
     pub fn add(&mut self, mut notif: Notification) -> (u32, PendingCallbacks) {
-        // Stop-notification policy: resolve the claude-pid
-        // hint ONCE, now — attribution and suppression must reflect where
-        // the session was when the notification arrived, not when it
+        // Resolve the sender-pid hint ONCE, now — attribution and
+        // suppression must reflect where the process was when the notification arrived, not when it
         // renders. An unresolvable pid stays unattributed (normal rules).
-        if let Some(pid) = notif.claude_pid
+        if let Some(pid) = notif.sender_pid
             && let Some(resolver) = &self.task_resolver
             && let Some(task_ref) = resolver(pid)
         {
@@ -415,8 +414,8 @@ impl NotificationStore {
         if self.dnd_enabled && notif.urgency != Urgency::Critical {
             return false;
         }
-        // A Claude session on a visible workspace already shows its state
-        // on screen — the stop toast is noise there. The
+        // A program on a visible workspace already shows its state
+        // on screen — a card about it is noise there. The
         // notification still enters history; Critical always pops.
         if notif.suppressed && notif.urgency != Urgency::Critical {
             return false;
@@ -482,13 +481,13 @@ pub fn store_clear_all(store: &StoreRef) {
 mod tests {
     use super::*;
 
-    fn notif(claude_pid: Option<i32>, urgency: Urgency) -> Notification {
+    fn notif(sender_pid: Option<i32>, urgency: Urgency) -> Notification {
         Notification {
             app_name: "Claude".into(),
             summary: "stopped".into(),
             urgency,
             timestamp: std::time::SystemTime::now(),
-            claude_pid,
+            sender_pid,
             ..Default::default()
         }
     }
