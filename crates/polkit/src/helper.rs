@@ -10,7 +10,7 @@
 //!
 //! - **Spawned.** The helper is setuid root: `polkit-agent-helper-1
 //!   <username>`, over its stdin and stdout. Used wherever there is such a
-//!   helper, because its pid is known, which is what pam_race and faced are
+//!   helper, because its pid is known, which is what the PAM module and the face service are
 //!   joined to the card by (`lib.rs`).
 //! - **The socket.** polkit 127 can install the helper without root rights.
 //!   systemd then listens on [`SOCKET`] and starts one, as root, for each
@@ -220,11 +220,11 @@ impl Helper {
         self.stdout_fd
     }
 
-    /// The helper's pid. It is the process pam_race runs in for `pkexec`, so
-    /// it is what a `begin` on the agent socket and a faced announce carry,
+    /// The helper's pid. It is the process the PAM module runs in for `pkexec`, so
+    /// it is what a `begin` on the agent socket and the face service's announce carry,
     /// and the key the orchestrator joins them to this session on. `None`
     /// over the socket, whose peer is systemd: polkit's unit keeps that
-    /// helper out of `$XDG_RUNTIME_DIR`, so no pam_race reports from it.
+    /// helper out of `$XDG_RUNTIME_DIR`, so no PAM module reports from it.
     pub fn pid(&self) -> Option<u32> {
         match &self.conn {
             Conn::Child(child) => Some(child.id()),
@@ -371,7 +371,7 @@ fn parse_line(line: &str) -> Option<HelperEvent> {
 
 /// Heuristic: does this PAM info line refer to the fingerprint reader?
 ///
-/// Info lines only. It used to be applied to prompts as well, and pam_race's
+/// Info lines only. It used to be applied to prompts as well, and the PAM module's
 /// own prompt ("Password, finger or face for alex: ") matched it, so the one
 /// line that asks for the password was being read as a reader hint. A prompt
 /// is a prompt; only pam_fprintd's `PAM_TEXT_INFO` chatter needs classifying.

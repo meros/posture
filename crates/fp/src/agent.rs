@@ -215,7 +215,7 @@ async fn client(stream: UnixStream, conn: zbus::Connection, sleeping: watch::Rec
                 let _ = out.send(Ev::Hint { msg });
             }
             // Face progress has no place in the polkit protocol: the elevate
-            // prompt is drawn by the confirm agent from faced's own stream,
+            // prompt is drawn by the confirm agent from the face service's own stream,
             // not relayed through here. Dropping it keeps this path
             // fingerprint-shaped.
             EngineEvent::Progress(_) => {}

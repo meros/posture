@@ -1,4 +1,4 @@
-//! The card driven end to end, with a fake helper and a scripted pam_race.
+//! The card driven end to end, with a fake helper and a scripted PAM module.
 //!
 //! It draws a real card that takes the keyboard, so it never runs by itself:
 //!
@@ -15,7 +15,7 @@ use std::time::Instant;
 use super::*;
 
 /// What polkit's helper does as far as the agent can see: prompt, check, end
-/// the PAM transaction (the test scripts pam_race's side of that), and only
+/// the PAM transaction (the test scripts the PAM module's side of that), and only
 /// then tell polkitd and print the verdict. `told` stands in for polkitd.
 /// `mute` as the cookie is a stack that fails without asking anything.
 const HELPER: &str = r#"#!/bin/sh
@@ -82,7 +82,7 @@ impl Run {
         s.active.as_ref().is_some_and(|a| a.methods.fp)
     }
 
-    /// pam_race attaches from inside the helper, with a live reader.
+    /// The PAM module attaches from inside the helper, with a live reader.
     fn attach(&self, link: &race::Link) {
         let pid = self.state.borrow().active.as_ref().and_then(|a| a.race_pid);
         let begin = race::Begin {
@@ -98,7 +98,7 @@ impl Run {
         assert!(self.fp_live());
     }
 
-    /// A password typed on the card, then pam_race stepping aside and
+    /// A password typed on the card, then the PAM module stepping aside and
     /// `pam_end` closing its socket, both before the helper's verdict.
     fn type_password(&self, link: &race::Link, password: &str) {
         handle_submit(&self.state, password.into());

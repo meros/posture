@@ -1,12 +1,12 @@
 //! Face authentication, on the card that was already asking.
 //!
 //! `sudo` and `pkexec` are two spellings of one question — may this run as
-//! root? — so they get one answer surface. faced opens the camera inside
-//! pam_race's conversation and asks this process, the confirm agent, to
+//! root? — so they get one answer surface. The face service opens the camera inside
+//! the PAM module's conversation and asks this process, the confirm agent, to
 //! collect the press. This module attaches that check to the session already
 //! on the card (`lib.rs` keys sessions by the pid of the process running
-//! pam_race, which faced names as the peer), reports the camera through the
-//! cue and the caption, arms the Allow button on a match, and answers faced.
+//! the PAM module, which the face service names as the peer), reports the camera through the
+//! cue and the caption, arms the Allow button on a match, and answers the face service.
 //!
 //! The card is the session's, not the face's. When the camera gives up the
 //! caption says so and the resting sentence drops the camera from the list
@@ -27,7 +27,7 @@
 //! -----------------------------
 //! A keystroke says which method this person chose, and a camera that keeps
 //! looking after the answer is elsewhere is a camera running for nothing. So
-//! the first keystroke answers `deny`, faced cancels the burst, and the
+//! the first keystroke answers `deny`, the face service cancels the burst, and the
 //! emitter goes dark. Refusing your own face check costs nothing: the
 //! password was always going to be accepted. It is a setting
 //! (`elevate.typing_abandons_face`) because some people type while they wait.
@@ -45,7 +45,7 @@ use super::{Backing, PolkitState, Session, elevate_settings, end_session, pop_qu
 
 /// A face confirm currently on screen.
 pub(super) struct FaceSession {
-    /// faced's id for the attempt.
+    /// The face service's id for the attempt.
     pub(super) id: String,
     /// The face has matched and a press now authorises. Until then a press
     /// means nothing, so it cannot be armed by anything but the daemon.
@@ -130,7 +130,7 @@ fn on_request(state: &Rc<RefCell<PolkitState>>, req: Request) {
     }
 }
 
-/// Does the card on screen belong to the process faced names?
+/// Does the card on screen belong to the process the face service names?
 fn matches_active(state: &Rc<RefCell<PolkitState>>, pid: u32) -> bool {
     state
         .borrow()
@@ -160,7 +160,7 @@ fn announce(state: &Rc<RefCell<PolkitState>>, req: Request) {
         face::reply(&req.id, false);
         return;
     }
-    // A confirm already announced means faced started a second attempt with
+    // A confirm already announced means the face service started a second attempt with
     // the first unanswered. Refuse the old one rather than let it time out.
     {
         let mut s = state.borrow_mut();
@@ -197,7 +197,7 @@ fn announce(state: &Rc<RefCell<PolkitState>>, req: Request) {
         face::reply(&req.id, false);
         return;
     } else {
-        // Nothing asked through pam_race: a direct caller. The old
+        // Nothing asked through the PAM module: a direct caller. The old
         // face-only card, ours to draw and drop.
         let mut s = state.borrow_mut();
         s.sessions += 1;
@@ -294,7 +294,7 @@ fn confirm(state: &Rc<RefCell<PolkitState>>, req: Request) {
         .set(Some(posture_ui::ui::FaceState::Ok), "Recognised you");
 }
 
-/// The attempt ended on faced's side, by any route. Drop the camera from the
+/// The attempt ended on the face service's side, by any route. Drop the camera from the
 /// card's live methods and say why, without taking the card down: the reader
 /// and the password are still racing. Only a card that existed for the face
 /// alone goes with it.
@@ -360,8 +360,8 @@ pub(super) fn answer(state: &Rc<RefCell<PolkitState>>, allow: bool) -> bool {
         return false;
     }
     face::reply(&id, allow);
-    // faced's cancel follows and clears the card's face state; nothing more
-    // to do here, and for an allow the win arrives through pam_race.
+    // The face service's cancel follows and clears the card's face state; nothing more
+    // to do here, and for an allow the win arrives through the PAM module.
     true
 }
 

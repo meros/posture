@@ -1,17 +1,18 @@
-//! The pam_race side of the elevation card.
+//! The PAM module's side of the elevation card.
 //!
 //! `sudo` in a terminal and `pkexec` from anywhere are one question — may
-//! this run as root? — and both run the same PAM module, pam_race (nixos
-//! repo, pkgs/pam-race), which races the camera, the reader and the password.
+//! this run as root? — and both run the same PAM module, the sudo card's
+//! provider (docs/protocols/SUDO_CARD.md), which races the camera, the reader
+//! and the password.
 //! What the two used to differ in was the surface: `pkexec` had this card
 //! because polkit routes the conversation through the agent, and `sudo` had
 //! the terminal plus, for a few seconds, a face-only card that vanished the
 //! moment the camera gave up.
 //!
-//! pam_race now reports to this process directly, over a socket in the
+//! The PAM module now reports to this process directly, over a socket in the
 //! session user's runtime directory, and that is what lets the card be the
 //! same card for both. This module is that socket: it listens, checks that
-//! the caller is root (pam_race runs inside setuid `sudo` and the setuid
+//! the caller is root (the PAM module runs inside setuid `sudo` and the setuid
 //! polkit helper, and nothing else may start a card), parses the frames, and
 //! hands the orchestrator one [`Message`] per event with a [`Link`] it can
 //! answer on.
@@ -20,10 +21,10 @@
 //! --------------------------------------------
 //! Down: the answer to `begin` — whether a card was drawn and whether the
 //! camera may be asked — and a password typed into the card. The password
-//! is handled by pam_race exactly as one typed at the terminal: stored for
-//! the stack, never checked by pam_race itself.
+//! is handled by the PAM module exactly as one typed at the terminal: stored for
+//! the stack, never checked by the PAM module itself.
 //!
-//! Not down: the face confirm. That still goes through faced (`face.rs`),
+//! Not down: the face confirm. That still goes through the face service (`face.rs`),
 //! because a PAM conversation is answerable by a pipe and the press must come
 //! from somewhere a pipe cannot reach. A password is something a pipe could
 //! already supply, so carrying one here changes nothing about what a pipe
@@ -54,7 +55,7 @@ use async_channel::Sender;
 use posture_base_core::auth_providers::peer_uid;
 use serde_json::Value;
 
-/// Frames larger than this are not from pam_race.
+/// Frames larger than this are not from the PAM module.
 const FRAME_MAX: usize = 16 * 1024;
 
 /// Which biometric a channel frame is about.
@@ -82,12 +83,12 @@ pub enum Won {
 pub struct Begin {
     /// The account being authenticated as.
     pub user: String,
-    /// The process pam_race runs in: `sudo` itself, or polkit's helper. The
-    /// key that joins this to a polkit session and to a faced announce.
+    /// The process the PAM module runs in: `sudo` itself, or polkit's helper. The
+    /// key that joins this to a polkit session and to the face service's announce.
     pub pid: u32,
     pub exe: String,
     pub cmdline: String,
-    /// Whether pam_race started a fingerprint helper. Not yet "the reader
+    /// Whether the PAM module started a fingerprint helper. Not yet "the reader
     /// is armed"; that arrives as a channel frame.
     pub fp: bool,
 }
@@ -138,7 +139,7 @@ impl Link {
         self.id
     }
 
-    /// The answer to `begin`. `shown` false means no card and pam_race
+    /// The answer to `begin`. `shown` false means no card and the PAM module
     /// treats the agent as absent; `face` says whether the camera may be
     /// asked, which is how the setting reaches the module without a rebuild.
     pub fn card(&self, shown: bool, face: bool) {
@@ -154,7 +155,7 @@ impl Link {
         self.send(&format!("{{\"event\":\"password\",\"hex\":\"{hex}\"}}"));
     }
 
-    /// Hang up. pam_race carries on as though there were no agent: the
+    /// Hang up. The PAM module carries on as though there were no agent: the
     /// terminal prompt and the reader stay in the race.
     pub fn close(&self) {
         let _ = self.stream.shutdown(std::net::Shutdown::Both);
@@ -177,7 +178,7 @@ impl std::fmt::Debug for Link {
     }
 }
 
-/// Listen for pam_race and forward its frames. Returns false when the socket
+/// Listen for the PAM module and forward its frames. Returns false when the socket
 /// could not be bound, in which case elevation behaves as it did without
 /// this module: the terminal keeps `sudo`, and `pkexec` keeps its card
 /// through the helper alone.
@@ -186,7 +187,7 @@ impl std::fmt::Debug for Link {
 /// configuration (`auth_providers`).
 pub fn listen(name: &str, tx: Sender<Message>) -> bool {
     let Some(path) = posture_base_core::paths::runtime_dir().map(|d| d.join(name)) else {
-        log::warn!("race: no XDG_RUNTIME_DIR, not listening for pam_race");
+        log::warn!("race: no XDG_RUNTIME_DIR, not listening for the sudo card");
         return false;
     };
     // A stale socket from an agent that died is ours to replace; a live one
@@ -213,7 +214,7 @@ pub fn listen(name: &str, tx: Sender<Message>) -> bool {
                         continue;
                     }
                 };
-                // Only root starts a card. pam_race runs inside setuid
+                // Only root starts a card. The PAM module runs inside setuid
                 // `sudo` and the setuid polkit helper; a same-uid process
                 // could otherwise draw a card and be sent the password.
                 match peer_uid(&stream) {

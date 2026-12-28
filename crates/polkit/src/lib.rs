@@ -14,8 +14,8 @@
 //! Wayland connection. GTK cannot be shut down again, so once the card has
 //! been gone for [`REEXEC_AFTER`] the process re-executes itself
 //! (`reexec_when_idle`) and is back to waiting with none of it. The pid
-//! stays, so systemd sees nothing; the polkit registration, the pam_race
-//! socket and the faced agent are taken up again by the new image within
+//! stays, so systemd sees nothing; the polkit registration, the
+//! sudo card's socket and the face confirm agent are taken up again by the new image within
 //! milliseconds. A `pkexec` landing in exactly that window finds no agent,
 //! a `sudo` keeps its terminal prompt.
 //!
@@ -23,8 +23,8 @@
 //!
 //! ```text
 //!   polkit  ── BeginAuthentication ─┐
-//!   pam_race ── begin/channel/end ──┼──►  one Session  ──►  one PolkitDialog
-//!   faced   ── announce/confirm ────┘        (card + faced confirm)
+//!   sudo    ── begin/channel/end ──┼──►  one Session  ──►  one PolkitDialog
+//!   face    ── announce/confirm ────┘        (card + face confirm)
 //! ```
 //!
 //! * **pkexec / a policy action.** polkit routes the PAM conversation through
@@ -34,21 +34,21 @@
 //!   the user types goes down that line; fingerprint and face ride the same
 //!   card.
 //! * **`sudo` in a terminal.** There is no polkit and no helper: `sudo` runs
-//!   pam_race itself. pam_race reports to us over a socket (`race.rs`) so the
+//!   the PAM module itself, which reports to us over a socket (`race.rs`) so the
 //!   terminal gets the same card `pkexec` has — a password typed on it goes
-//!   back down the socket, and pam_race treats it exactly like one typed at
+//!   back down the socket, and the PAM module treats it exactly like one typed at
 //!   the terminal. The two prompts race; either finishes the login.
-//! * **The face check.** faced opens the camera for either of the above and
+//! * **The face check.** The face service opens the camera for either of the above and
 //!   asks this process to collect the confirm press (`face.rs`), because a
 //!   PAM prompt is answerable by a pipe and the press must come from
 //!   somewhere a pipe cannot reach.
 //!
 //! ## Joined on the caller's pid
 //!
-//! All three name the same process — the one running pam_race, which is
+//! All three name the same process — the one running the PAM module, which is
 //! `sudo` itself or the helper we spawned. polkit does not carry that pid,
-//! but we know the helper's pid because we started it; pam_race's `begin`
-//! and faced's `announce` both carry it. So a session is keyed by that pid,
+//! but we know the helper's pid because we started it; the PAM module's `begin`
+//! and the face service's `announce` both carry it. So a session is keyed by that pid,
 //! and a `begin` or an `announce` that names a session already on screen
 //! attaches to it rather than drawing a second card. A face check that names
 //! no session (a legacy or direct caller) draws its own, as it always did.
@@ -57,8 +57,8 @@
 //! ## What each source is trusted with
 //!
 //! The helper runs as root and does the PAM comparison; we never touch
-//! libpam. pam_race connects from root (`race.rs` checks the peer), reports
-//! which methods are live and carries a password, never a decision. faced
+//! libpam. The PAM module connects from root (`race.rs` checks the peer), reports
+//! which methods are live and carries a password, never a decision. The face service
 //! reports the camera and collects the press. The password is verified by the
 //! PAM stack in every case, never here.
 
@@ -117,7 +117,7 @@ fn cancel_fd_source(handle: &SourceHandle) {
 enum Backing {
     /// pkexec or a policy action. The helper runs the PAM conversation; the
     /// password goes down its stdin, and a polkit `reply` is owed when the
-    /// request resolves. A pam_race `link` may attach too (pam_race runs
+    /// request resolves. A `link` from the PAM module may attach too (it runs
     /// inside the helper's stack), used only for the camera gate and the
     /// channel states — never for the password or its verdict, which the
     /// helper owns.
@@ -129,12 +129,12 @@ enum Backing {
         identities: Vec<ResolvedIdentity>,
         selected_uid: u32,
     },
-    /// `sudo` in a terminal. pam_race is the only conversation; the password
+    /// `sudo` in a terminal. The PAM module is the only conversation; the password
     /// goes back down its socket, and there is no reply to send — the login
     /// completes on the terminal that ran `sudo`.
     Sudo,
-    /// A face check that named no session: faced opened the camera with no
-    /// pam_race link we could find. The card is ours to draw and drop, and
+    /// A face check that named no session: the face service opened the camera with no
+    /// link to the PAM module we could find. The card is ours to draw and drop, and
     /// carries the press and nothing else.
     FaceOnly,
 }
@@ -142,11 +142,11 @@ enum Backing {
 /// One elevation on screen. At most one is active; the rest wait in `queue`.
 struct Session {
     backing: Backing,
-    /// pam_race's report channel, once it has attached. Present for `Sudo`
-    /// from the start and for `Polkit` once pam_race connects; carries the
+    /// The PAM module's report channel, once it has attached. Present for `Sudo`
+    /// from the start and for `Polkit` once the PAM module connects; carries the
     /// password for `Sudo` and nothing but liveness for `Polkit`.
     link: Option<race::Link>,
-    /// The process running pam_race — `sudo` or the helper — that a `begin`
+    /// The process running the PAM module — `sudo` or the helper — that a `begin`
     /// and an `announce` are matched on. `None` until known.
     race_pid: Option<u32>,
     /// What the card says is accepting input right now. The caption's resting
@@ -164,7 +164,7 @@ struct Session {
     answered: bool,
     /// The helper now running said `FAILURE`, so its exit is expected.
     refused: bool,
-    /// A face confirm riding on this card, from faced. Independent of the
+    /// A face confirm riding on this card, from the face service. Independent of the
     /// backing: for `Sudo` and `Polkit` it rides a live request; for
     /// `FaceOnly` it is the whole reason the card exists.
     face: Option<FaceSession>,
@@ -316,7 +316,7 @@ pub fn run() {
         sessions: 0,
     }));
 
-    // The faced confirm agent, for face-authenticated sudo and pkexec.
+    // The face service's confirm agent, for face-authenticated sudo and pkexec.
     face::register(&inner);
 
     // The sudo card's socket, for terminal `sudo` and the channel states of
@@ -488,7 +488,7 @@ fn spawn_helper(state: &Rc<RefCell<PolkitState>>, username: &str) {
     log::info!("polkit: starting helper for user {username}");
     match Helper::start(username, &cookie) {
         Ok(helper) => {
-            // Whatever the last helper's pam_race offered went with it.
+            // Whatever the last helper's PAM module offered went with it.
             detach_race(state);
             let fd = helper.stdout_raw_fd();
             let pid = helper.pid();
@@ -715,7 +715,7 @@ fn apply_helper_event(state: &Rc<RefCell<PolkitState>>, event: HelperEvent) -> b
 }
 
 // ────────────────────────────────────────────────────────────────────────
-// pam_race events
+// The PAM module's events
 // ────────────────────────────────────────────────────────────────────────
 
 fn handle_race(state: &Rc<RefCell<PolkitState>>, msg: race::Message) {
@@ -748,7 +748,7 @@ fn handle_race(state: &Rc<RefCell<PolkitState>>, msg: race::Message) {
                     Some(AfterHangup::End) => end_session(
                         state,
                         AuthOutcome::Cancelled,
-                        "pam_race hung up before a grant",
+                        "the PAM module hung up before a grant",
                     ),
                     Some(AfterHangup::Leave) | None => {}
                 }
@@ -759,7 +759,7 @@ fn handle_race(state: &Rc<RefCell<PolkitState>>, msg: race::Message) {
     }
 }
 
-/// What pam_race hanging up means for the card it was attached to.
+/// What the PAM module hanging up means for the card it was attached to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AfterHangup {
     /// Already authorised; the card is on its way out.
@@ -781,7 +781,7 @@ fn after_hangup(backing: &Backing, settled: bool) -> AfterHangup {
     }
 }
 
-/// Forget the pam_race that was attached, and stop offering its reader and
+/// Forget the PAM module that was attached, and stop offering its reader and
 /// its camera.
 fn detach_race(state: &Rc<RefCell<PolkitState>>) {
     face::answer(state, false);
@@ -812,7 +812,7 @@ fn handle_race_begin(state: &Rc<RefCell<PolkitState>>, link: race::Link, begin: 
         if begin.fp { "started" } else { "absent" }
     );
 
-    // A `begin` for the helper already on screen is the pkexec path: pam_race
+    // A `begin` for the helper already on screen is the pkexec path: the PAM module
     // runs inside our helper. Attach the link for the camera gate and the
     // channel states; the helper keeps the password.
     let attach = state
@@ -823,7 +823,7 @@ fn handle_race_begin(state: &Rc<RefCell<PolkitState>>, link: race::Link, begin: 
         .is_some_and(|pid| pid == begin.pid);
     if attach {
         // The same link beginning again is `sudo` retrying after a wrong
-        // password: the stack rejected the token, and pam_race is asking
+        // password: the stack rejected the token, and the PAM module is asking
         // once more on the same handle. Say so, and start the channels over.
         let retry = state
             .borrow()
@@ -850,7 +850,7 @@ fn handle_race_begin(state: &Rc<RefCell<PolkitState>>, link: race::Link, begin: 
     }
 
     // Otherwise this is a terminal `sudo`. Decline the card when it is turned
-    // off (pam_race keeps the terminal prompt), queue it when the card is
+    // off (the PAM module keeps the terminal prompt), queue it when the card is
     // busy, else draw it.
     if !want.terminal_card {
         link.card(false, want.face);
@@ -912,13 +912,13 @@ fn start_sudo(
         fp: false,
         face: false,
     });
-    // Tell pam_race the card is up and whether it may open the camera.
+    // Tell the PAM module the card is up and whether it may open the camera.
     link.card(true, want.face);
 }
 
 fn handle_race_end(state: &Rc<RefCell<PolkitState>>, won: race::Won) {
     match won {
-        // A biometric won: pam_race returned success and the stack is
+        // A biometric won: the PAM module returned success and the stack is
         // accepting the login. `granted` follows for most services, but one
         // that never calls setcred would not send it, so a biometric end is a
         // success in its own right.
@@ -1110,7 +1110,7 @@ fn end_session(state: &Rc<RefCell<PolkitState>>, outcome: AuthOutcome, why: &str
     }
     // A face check attached to this card dies with it. Deny costs nothing —
     // the PAM conversation it belonged to is over — and leaving it pending
-    // holds the camera open until faced times its own window out.
+    // holds the camera open until the face service times its own window out.
     face::answer(state, false);
 
     let dialog = dialog(state);

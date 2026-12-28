@@ -37,14 +37,14 @@ pub struct Card<'a> {
     pub action_id: &'a str,
     /// The command line, in a well of its own, for a request that has no
     /// vendor message to describe it: `sudo` reaches this card through
-    /// pam_race, and the command is the only thing that distinguishes a
+    /// the PAM module, and the command is the only thing that distinguishes a
     /// request the user made from one they did not.
     pub command: Option<&'a str>,
     /// The accounts polkit will accept. One or none hides the picker.
     pub identities: &'a [ResolvedIdentity],
     pub details: String,
     /// Whether a password typed here reaches the conversation. False only
-    /// for a face check with no pam_race link behind it, where the terminal
+    /// for a face check with no link to the PAM module behind it, where the terminal
     /// alone owns the prompt.
     pub password: bool,
 }
@@ -83,7 +83,7 @@ impl Methods {
 /// orchestrator, and the orchestrator's paths reach `hide()`, which installs
 /// fresh callbacks -- a `borrow_mut` while the fire site still held a
 /// `borrow`. GTK signal trampolines cannot unwind, so that panic aborted the
-/// process rather than raising: the agent died, its faced registration went
+/// process rather than raising: the agent died, its registration with the face service went
 /// with it, and elevation quietly stopped working until systemd restarted it.
 /// What took the card down without an answer. Logged by the orchestrator, so
 /// a request that failed with nothing on screen says which way it went.
@@ -232,7 +232,7 @@ impl PolkitDialog {
 
         // ── The command, for requests polkit never described ──────────
         //
-        // `sudo` reaches this card through pam_race rather than through
+        // `sudo` reaches this card through the PAM module rather than through
         // polkit, so there is no action id and no vendor message to show. The
         // command line is the only thing that distinguishes a request the
         // user made from one they did not, so it gets a well of its own:
@@ -666,7 +666,7 @@ impl PolkitDialog {
 
     pub fn set_password_prompt(&self, prompt: &str) {
         // PAM gives prompts like "Password: " — strip trailing colon/space
-        // for the placeholder. pam_race's own prompt names the user and the
+        // for the placeholder. The PAM module's own prompt names the user and the
         // other methods ("Password, finger or face for alex"); the caption
         // already says all of that, so the placeholder keeps the one word.
         let cleaned = prompt.trim_end_matches([' ', ':']);
