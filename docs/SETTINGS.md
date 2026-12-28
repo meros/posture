@@ -81,8 +81,22 @@ activates. Qt apps are not covered.
 | `look.tint` | `off` | `off`, `accents`, `full` |
 | `look.tint_colour` | `0` | Which of the wallpaper's colours becomes the accent; `0` is the strongest |
 | `look.apps_follow` | `true` | |
+| `look.colours_alacritty`, `look.colours_foot`, `look.colours_ghostty`, `look.colours_kitty` | `false` | See below |
 | `look.motion` | `full` | `full`, `reduced` (half as long), `off` |
 | `look.launch_zoom` | `false` | Apps grow out of their launcher row |
+
+**Terminal colours.** A terminal can take all of Posture's colours, and follow them when the mode, the
+accent or the wallpaper's tint changes. Switch it on, add its line to the terminal's own config, and take
+out the colours you had there. Posture writes the file and never touches your config.
+
+| Terminal | Its config | The line to add | Open windows |
+|---|---|---|---|
+| Alacritty | `alacritty/alacritty.toml` | `general.import = ["~/.local/state/posture/colours/alacritty.toml"]` | Follow |
+| foot | `foot/foot.ini` | `include=~/.local/state/posture/colours/foot.ini` | Follow light and dark; other changes show in new windows |
+| Ghostty | `ghostty/config` | `config-file = ~/.local/state/posture/colours/ghostty.conf` | Follow |
+| kitty | `kitty/kitty.conf` | `include ~/.local/state/posture/colours/kitty.conf` | Follow |
+
+To stop, take the line out as well: the file stays, with the colours it had.
 
 **Day and night.** The automatic mode and the night light share one idea of when it is night. By
 default that is the sun where you are. Pick your place on the map first: until then the automatic

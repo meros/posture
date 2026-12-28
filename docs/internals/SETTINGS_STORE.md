@@ -112,6 +112,10 @@ GNOME settings that the desktop portal serves (`crates/ui/src/theme/apps.rs`). G
 portal, so for them `gtk-theme` moves between the light and dark member of a theme family the module
 knows. A worker reads each key and writes only what differs. Switched off, the keys stay as they were.
 
+The same worker writes the terminals' colours (`look.colours_*`, `crates/ui/src/theme/terminals.rs`), one
+file for each. The 16 ANSI colours are in `crates/tokens/src/terminal.rs`, where a test holds them to
+their contrast. Another terminal is an entry in the table in `terminals.rs` with a template.
+
 ### Day, night and the night light
 
 `theme::sun::daylight_now` reduces the `daylight` section to one number, the sun's elevation in

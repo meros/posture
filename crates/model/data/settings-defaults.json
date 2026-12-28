@@ -9,6 +9,10 @@
     "tint_colour": 0,
     "launch_zoom": false,
     "apps_follow": true,
+    "colours_alacritty": false,
+    "colours_foot": false,
+    "colours_ghostty": false,
+    "colours_kitty": false,
     "video_speed": 1.0
   },
   "idle": {

@@ -25,6 +25,8 @@ use gio::prelude::*;
 
 use posture_tokens::{Contrast, Inputs, Mode, Oklch, Rgb};
 
+use super::terminals::{self, Terminal};
+
 /// What apps are told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Appearance {
@@ -339,9 +341,16 @@ impl Keys for Store {
     }
 }
 
+/// What the worker is to publish.
+struct Update {
+    /// `None` when apps do not follow.
+    appearance: Option<Appearance>,
+    terminals: Vec<(&'static Terminal, Mode, String)>,
+}
+
 thread_local! {
     /// The worker's queue, in the one process that publishes.
-    static QUEUE: RefCell<Option<mpsc::Sender<Appearance>>> = const { RefCell::new(None) };
+    static QUEUE: RefCell<Option<mpsc::Sender<Update>>> = const { RefCell::new(None) };
 }
 
 /// Whether a process on the bus at `address` speaks for the session's apps.
@@ -385,17 +394,20 @@ pub(super) fn start() {
         log::info!("theme: on a private D-Bus, not the session's; apps are left alone");
         return;
     }
-    let (tx, rx) = mpsc::channel::<Appearance>();
+    let (tx, rx) = mpsc::channel::<Update>();
     let spawned = std::thread::Builder::new()
         .name("theme-apps".into())
         .spawn(move || {
             let store = Store::open();
-            while let Ok(mut a) = rx.recv() {
+            while let Ok(mut update) = rx.recv() {
                 // Only the newest matters.
                 while let Ok(newer) = rx.try_recv() {
-                    a = newer;
+                    update = newer;
                 }
-                write_appearance(&store, a);
+                if let Some(a) = update.appearance {
+                    write_appearance(&store, a);
+                }
+                terminals::write(update.terminals);
             }
         });
     match spawned {
@@ -404,15 +416,19 @@ pub(super) fn start() {
     }
 }
 
-/// Tell apps about `inputs`, when this process publishes and the setting
-/// is on. Returns at once; the worker does the reads and the writes.
+/// Tell apps and terminals about `inputs`, when this process publishes, as
+/// far as the settings say so. Returns at once; the worker does the reads and the writes.
 pub(super) fn publish(inputs: Inputs) {
-    if !posture_model::store::with(|s| s.look().apps_follow) {
-        return;
-    }
     QUEUE.with(|q| {
         if let Some(tx) = q.borrow().as_ref() {
-            let _ = tx.send(appearance(inputs));
+            let look = posture_model::store::with(|s| s.look());
+            let update = Update {
+                appearance: look.apps_follow.then(|| appearance(inputs)),
+                terminals: terminals::wanted(&look, inputs),
+            };
+            if update.appearance.is_some() || !update.terminals.is_empty() {
+                let _ = tx.send(update);
+            }
         }
     });
 }

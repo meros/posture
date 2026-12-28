@@ -187,6 +187,17 @@ pub struct Look {
     /// portal serves (`posture_ui::theme::apps`). Off, it leaves them as they are.
     #[serde(default = "yes")]
     pub apps_follow: bool,
+    /// Terminals that get the shell's colours, each in a file its own
+    /// config includes (`posture_ui::theme::terminals`). Off by default: the
+    /// person has to add that line first.
+    #[serde(default)]
+    pub colours_alacritty: bool,
+    #[serde(default)]
+    pub colours_foot: bool,
+    #[serde(default)]
+    pub colours_ghostty: bool,
+    #[serde(default)]
+    pub colours_kitty: bool,
     /// How fast the animated wallpaper plays, as a multiple of the video's
     /// own speed: mpv's `speed`. The unit starts at it (`SPEED=` in its
     /// environment file, `posture_system::wallpaper`) and a change reaches a
@@ -237,6 +248,10 @@ impl Default for Look {
             tint_colour: 0,
             launch_zoom: false,
             apps_follow: true,
+            colours_alacritty: false,
+            colours_foot: false,
+            colours_ghostty: false,
+            colours_kitty: false,
             video_speed: Look::default_video_speed(),
         }
     }
