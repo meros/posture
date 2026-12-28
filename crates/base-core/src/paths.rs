@@ -190,13 +190,20 @@ fn env(name: &str) -> Option<OsString> {
 
 /// Whether this process is a test program. Read from where it lies, because
 /// `cfg(test)` holds only in the crate under test, not in this one below it:
-/// cargo builds test programs into `deps`, and the ones people run beside it.
+/// cargo builds test programs into folders of its own ([`is_cargos`]), and puts
+/// the ones people run in another.
 fn in_test() -> bool {
     static IN_TEST: OnceLock<bool> = OnceLock::new();
     *IN_TEST.get_or_init(|| {
-        std::env::current_exe()
-            .is_ok_and(|exe| exe.parent().is_some_and(|dir| dir.ends_with("deps")))
+        std::env::current_exe().is_ok_and(|exe| exe.parent().is_some_and(is_cargos))
     })
+}
+
+/// Whether `dir` is where cargo builds test programs: `build/<package>/<hash>/out`,
+/// and `deps` before cargo 1.100.
+fn is_cargos(dir: &Path) -> bool {
+    let in_build = || dir.ancestors().nth(3).is_some_and(|d| d.ends_with("build"));
+    dir.ends_with("deps") || (dir.ends_with("out") && in_build())
 }
 
 /// The home of a test program: its own, and not there until something is saved.
@@ -269,6 +276,20 @@ mod tests {
             assert!(dir.starts_with(&own), "{}", dir.display());
         }
         assert!(expand_home("~/Pictures").starts_with(&own));
+    }
+
+    #[test]
+    fn a_test_program_is_known_by_its_folder() {
+        for (dir, test) in [
+            ("/p/target/debug/build/posture-idle/4ae0f467/out", true),
+            ("/p/target/debug/deps", true),
+            ("/p/target/debug", false),
+            ("/p/target/debug/examples", false),
+            ("/nix/store/x-rust_posture-0.1.0/bin", false),
+            ("/home/u/build/out", false),
+        ] {
+            assert_eq!(is_cargos(Path::new(dir)), test, "{dir}");
+        }
     }
 
     #[test]
