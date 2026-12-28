@@ -36,8 +36,8 @@ target/debug/posture
 | After an edit | `dev/check.sh` | format, clippy and every test |
 | With each push | `git push` | format, shell scripts and `Cargo.nix`, in seconds, and nothing for most documents (`.githooks/pre-push`) |
 | On a pull request | GitHub (`.github/workflows/checks.yml`) | the same, clippy, every test, and the leak soak when a crate changed |
-| On `main` | GitHub (`.github/workflows/main.yml`) | the Nix package, the leak soak against it, and an installation in a virtual machine |
-| Before an install or a release, and after a change to how something is drawn | `dev/gate.sh` | the leak soak, hidden buffers, live pictures and frame times. Needs a GPU and a calm computer, about five minutes |
+| On `main` | GitHub (`.github/workflows/main.yml`) | the Nix package, the leak soak against it, and installations in virtual machines, alone and with Poise |
+| Before an install or a release, and after a change to how something is drawn | `dev/gate.sh` | the leak soak, hidden buffers, live pictures and frame times. Needs a GPU and a calm computer, about five minutes. `--here` leaves the soak to the run on `main` |
 
 `dev/check.sh` is the one command to run while you work. It takes the whole workspace, since cargo
 compiles only what an edit reaches; `cargo test -p <crate>` is slower, because it picks other
