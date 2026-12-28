@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The pictures of the README and the tour, from dev/render.sh under Poise. Two are
-# recordings of a real session instead: hero.webp and lock.webp.
+# The pictures of the README and the tour, from dev/render.sh under Poise. Four come from
+# recordings of a real session instead: hero, panel, glass and lock.
 #
 #   dev/readme-shots.sh [--bin PATH] [--only REGEX] [--raw DIR]
 #
@@ -61,15 +61,6 @@ take() {
     --bin "$BIN" --res 2880x1800 --mode "$mode" --out "$RAW/$name.png" > "$W/$name.out" 2>&1
   [ -s "$RAW/$name.png" ] && echo "shot $name" || { echo "FAIL $name"; tail -5 "$W/$name.out"; }
 }
-# split NAME: the dark shot over the light one, cut on a diagonal.
-split() {
-  [ -s "$RAW/$1-dark.png" ] && [ -s "$RAW/$1-light.png" ] || return 0
-  [[ "$1" =~ $ONLY ]] || return 0
-  magick -size 2880x1800 xc:black -fill white -draw 'polygon 1780,0 2880,0 2880,1800 1100,1800' "$W/mask.png"
-  magick "$RAW/$1-dark.png" "$RAW/$1-light.png" "$W/mask.png" -composite \
-    -stroke 'rgba(255,255,255,0.85)' -strokewidth 4 -draw 'line 1780,0 1100,1800' \
-    -resize 1600x1000 -quality 90 "$OUT/$1.webp" && echo "wrote $1.webp"
-}
 # crop RAWNAME OUTNAME GEOMETRY WIDTH
 crop() {
   [[ "$1" =~ $ONLY ]] && [ -s "$RAW/$1.png" ] || return 0
@@ -96,8 +87,6 @@ export PSTR_KEYBINDS_FROM="$W/keys"
 
 for t in dark light; do
   shot "hero-$t" panel $t POSTURE_PANEL_QUERY=:wifi PSTR_SETTLE=2
-  shot "panel-$t" panel $t POSTURE_PANEL_QUERY=dark PSTR_SETTLE=1
-  shot "glass-$t" panel $t POSTURE_PANEL_QUERY=:glass POSTURE_PANEL_ACTIVATE=900 PSTR_SETTLE=2
 done
 # On the GPU: in software the page has no live picture of the screen.
 shot displays panel dark POSTURE_PANEL_QUERY=:monitor POSTURE_PANEL_ACTIVATE=900 PSTR_SETTLE=2 PSTR_GPU=1
@@ -113,7 +102,6 @@ shot power preview:power light POSTURE_PREVIEW_POWER=charging
 shot polkit preview:polkit light POSTURE_PREVIEW_POLKIT_STATE=fp,prompt
 wait
 
-for n in panel glass; do split $n; done
 for n in displays switcher keybinds; do crop $n $n 2880x1800+0+0 1600; done
 crop notifications notifications 1200x915+1680+0 800
 crop calc calc 1120x840+880+560 700
