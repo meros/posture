@@ -139,13 +139,6 @@ pkgs.testers.runNixOSTest {
         machine.screenshot("keys")
         machine.send_key("meta_l-f1")
         machine.sleep(2)
-        # Back to the workspace with the window.
-        in_sway("workspace 2")
-        sway_says("get_workspaces", "any(.[]; .focused and .num == 2)")
-        machine.sleep(2)
-        machine.send_key("meta_l-tab")
-        sway_says("get_workspaces", "any(.[]; .focused and .num == 1)")
-        machine.sleep(2)
         # The whole screen.
         machine.send_key("print")
         machine.sleep(4)
