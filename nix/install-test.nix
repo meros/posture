@@ -17,6 +17,8 @@ pkgs.testers.runNixOSTest {
 
     # A default for everybody on this computer, that Settings can still change.
     programs.posture.settings.idle.lock_after_s = 1234;
+    # Plain sway draws no glass, so this must change nothing here.
+    programs.posture.glass.material.refraction = 1.4;
 
     # The computer: a user, and a login without typing.
     users.users.alice = {

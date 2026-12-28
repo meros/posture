@@ -37,15 +37,52 @@ in
         The defaults for every user of this computer. What a user changes in
         Posture's own settings goes to `~/.config/posture/settings.json` and
         wins. The names are those of `crates/model/data/settings-defaults.json`.
+        "Copy as Nix" on a settings page copies that page as this option.
+      '';
+    };
+
+    glass = lib.mkOption {
+      inherit (json) type;
+      default = { };
+      example = {
+        clarity = 0.2;
+        material.refraction = 1.4;
+      };
+      description = ''
+        The glass every user of this computer starts with, on a compositor
+        that draws it: what differs from the glass Posture ships. What a user
+        changes goes to `~/.config/posture/glass.json` and wins. The names in
+        `material` are those of `crates/ui/data/shipped-material.json`;
+        "Copy as Nix" on the Glass page copies all of it.
       '';
     };
   };
 
   config = lib.mkIf cfg.enable {
+    assertions =
+      let
+        unknown = lib.subtractLists [
+          "clarity"
+          "frost_scale"
+          "geometries"
+          "material"
+        ] (lib.attrNames cfg.glass);
+      in
+      [
+        {
+          assertion = unknown == [ ];
+          message = "programs.posture.glass has no ${lib.concatStringsSep ", " unknown}; it has clarity, frost_scale, geometries and material.";
+        }
+      ];
+
     environment.systemPackages = [ cfg.package ];
 
     environment.etc."posture/settings.json" = lib.mkIf (cfg.settings != { }) {
       source = json.generate "posture-settings.json" cfg.settings;
+    };
+
+    environment.etc."posture/glass.json" = lib.mkIf (cfg.glass != { }) {
+      source = json.generate "posture-glass.json" cfg.glass;
     };
 
     # The keys. Sway's own default config includes this folder, and Poise's

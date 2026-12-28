@@ -596,8 +596,7 @@ fn build_footer(state: &Rc<State>, status: &gtk4::Label, undo_btn: &gtk4::Button
     }
     let copy = posture_settings_kit::form::copy_button(
         status,
-        "The material as a glass.nix attrset body, for promoting a keeper into the Nix side by hand.",
-        "Copied — paste into material = { … } in theme/glass.nix",
+        "The glass as a NixOS option, to make it the default of this computer.",
         {
             let state = state.clone();
             move || Some(state.tuning.borrow().as_nix(&state.system))

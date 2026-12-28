@@ -278,7 +278,7 @@ impl BarPane {
         );
         let (footer, status) = form::reset_footer(
             &reset,
-            "The bar and pins sections as theme/settings.nix holds them, for promoting a keeper into the Nix side by hand.",
+            "The bar and the pins as a NixOS option, to make them the defaults of this computer.",
             &["bar", "pins"],
         );
 

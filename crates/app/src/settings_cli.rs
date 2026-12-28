@@ -25,7 +25,7 @@ usage: posture settings                      the settings in force, as JSON
        posture settings get <section.field>  one value
        posture settings set <section.field> <value>
        posture settings reset [section]      drop the override for one section, or all
-       posture settings nix <section>        the section as theme/settings.nix holds it
+       posture settings nix <section>...     the sections as programs.posture.settings, for NixOS
        posture settings apply                re-apply the saved wallpaper (for exec_always)
 
 sections and fields (crates/model/data/settings-defaults.json has every default):
@@ -120,12 +120,15 @@ fn execute(words: &[&str]) -> Result<String, String> {
             }
             Ok(String::new())
         }
-        ["nix", section] => Settings::load().section_as_nix(section).ok_or_else(|| {
-            format!(
-                "`{section}` has no Nix form; one of {}",
-                Settings::NIX_SECTIONS.join(", ")
-            )
-        }),
+        ["nix", sections @ ..] if !sections.is_empty() => {
+            Settings::load().as_nix(sections).ok_or_else(|| {
+                format!(
+                    "`{}` has no Nix form; the sections are {}",
+                    sections.join(" "),
+                    Settings::NIX_SECTIONS.join(", ")
+                )
+            })
+        }
         ["apply"] => {
             let settings = Settings::load();
             match &settings.wallpaper {
@@ -188,6 +191,12 @@ mod tests {
                 .contains("no such key")
         );
         assert!(execute(&["nix", "wallpaper"]).is_err());
+        assert!(execute(&["nix"]).unwrap_err().contains("usage:"));
+        assert!(
+            execute(&["nix", "keys", "bar"])
+                .unwrap()
+                .contains("  bar = {\n")
+        );
         assert!(execute(&["help"]).unwrap().starts_with("usage:"));
     }
 }
