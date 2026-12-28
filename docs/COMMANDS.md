@@ -32,7 +32,7 @@ These go to the shell that is already running.
 | `posture screenshot pick` | Pick a colour from the screen |
 | `posture screenshot record` | Record a region as video. The same command again stops it |
 | `posture pin` | Pin the current workspace as a live picture in a corner, or unpin it |
-| `posture pin region` | Drag a region to pin |
+| `posture pin region` | Drag a rectangle, and pin that part of the window under it |
 | `posture label` | Name the current workspace. `posture label clear` removes the name |
 | `posture osd --output-volume raise\|lower\|mute-toggle` | Change the volume and show it |
 | `posture osd --input-volume mute-toggle` | Mute the microphone and show it |

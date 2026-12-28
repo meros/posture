@@ -36,6 +36,7 @@ pub mod live;
 pub mod pace;
 pub mod pin;
 pub mod place;
+mod poise_pins;
 pub mod row;
 pub mod rows;
 pub mod scene;

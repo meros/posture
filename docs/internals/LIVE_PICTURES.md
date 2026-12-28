@@ -14,6 +14,12 @@ widget gives it (`posture_ui::window_view`). There is no capture, no scaling and
 that stands still sends nothing while its video plays. Pins, the bar's peek, the pins popover and the
 share menu use this for windows. `Live::draw_by_compositor` is the one switch between the two ways.
 
+Where Poise has the feature `pins`, it goes one step further and the
+[pins are its own](https://github.com/meros/poise/blob/main/docs/PINS.md). Posture then has no surface
+for a pin. It keeps the bar's mark and popover, the button in the peek, the setting, the region
+selector and the on-screen message, sends `poise_pin` commands, and learns what is pinned from the event
+`poise_pins`. All of that is in `jump/poise_pins.rs`. On sway, `jump/pin.rs` draws the pins.
+
 Two kinds of picture are captured under Poise as well:
 
 - **Whole screens** (the Displays page, another screen in the share menu), because the protocol shows
@@ -22,7 +28,7 @@ Two kinds of picture are captured under Poise as well:
   we paint, and the list would not clip it.
 
 A Poise without the protocol gets the capture, as sway does. Poise can also be replaced by another
-build while Posture runs, so a pin asks again when the connection changes and uses what the new one
+build while Posture runs, so Posture asks again when the connection changes and uses what the new one
 offers.
 
 ## The capture
@@ -61,6 +67,7 @@ All of it is in `crates/jump/src/jump`:
 | `pace.rs` | when the next picture is asked for |
 | `feed.rs` | one view shared by several pictures |
 | `card.rs` | the widget, and the switch between the two ways |
+| `pin.rs`, `poise_pins.rs` | pins that Posture draws, and pins that Poise draws |
 
 ## Checking it
 
