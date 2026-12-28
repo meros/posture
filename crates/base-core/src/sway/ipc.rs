@@ -26,6 +26,7 @@ mod bindings;
 mod command;
 mod connect;
 mod keyboard;
+mod pins;
 mod read;
 #[cfg(test)]
 mod tests;
@@ -40,6 +41,7 @@ pub use command::{
 pub use connect::connect;
 pub(super) use connect::connect_stream;
 pub use keyboard::{next_keyboard_layout, watch_keyboard_layout};
+pub use pins::{PinWatch, PoisePin, PoisePins, watch_pins};
 
 use worker::{Snapshot, run};
 
