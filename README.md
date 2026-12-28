@@ -70,18 +70,15 @@ The [tour](docs/TOUR.md) has pictures of most of these.
 
 ```mermaid
 flowchart LR
-    C["<b>Compositor</b><br/>Poise or sway"]
-    subgraph P ["Posture"]
+    subgraph P ["Posture, one binary"]
+        direction TB
         S["<b>shell</b><br/>bar, launcher, pages,<br/>notifications, settings"]
         I["<b>idle</b><br/>dim, lock, suspend"]
-        L["<b>lock</b>"]
-        K["<b>polkit agent</b>"]
+        L["<b>lock</b><br/>password, fingerprint"]
+        K["<b>polkit agent</b><br/>administrator rights"]
+        I -->|starts| L
     end
-    C <-->|"layer-shell, sway IPC"| S
-    C --> I
-    I --> L
-    L <-->|"session lock"| C
-    K --> C
+    P <-->|"layer-shell, session lock,<br/>sway IPC"| C["<b>Compositor</b><br/>Poise or sway"]
 ```
 
 One binary runs in several roles. What you see shares a process, and what must not fail with it runs
