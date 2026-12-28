@@ -73,6 +73,27 @@ fn synonyms_find_their_row() {
     }
 }
 
+/// The four rows are only a program's name in the pane, where the group
+/// says the rest. A result stands alone, so it says what the row does.
+#[test]
+fn a_terminals_colours_are_found_and_called_so() {
+    super::install_search();
+    for name in ["Alacritty", "foot", "Ghostty", "kitty"] {
+        let path = format!("Appearance › Terminal colours › {name} colours");
+        for query in [
+            name.to_string(),
+            format!("{name} colours"),
+            format!("{name} colors"),
+        ] {
+            assert_eq!(top(&query), path, "{query:?}");
+        }
+        for query in ["terminal colours", "terminal colors", "terminal theme"] {
+            let hits = search::find(query);
+            assert!(hits.iter().any(|h| h.path == path && h.clear), "{query:?}");
+        }
+    }
+}
+
 /// "reset" and "default" name no row: every pane has one. The empty
 /// search says where it is instead of "try another word".
 #[test]

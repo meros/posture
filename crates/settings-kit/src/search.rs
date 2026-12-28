@@ -153,6 +153,9 @@ pub struct Entry {
     pub keys: &'static [&'static str],
     /// Optional live inline control for the Helm DaVinci Grading Rail.
     pub control: Option<InlineControl>,
+    /// What the results call the row, where its label says too little away
+    /// from its group; empty for the label ([`Entry::called`]).
+    pub called: &'static str,
 }
 
 /// An entry, in the tables' own shorthand.
@@ -169,10 +172,20 @@ pub const fn row(
         keywords,
         keys: &[],
         control: None,
+        called: "",
     }
 }
 
 impl Entry {
+    /// The results call the row `name`: "foot colours" for the row "foot"
+    /// under Terminal colours.
+    pub const fn called(self, name: &'static str) -> Entry {
+        Entry {
+            called: name,
+            ..self
+        }
+    }
+
     /// The row edits `keys` (see [`Entry::keys`]).
     pub const fn keys(self, keys: &'static [&'static str]) -> Entry {
         Entry { keys, ..self }
@@ -365,10 +378,13 @@ pub struct Hit {
     pub target: Target,
     /// "Appearance › Mode".
     pub path: String,
+    /// The path's last step, the setting's own name: "Mode".
+    pub name: &'static str,
     pub subtitle: &'static str,
     pub score: u32,
     /// Every query word is a whole word of the title or the keywords: the
-    /// query names this setting, and the launcher lists it above the apps.
+    /// query names this setting, and the launcher lists it above the apps
+    /// (but not above an app it is named after).
     pub clear: bool,
 }
 
@@ -386,6 +402,7 @@ fn words(s: &str) -> Vec<String> {
 struct Prepared {
     target: Target,
     path: String,
+    name: &'static str,
     subtitle: &'static str,
     title: Vec<String>,
     keywords: Vec<String>,
@@ -402,7 +419,11 @@ fn prepare(tabs: &[Tab]) -> Vec<Prepared> {
     for tab in tabs {
         let tab_title = tab.title;
         for e in tab.entries {
-            let title = if e.title.is_empty() { e.group } else { e.title };
+            let title = match (e.called, e.title) {
+                ("", "") => e.group,
+                ("", title) => title,
+                (called, _) => called,
+            };
             // A group named after its pane (Appearance › Appearance) is
             // said once: the path is where the row is, not a repetition.
             let mut path = tab_title.to_string();
@@ -412,13 +433,14 @@ fn prepare(tabs: &[Tab]) -> Vec<Prepared> {
             }
             if !e.title.is_empty() {
                 path.push_str(" › ");
-                path.push_str(e.title);
+                path.push_str(title);
             }
             let mut place = words(tab_title);
             place.extend(words(e.group));
             out.push(Prepared {
                 target: Target::Row(tab.name, e.group, e.title),
                 path,
+                name: title,
                 subtitle: e.subtitle,
                 title: words(title),
                 keywords: e.keywords.iter().flat_map(|k| words(k)).collect(),
@@ -438,6 +460,7 @@ fn prepare(tabs: &[Tab]) -> Vec<Prepared> {
         out.push(Prepared {
             target: Target::Page(q.prefix),
             path: format!("Panel › {}", q.title),
+            name: q.title,
             subtitle: q.subtitle,
             title: words(q.title),
             keywords: q.keywords.iter().flat_map(|k| words(k)).collect(),
@@ -483,6 +506,7 @@ impl Index {
                 Some(Hit {
                     target: p.target.clone(),
                     path: p.path.clone(),
+                    name: p.name,
                     subtitle: p.subtitle,
                     score,
                     clear: clear && phrase.chars().count() >= 3,

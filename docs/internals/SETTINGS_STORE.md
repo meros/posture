@@ -289,6 +289,9 @@ An entry can also carry a control (`toggle`, `slider`, `segmented`, `glass_slide
 launcher change the setting in its results. The panel's own pages that people look for as settings
 (Wi-Fi, sound output, Bluetooth) are in `search::QUICK`.
 
+A row whose label says too little away from its group is given a name for the results with `called`
+("foot" under Terminal colours is "foot colours").
+
 The anchor is what the pane already shows: the group's title and the row's label. A pane carries no
 ids, and `SettingsSection::reveal` finds the row by those two strings. `search::anchors::check` keeps
 table and pane in step without a display: every entry's group and title must be a string in the
@@ -298,7 +301,8 @@ pane's source, and every row the pane builds must have an entry.
 keywords, then the pane and group, then the subtitle. A whole word beats a prefix, and a query that is
 the whole title or a keyword phrase gets a bonus. When every word of the query is a whole word of a
 title or keyword, the query names the setting: up to three such rows go above the apps, and up to
-four others below them. The table is prepared on the first query, so a closed launcher costs nothing.
+four others below them. A setting whose name has an installed app's whole name in it goes below the apps
+when every word of the query starts a word of the app's name (`apps::namesake`). The table is prepared on the first query, so a closed launcher costs nothing.
 
 ## Look at a pane without installing it
 
