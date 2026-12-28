@@ -29,7 +29,7 @@ pub mod location_map;
 mod motion_group;
 mod night_group;
 mod state;
-mod swatches;
+pub(crate) mod swatches;
 mod terminal_group;
 #[cfg(test)]
 mod tests;

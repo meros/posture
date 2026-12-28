@@ -127,7 +127,7 @@ impl DisplaysPane {
         let ask_row = ui::hbox(3);
         ask_row.append(&keep_btn);
         ask_row.append(&revert_btn);
-        form::text_line(&ask_row);
+        form::end_buttons(&ask_row);
         ask.append(&ask_title);
         ask.append(&ask_text);
         ask.append(&ask_row);
@@ -156,7 +156,7 @@ impl DisplaysPane {
         arrangement.append(&well);
         let chips_box = ui::hbox(2);
         chips_box.add_css_class("displays-chips");
-        form::text_line(&chips_box);
+        form::end_buttons(&chips_box);
         arrangement.append(&chips_box);
 
         // ── The selected output ──────────────────────────────────────────
@@ -170,6 +170,7 @@ impl DisplaysPane {
         title.set_hexpand(true);
         // The title and, once the pane exists, Rename beside it (`connect`).
         let head = ui::hbox(1);
+        head.add_css_class("displays-head");
         head.append(&title);
         group.append(&head);
         let (enabled_row, enabled) = switch_row(

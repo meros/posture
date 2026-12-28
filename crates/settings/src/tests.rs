@@ -177,3 +177,185 @@ fn a_section_the_system_holds_again_leaves_the_file() {
     let kept = without_system_sections(&user, &system, &["idle.lock_after_s"]);
     assert_eq!(kept.get("idle.lock_after_s"), Some(serde_json::json!(4242)));
 }
+
+/// How far `w` stands in from the outer edge of `around`: left, top, right
+/// and bottom. A widget's own coordinates begin inside its border and
+/// padding, so both are measured in them.
+fn insets(w: &gtk4::Widget, around: &gtk4::Widget) -> (f32, f32, f32, f32) {
+    let (w, a) = (
+        w.compute_bounds(around).unwrap(),
+        around.compute_bounds(around).unwrap(),
+    );
+    (
+        w.x() - a.x(),
+        w.y() - a.y(),
+        a.x() + a.width() - w.x() - w.width(),
+        a.y() + a.height() - w.y() - w.height(),
+    )
+}
+
+/// The search field sits in the card's top corner: its inset is one number
+/// at the side and the top, and its radius (half its height, a capsule) is
+/// the card's less that inset (docs/internals/design-system.md §3.6). The
+/// focus ring, outside the field, is concentric with the card then too.
+#[test]
+fn the_search_field_is_concentric_with_the_card() {
+    posture_ui::gtk_test::run("settings search corner", || {
+        posture_ui::theme::load_css();
+        let section = SettingsSection::new();
+        // The card as `window.rs` builds it.
+        let card = posture_ui::ui::vbox(0);
+        posture_ui::ui::card::adopt(&card, posture_ui::ui::Card::Floating);
+        card.add_css_class("settings-card");
+        card.append(section.widget());
+        let window = gtk4::Window::builder()
+            .default_width(900)
+            .default_height(700)
+            .child(&card)
+            .build();
+        window.present();
+        posture_ui::gtk_test::wait_until("settings is laid out", || section.search.width() > 0);
+        let (left, top, _, _) = insets(section.search.upcast_ref(), card.upcast_ref());
+        let field = section.search.compute_bounds(&card).unwrap();
+        assert_eq!(left, top, "the side and the top");
+        assert_eq!(
+            field.height() / 2.0 + left,
+            posture_tokens::radius("card") as f32
+        );
+        window.destroy();
+    });
+}
+
+/// How round `w` is drawn, for whatever paints a shape of its own. `None`
+/// for what has no edge (words, a box, a slider's thin rail). A drawing
+/// says its own by its name, since nothing else can tell; a new one that
+/// lands in a corner has to be added here.
+fn drawn_radius(w: &gtk4::Widget, height: f32) -> Option<f32> {
+    use crate::panes::look::swatches::{STRIP_CORNER, STRIP_NAME};
+    let tile = posture_tokens::radius("tile") as f32;
+    let in_dropdown =
+        || w.css_name() == "button" && w.parent().is_some_and(|p| p.has_css_class("ui-dropdown"));
+    if ["ui-pick-thumb", "ui-well", "ui-screen-tile", "ui-thumb"]
+        .iter()
+        .any(|c| w.has_css_class(c))
+    {
+        Some(tile)
+    } else if ["ui-btn", "ui-chip", "ui-entry", "ui-swatch", "ui-switch"]
+        .iter()
+        .any(|c| w.has_css_class(c))
+        || in_dropdown()
+    {
+        // A capsule.
+        Some(height / 2.0)
+    } else if w.widget_name() == STRIP_NAME {
+        Some(STRIP_CORNER as f32)
+    } else if w.is::<gtk4::DrawingArea>() {
+        Some(0.0)
+    } else {
+        None
+    }
+}
+
+/// How much further in a shape may stand from one side of a corner than from
+/// the other: a switch centred in a row of two lines, a chip on the text
+/// line.
+const LEAN: f32 = posture_tokens::space(2) as f32;
+
+/// What is wrong with a shape of radius `r`, `dx` and `dy` in from a corner
+/// of radius `outer`: nothing when it is concentric (§3.6), or stands far
+/// enough in that the gap at the corner is no narrower than at the sides.
+fn corner_fault(outer: f32, r: f32, dx: f32, dy: f32) -> Option<String> {
+    if (dx - dy).abs() <= 1.0 && dx < outer {
+        let want = outer - dx.min(dy);
+        return ((r - want).abs() > 1.0).then(|| format!("{dx}, {dy} in: {r} round, not {want}"));
+    }
+    if dx < outer && dy < outer && (dx - dy).abs() > LEAN {
+        return Some(format!(
+            "{dx} in from the side, {dy} from the top or the foot"
+        ));
+    }
+    let (cx, cy) = (outer - dx - r, outer - dy - r);
+    if cx <= 0.0 || cy <= 0.0 {
+        return None;
+    }
+    let gap = outer - cx.hypot(cy) - r;
+    (gap < dx.min(dy) - 1.0).then(|| format!("{dx}, {dy} in: {r} round leaves {gap} at the corner"))
+}
+
+#[test]
+fn a_corner_fault_is_a_shape_too_square_or_too_round_for_its_place() {
+    // The colour strip as it was, and as it is.
+    assert!(corner_fault(20.0, 6.0, 4.0, 4.0).is_some());
+    assert_eq!(corner_fault(20.0, 16.0, 4.0, 4.0), None);
+    // A dropdown and a switch at a row's end; the switch in a two-line row.
+    assert_eq!(corner_fault(20.0, 12.0, 8.0, 8.0), None);
+    assert_eq!(corner_fault(20.0, 12.0, 8.0, 12.0), None);
+    // A tile where a nested fill belongs, and a square just off the corner.
+    assert!(corner_fault(20.0, 20.0, 4.0, 4.0).is_some());
+    assert!(corner_fault(20.0, 0.0, 4.0, 6.0).is_some());
+    // A button on the text line, close to the foot.
+    assert!(corner_fault(20.0, 16.0, 12.0, 4.0).is_some());
+}
+
+/// Whatever ends a group is concentric with the group's corner, on every
+/// pane: a control, a grid's tile, a picture or a drawing.
+#[test]
+fn what_stands_in_a_groups_corner_is_concentric_with_it() {
+    posture_ui::gtk_test::run("settings group corners", || {
+        posture_ui::theme::load_css();
+        let section = SettingsSection::new();
+        let window = gtk4::Window::builder()
+            .default_width(980)
+            .default_height(900)
+            .child(section.widget())
+            .build();
+        window.present();
+        let outer = posture_tokens::radius("tile") as f32;
+        let (mut faults, mut met) = (Vec::new(), 0);
+        for pane in PANES.iter().filter(|p| p.is_on(Host::here())) {
+            section.show(pane.name);
+            let page = section.stack.child_by_name(pane.name).unwrap();
+            posture_ui::gtk_test::wait_until("the pane is laid out", || {
+                page.is_mapped() && page.width() > 0
+            });
+            posture_ui::gtk_test::settle_work(300);
+            let shown = |w: &gtk4::Widget| w.is_mapped() && w.width() > 0;
+            for group in reveal::descendants(&page)
+                .into_iter()
+                .filter(|w| w.has_css_class("settings-group") && shown(w))
+            {
+                for w in reveal::descendants(&group).into_iter().filter(&shown) {
+                    let Some(b) = w.compute_bounds(&group) else {
+                        continue;
+                    };
+                    let Some(r) = drawn_radius(&w, b.height()) else {
+                        continue;
+                    };
+                    let (left, top, right, bottom) = insets(&w, &group);
+                    for (dx, dy, at) in [
+                        (left, top, "top left"),
+                        (right, top, "top right"),
+                        (right, bottom, "bottom right"),
+                        (left, bottom, "bottom left"),
+                    ] {
+                        if dx >= outer || dy >= outer {
+                            continue;
+                        }
+                        met += 1;
+                        if let Some(fault) = corner_fault(outer, r, dx, dy) {
+                            let what = w.css_classes().join(".");
+                            faults.push(format!(
+                                "{}: {} {what}, {at}: {fault}",
+                                pane.title,
+                                w.css_name()
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        window.destroy();
+        assert!(met > 10, "only {met} things stood in a corner");
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
+    });
+}

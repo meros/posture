@@ -299,10 +299,13 @@ What follows from it:
 - **A card has one gutter.** What sits in its corners stands `--space-4` in from the inner edge. A
   card may pad more where no fill reaches a corner, never less; a compact card saves space
   elsewhere.
-- **A control in a card's corner is 40 px tall** (`Size::Large`). A smaller one stands further in,
-  at the card's radius less its own.
+- **A control in a card's corner is 40 px tall** (`Size::Large`), the settings' search field among
+  them. A smaller one stands further in, at the card's radius less its own.
 - **A control inside a tile is 32 px tall**, twice `--radius-nested`, one `--space-2` in from the
   tile's edge.
+- **A drawing or a grid that ends a group** has `--radius-nested` at its own outer corners, whatever
+  its pieces have between them. In the settings a test measures what stands in every group's corners
+  (`what_stands_in_a_groups_corner_is_concentric_with_it`).
 - **A scroll bar stands in the gutter**, not between the rows and it, where it would push the rows'
   corners out of line.
 - **A rim that must take no room** is an inset `box-shadow` and not a border.
