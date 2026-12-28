@@ -590,7 +590,7 @@ pub fn register_lock() -> std::io::Result<UnixStream> {
 
 /// Whether the face service still holds a registration made by [`register_lock`].
 ///
-/// A face service restart (every `nx` that touches it) closes the connection, and
+/// A face service restart (an update that touches it) closes the connection, and
 /// with it the registration, while the lock screen holding it lives on. The face service
 /// then refuses every unlock verification for the rest of that lock, and the
 /// user types a password with face unlock looking enabled.

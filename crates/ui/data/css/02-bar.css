@@ -100,7 +100,7 @@
     min-width: 28px;
 }
 
-/* Battery, presence, backup, mode and clock fused into one instrument tray;
+/* Battery, presence, modules, mode and clock fused into one instrument tray;
    every status icon locks onto a 24 px square grid. */
 .bar-track {
     margin: var(--space-2) var(--space-2) var(--space-2) var(--space-1);

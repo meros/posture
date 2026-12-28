@@ -307,7 +307,7 @@ fn run(user: &str, tx: &async_channel::Sender<EngineEvent>) {
     //
     // Checked again before every attempt: a face service restart drops it while this
     // lock screen lives on, and the face service then refuses every unlock until the
-    // next lock (2026-10-25, a password typed after an `nx`).
+    // next lock (2026-10-25, a password typed after an update).
     let mut lock_agent = register_lock_agent();
 
     let wakes = wakes();

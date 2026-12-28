@@ -387,9 +387,6 @@ pub(super) fn page_content(
             page.append(&power::build_session_enders());
             page.append(sections.power.widget());
             page.append(sections.users.widget());
-            if let Some(backup) = &sections.backup {
-                page.append(backup.widget());
-            }
             page.upcast()
         }
         "media" => sections.media.widget().clone().upcast(),

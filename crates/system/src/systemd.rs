@@ -3,8 +3,8 @@
 //!
 //! Most of it is the user manager (`--user`): the panel's own unit, the
 //! wallpaper video, the inhibitors, the jobs that must outlive the panel.
-//! The backup units and the host's switch units are the system manager's,
-//! which a [`Unit`] names with [`Manager::System`].
+//! A module's units can be the system manager's, which a [`Unit`] names with
+//! [`Manager::System`].
 //!
 //! # Test runs
 //!
@@ -370,32 +370,35 @@ mod tests {
 
     #[test]
     fn a_transient_unit_carries_its_log_env_and_argv() {
-        let t = Transient::new("posture-nx", ["/bin/sh", "-c", "nx \"$1\"", "sh", "apply"])
-            .description("posture: nx apply")
-            .output(
-                std::path::Path::new("/run/user/1/posture/nx.log"),
-                Output::Truncate,
-            )
-            .env("PATH", "/bin");
+        let t = Transient::new(
+            "posture-job",
+            ["/bin/sh", "-c", "echo \"$1\"", "sh", "hello"],
+        )
+        .description("posture: a job")
+        .output(
+            std::path::Path::new("/run/user/1/posture/job.log"),
+            Output::Truncate,
+        )
+        .env("PATH", "/bin");
         assert_eq!(
             t.args(),
             [
                 "--user",
                 "--quiet",
                 "--collect",
-                "--unit=posture-nx",
-                "--description=posture: nx apply",
-                "--property=StandardOutput=truncate:/run/user/1/posture/nx.log",
+                "--unit=posture-job",
+                "--description=posture: a job",
+                "--property=StandardOutput=truncate:/run/user/1/posture/job.log",
                 "--setenv=PATH=/bin",
                 "--",
                 "/bin/sh",
                 "-c",
-                "nx \"$1\"",
+                "echo \"$1\"",
                 "sh",
-                "apply",
+                "hello",
             ]
         );
-        assert_eq!(t.unit(), "posture-nx");
+        assert_eq!(t.unit(), "posture-job");
     }
 
     #[test]

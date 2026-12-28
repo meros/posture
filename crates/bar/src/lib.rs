@@ -7,18 +7,15 @@
 //!
 //! The panel's process hosts the bar (`posture_app`).
 
-mod backup;
 mod battery;
 mod clock;
 mod decision;
-mod fyr;
 mod hazards;
 mod look_mode;
 mod media;
 mod messages;
 mod modules;
 mod name_editor;
-mod nx_update;
 mod peek;
 mod pins;
 mod popover;
@@ -57,19 +54,10 @@ pub struct BarManager {
     /// One sound-server connection per bar process; the hazard lane's
     /// microphone glyph is its only reader here.
     audio: Rc<posture_audio::AudioService>,
-    /// One status watcher per bar process; every output's backup segment
-    /// reads the same snapshot. `None` on a machine without backup jobs.
-    backup: Option<Rc<posture_system::backup::BackupStatusService>>,
     /// One MPRIS connection per bar process; every output's media mark
     /// reads the same snapshot.
     mpris: Rc<posture_system::mpris::MprisService>,
     tray: Rc<posture_system::tray::TrayService>,
-    /// One watcher on `/run/nx` per bar process; every output's update
-    /// segment reads the same snapshot.
-    /// `None` on a machine without nx, which has no such segment.
-    prebuilt: Option<Rc<posture_host::nx_prebuilt::PrebuiltService>>,
-    /// Where the update segment says a refused switch.
-    notifications: posture_notifyd::store::StoreRef,
     /// What the Messages cluster shows, one model for every output's bar: a
     /// per-window subscription would count each notification once per screen.
     messages: Rc<messages::Messages>,
@@ -97,15 +85,8 @@ impl BarManager {
             windows: PerMonitor::new(),
             sway,
             audio,
-            backup: posture_host::Host::here()
-                .backup
-                .then(posture_system::backup::BackupStatusService::start),
             mpris: posture_system::mpris::MprisService::start(),
             tray,
-            prebuilt: posture_host::Host::here()
-                .nx
-                .then(posture_host::nx_prebuilt::PrebuiltService::start),
-            notifications,
             messages,
             modules,
             open_page,
@@ -142,11 +123,8 @@ fn build_bar_window(bar: &BarManager, monitor: &gdk::Monitor) -> (Surface, decis
         app,
         sway,
         audio,
-        backup,
         mpris,
         tray,
-        prebuilt,
-        notifications,
         messages,
         modules,
         open_page,
@@ -243,15 +221,6 @@ fn build_bar_window(bar: &BarManager, monitor: &gdk::Monitor) -> (Surface, decis
         track.append(&follow_setting(presence, |s| {
             s.bar().presence && s.idle().walk_away_lock
         }));
-    }
-    // Follows its switch itself: it also hides while no update is waiting.
-    if let Some(prebuilt) = prebuilt {
-        track.append(&nx_update::build(prebuilt, notifications.clone()));
-    }
-    // Follows its switch itself: it also hides on a host without the unit.
-    track.append(&fyr::build());
-    if let Some(backup) = backup {
-        track.append(&follow_setting(backup::build(backup), |s| s.bar().backup));
     }
     // Each follows its own switch: it also hides while it is idle.
     for module in modules.iter() {

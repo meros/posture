@@ -115,11 +115,11 @@ fn every_prefix_is_claimed_by_one_pane() {
     assert_eq!(names, panes);
 }
 
-/// On a machine without nx, NixOS or Fyr no pane says any of them: not
-/// in a prefix, not in what a search finds.
+/// On a machine without NixOS no pane names it: not in a prefix, not in what
+/// a search finds.
 #[test]
 fn a_bare_host_names_nothing_it_does_not_have() {
-    const WORDS: [&str; 5] = ["nx", "nixos", "nixos-config", "fyr", "fyrd"];
+    const WORDS: [&str; 1] = ["nixos"];
     let named = |host| {
         let mut found = Vec::new();
         for pane in &PANES {
@@ -140,7 +140,6 @@ fn a_bare_host_names_nothing_it_does_not_have() {
         found
     };
     assert_eq!(named(Host::BARE), Vec::<String>::new());
-    assert!(!named(Host::FULL).is_empty());
     let system = PANES.iter().find(|p| p.name == "system").unwrap();
     assert_ne!(system.glyph(Host::BARE), system.glyph(Host::FULL));
 }

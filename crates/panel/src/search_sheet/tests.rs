@@ -82,8 +82,8 @@ fn format_open_windows_warning_summarizes_counts() {
         format_open_windows_warning(&[
             ("Firefox".into(), 3),
             ("Ghostty".into(), 2),
-            ("Fyr".into(), 1),
+            ("Files".into(), 1),
         ]),
-        "⚠ 6 open windows will close: Firefox (3), Ghostty (2), Fyr (1)"
+        "⚠ 6 open windows will close: Firefox (3), Ghostty (2), Files (1)"
     );
 }

@@ -74,12 +74,16 @@ pub fn migrate(value: &mut Value) {
     {
         root.remove("alerts");
     }
-    // The bar's task board (gone 2026-12-26).
-    if let Some(bar) = root.get_mut("bar").and_then(Value::as_object_mut)
-        && bar.remove("board").is_some()
-        && bar.is_empty()
-    {
-        root.remove("bar");
+    // The bar's task board (gone 2026-12-26), and the marks that are modules
+    // now (2026-12-28).
+    if let Some(bar) = root.get_mut("bar").and_then(Value::as_object_mut) {
+        let had = bar.len();
+        for gone in ["board", "backup", "fyr", "t3code", "nx_update"] {
+            bar.remove(gone);
+        }
+        if bar.is_empty() && had > 0 {
+            root.remove("bar");
+        }
     }
     migrate_wallpaper_on_battery(root);
     if let Some(profiles) = root

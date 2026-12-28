@@ -4,7 +4,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use posture_notifyd::store::NotificationStore;
-use posture_widgets::backup::BackupSection;
 use posture_widgets::module::ModulePage;
 use posture_widgets::{
     audio::AudioSection, bluetooth::BluetoothSection, brightness::BrightnessSection,
@@ -116,7 +115,6 @@ pub(super) struct Sections {
     pub(super) clipboard: ClipboardSection,
     pub(super) power: PowerSection,
     pub(super) users: UserSection,
-    pub(super) backup: Option<BackupSection>,
     /// By the module's id.
     pub(super) modules: Vec<(&'static str, ModulePage)>,
     pub(super) switches: Vec<Rc<SwitchEntry>>,
@@ -142,7 +140,6 @@ impl Sections {
             clipboard: ClipboardSection::new(),
             power: PowerSection::new(),
             users: UserSection::new(),
-            backup: services.backup.as_ref().map(BackupSection::new),
             modules: services
                 .modules
                 .iter()
@@ -182,9 +179,6 @@ impl Sections {
         self.clipboard.refresh();
         self.power.refresh();
         self.users.refresh();
-        if let Some(backup) = &self.backup {
-            backup.refresh();
-        }
         for sw in &self.switches {
             sw.refresh();
         }

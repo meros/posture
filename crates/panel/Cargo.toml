@@ -12,7 +12,6 @@ posture-ui.workspace = true
 posture-ambient.workspace = true
 posture-system.workspace = true
 posture-modules.workspace = true
-posture-host.workspace = true
 posture-audio.workspace = true
 posture-devices.workspace = true
 posture-notifyd.workspace = true

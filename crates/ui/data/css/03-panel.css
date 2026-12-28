@@ -1,11 +1,11 @@
 /* ── Quick settings (crates/widgets/src/, the sections crates/panel/src/lib.rs builds) ──
    Every section is assembled from the components (crates/ui/data/css/components/,
    crates/ui/src/ui/): ui::section for the collapsible ones, ui::group for the
-   fixed ones (users, backup, now playing), rows, sliders, switches,
+   fixed ones (users, a module's facts, now playing), rows, sliders, switches,
    buttons and the tile. Colour, type and shape come from there; this
    file only places things. */
 
-/* A fixed group (users, backup, now playing): its fills (rows, a button)
+/* A fixed group (users, a module's facts, now playing): its fills (rows, a button)
    sit --space-2 in from the group's edge, concentric with its corners at
    --radius-nested (design-system §3.6). Words with no fill of their own
    stand a row's inset further in, where a row's own content starts. */

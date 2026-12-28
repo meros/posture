@@ -10,7 +10,7 @@
 pub enum Ago {
     /// "just now" under 90 s, then to the nearest unit: "2 min ago",
     /// "5 h ago", "3 days ago". Coarse on purpose: nobody acts on the
-    /// difference between 61 and 62 minutes (the backup row).
+    /// difference between 61 and 62 minutes (a module's age).
     Rounded,
     /// "just now", then whole units: "3 min ago", "5 h ago", "2 d ago".
     Floored,

@@ -629,12 +629,12 @@ fn a_file_with_the_extra_screen_loads_with_the_rest_of_it() {
     }
 }
 
-/// A file from before the bar's task board went keeps the bar's other
+/// A file from before some of the bar's marks went keeps the bar's other
 /// settings.
 #[test]
-fn a_file_with_the_task_board_loads_with_the_rest_of_it() {
+fn a_file_with_the_marks_that_are_gone_loads_with_the_rest_of_it() {
     use serde_json::json;
-    let mut v = json!({"bar": {"board": true, "clock_date": true, "tray": false}});
+    let mut v = json!({"bar": {"board": true, "backup": false, "fyr": true, "t3code": true, "nx_update": true, "clock_date": true, "tray": false}});
     migrate(&mut v);
     assert!(unknown_keys(&v).is_empty(), "{:?}", unknown_keys(&v));
     let s: Settings = serde_json::from_value(v).unwrap();
