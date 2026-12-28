@@ -719,6 +719,8 @@ pub fn run(args: impl Iterator<Item = String>) -> ! {
             if !face_unlock {
                 log::info!("lock: face unlock off (setting)");
             }
+            // Without a face service there is nobody to ask.
+            let face_unlock = face_unlock && posture_base_core::face::configured();
             if face_unlock {
                 let user = user_for_face.clone();
                 let mut face_rx = face::start(user.clone());

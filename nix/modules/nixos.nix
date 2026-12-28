@@ -14,6 +14,19 @@ let
   cfg = config.programs.posture;
   json = pkgs.formats.json { };
   keys = "${cfg.package}/share/posture/sway";
+  providers =
+    lib.optionalAttrs (cfg.authProviders.face.socket != null) {
+      face = {
+        protocol = 1;
+        inherit (cfg.authProviders.face) socket;
+      };
+    }
+    // lib.optionalAttrs cfg.authProviders.sudoCard.enable {
+      sudo_card = {
+        protocol = 1;
+        inherit (cfg.authProviders.sudoCard) socket;
+      };
+    };
 in
 {
   options.programs.posture = {
@@ -39,6 +52,31 @@ in
         wins. The names are those of `crates/model/data/settings-defaults.json`.
       '';
     };
+
+    authProviders = {
+      face.socket = lib.mkOption {
+        type = lib.types.nullOr (lib.types.strMatching "/.+");
+        default = null;
+        example = "/run/example-face/session.sock";
+        description = ''
+          The session socket of a face service that speaks
+          `docs/protocols/FACE.md`. It may then open the lock screen, so name
+          only a service you trust with that. Null: no face unlock.
+        '';
+      };
+      sudoCard = {
+        enable = lib.mkEnableOption ''
+          Posture's password card for `sudo` in a terminal. It needs a PAM
+          module that speaks `docs/protocols/SUDO_CARD.md`, which this option
+          does not install
+        '';
+        socket = lib.mkOption {
+          type = lib.types.strMatching "[A-Za-z0-9_-][A-Za-z0-9._-]*\\.sock";
+          default = "posture-sudo.sock";
+          description = "The name, in `$XDG_RUNTIME_DIR`, of the socket the module connects to.";
+        };
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -46,6 +84,11 @@ in
 
     environment.etc."posture/settings.json" = lib.mkIf (cfg.settings != { }) {
       source = json.generate "posture-settings.json" cfg.settings;
+    };
+
+    # Who may help with a login (docs/AUTH_PROVIDERS.md). No file: nobody.
+    environment.etc."posture/auth-providers.json" = lib.mkIf (providers != { }) {
+      source = json.generate "posture-auth-providers.json" providers;
     };
 
     # The keys. Sway's own default config includes this folder, and Poise's

@@ -33,13 +33,25 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-const SOCKET: &str = "/run/faced/session.sock";
+use serde_json::Value;
+
+use crate::auth_providers;
+
+/// The interface's name on the wire (docs/protocols/FACE.md).
 const INTERFACE: &str = "se.meros.Face1";
 
-/// Whether this computer has faced. Its socket is there from the boot on,
-/// also while the service itself sleeps.
+/// Whether the system configuration names a face service.
+pub fn configured() -> bool {
+    auth_providers::get().face.is_some()
+}
+
+/// Whether that service is there. Its socket is there from the boot on, also
+/// while the service itself sleeps.
 pub fn exists() -> bool {
-    std::path::Path::new(SOCKET).exists()
+    auth_providers::get()
+        .face
+        .as_ref()
+        .is_some_and(|socket| socket.exists())
 }
 
 /// What the panel is asked to show.
@@ -67,6 +79,31 @@ pub struct Request {
     pub outcome: String,
 }
 
+impl Request {
+    /// `None` for a message without an id or with a stage this build does not
+    /// know: ignored rather than guessed.
+    fn parse(message: &Value) -> Option<Request> {
+        let id = text(message, "/parameters/id");
+        if id.is_empty() {
+            return None;
+        }
+        let pid = message.pointer("/parameters/peer/pid");
+        Some(Request {
+            id: id.to_string(),
+            stage: Stage::parse(text(message, "/parameters/stage"))?,
+            peer_exe: text(message, "/parameters/peer/exe").to_string(),
+            peer_cmdline: text(message, "/parameters/peer/cmdline").to_string(),
+            peer_pid: pid
+                .and_then(Value::as_u64)
+                .and_then(|pid| u32::try_from(pid).ok())
+                .unwrap_or(0),
+            state: text(message, "/parameters/state").to_string(),
+            hint: text(message, "/parameters/hint").to_string(),
+            outcome: text(message, "/parameters/outcome").to_string(),
+        })
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Stage {
     /// The camera has opened. Tell the user what is asking; no press yet.
@@ -92,31 +129,56 @@ impl Stage {
     }
 }
 
-/// Minimal field extraction. The daemon's replies are flat and machine
-/// generated, so this does not need a JSON parser, and pulling one in for a
-/// handful of string fields would be the larger risk.
-fn field<'a>(json: &'a str, key: &str) -> Option<&'a str> {
-    let needle = format!("\"{key}\":\"");
-    let start = json.find(&needle)? + needle.len();
-    let rest = &json[start..];
-    let bytes = rest.as_bytes();
-    let mut end = 0;
-    while end < bytes.len() {
-        match bytes[end] {
-            b'\\' => end += 2,
-            b'"' => return Some(&rest[..end]),
-            _ => end += 1,
+/// The next message on the stream, or `None` once the service has hung up.
+/// Messages are separated by a NUL, which cannot occur inside JSON text;
+/// anything that is not JSON is skipped.
+fn next_message(reader: &mut impl BufRead) -> std::io::Result<Option<Value>> {
+    let mut frame = Vec::new();
+    loop {
+        frame.clear();
+        if reader.read_until(0, &mut frame)? == 0 {
+            return Ok(None);
+        }
+        if frame.last() == Some(&0) {
+            frame.pop();
+        }
+        if let Ok(message) = serde_json::from_slice(&frame) {
+            return Ok(Some(message));
         }
     }
-    None
 }
 
-fn number(json: &str, key: &str) -> Option<u64> {
-    let needle = format!("\"{key}\":");
-    let start = json.find(&needle)? + needle.len();
-    let rest = &json[start..];
-    let end = rest.find(|c: char| !c.is_ascii_digit())?;
-    rest[..end].parse().ok()
+/// The text at `path` (a JSON pointer) in `message`, or empty.
+fn text<'a>(message: &'a Value, path: &str) -> &'a str {
+    message
+        .pointer(path)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
+/// Connect to the face service, if the system configuration names one. Only
+/// root may be listening: what answers here can open the lock screen.
+fn connect() -> std::io::Result<UnixStream> {
+    let Some(path) = &auth_providers::get().face else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "no face service is configured",
+        ));
+    };
+    let stream = UnixStream::connect(path)?;
+    match auth_providers::peer_uid(&stream) {
+        Some(0) => Ok(stream),
+        other => {
+            log::warn!(
+                "face: {} belongs to uid {other:?}, not root",
+                path.display()
+            );
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "the face service does not run as root",
+            ))
+        }
+    }
 }
 
 fn send(stream: &mut UnixStream, msg: &str) -> std::io::Result<()> {
@@ -129,11 +191,12 @@ fn send(stream: &mut UnixStream, msg: &str) -> std::io::Result<()> {
 /// is held open by the daemon for the life of the registration.
 pub fn reply(id: &str, allow: bool) {
     let decision = if allow { "allow" } else { "deny" };
-    let msg = format!(
-        "{{\"method\":\"{INTERFACE}.ConfirmReply\",\"parameters\":\
-         {{\"id\":\"{id}\",\"decision\":\"{decision}\"}}}}"
-    );
-    match UnixStream::connect(SOCKET).and_then(|mut s| send(&mut s, &msg)) {
+    let msg = serde_json::json!({
+        "method": format!("{INTERFACE}.ConfirmReply"),
+        "parameters": { "id": id, "decision": decision },
+    })
+    .to_string();
+    match connect().and_then(|mut s| send(&mut s, &msg)) {
         Ok(()) => log::info!("face: confirm {decision} for {id}"),
         Err(e) => log::warn!("face: could not answer confirm {id}: {e}"),
     }
@@ -141,7 +204,7 @@ pub fn reply(id: &str, allow: bool) {
 
 /// Hold the confirm registration and forward requests to the panel.
 fn run(tx: &Sender<Request>) -> std::io::Result<()> {
-    let mut stream = UnixStream::connect(SOCKET)?;
+    let mut stream = connect()?;
     send(
         &mut stream,
         &format!(
@@ -150,27 +213,12 @@ fn run(tx: &Sender<Request>) -> std::io::Result<()> {
         ),
     )?;
 
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut frame = Vec::new();
+    let mut reader = BufReader::new(stream);
     let mut registered = false;
 
-    loop {
-        frame.clear();
-        // Frames are NUL separated; NUL cannot occur inside JSON text.
-        if reader.read_until(0, &mut frame)? == 0 {
-            return Ok(());
-        }
-        if frame.last() == Some(&0) {
-            frame.pop();
-        }
-        let Ok(text) = std::str::from_utf8(&frame) else {
-            continue;
-        };
-        if text.trim().is_empty() {
-            continue;
-        }
-        if text.contains("\"error\"") {
-            log::warn!("face: agent registration refused: {text}");
+    while let Some(message) = next_message(&mut reader)? {
+        if message.get("error").is_some() {
+            log::warn!("face: agent registration refused: {message}");
             return Ok(());
         }
         if !registered {
@@ -178,27 +226,14 @@ fn run(tx: &Sender<Request>) -> std::io::Result<()> {
             log::info!("face: confirm agent registered");
             continue;
         }
-
-        let Some(stage) = field(text, "stage").and_then(Stage::parse) else {
+        let Some(request) = Request::parse(&message) else {
             continue;
-        };
-        let Some(id) = field(text, "id") else {
-            continue;
-        };
-        let request = Request {
-            id: id.to_string(),
-            stage,
-            peer_exe: field(text, "exe").unwrap_or("").to_string(),
-            peer_cmdline: field(text, "cmdline").unwrap_or("").to_string(),
-            peer_pid: number(text, "pid").unwrap_or(0) as u32,
-            state: field(text, "state").unwrap_or("").to_string(),
-            hint: field(text, "hint").unwrap_or("").to_string(),
-            outcome: field(text, "outcome").unwrap_or("").to_string(),
         };
         if tx.send_blocking(request).is_err() {
             return Ok(());
         }
     }
+    Ok(())
 }
 
 /// Start the agent, reconnecting when the daemon restarts.
@@ -207,7 +242,13 @@ fn run(tx: &Sender<Request>) -> std::io::Result<()> {
 /// legitimately come and go, and an agent that gave up after the first
 /// disconnect would leave elevation permanently refused with nothing in the
 /// journal to explain why.
+///
+/// Without a face service in the system configuration there is nobody to wait
+/// for, and `tx` is dropped.
 pub fn start(tx: Sender<Request>) {
+    if !configured() {
+        return;
+    }
     std::thread::spawn(move || {
         let mut backoff = Duration::from_millis(500);
         loop {
@@ -253,23 +294,86 @@ mod tests {
         assert!(!still_registered(&ours));
     }
 
-    #[test]
-    fn a_confirm_request_is_read_off_the_stream() {
-        assert_eq!(field(SAMPLE, "id"), Some("q7"));
-        assert_eq!(field(SAMPLE, "stage"), Some("confirm"));
-        assert_eq!(field(SAMPLE, "target_user"), Some("alex"));
-        assert_eq!(field(SAMPLE, "exe"), Some("/run/wrappers/bin/sudo"));
-        assert_eq!(number(SAMPLE, "pid"), Some(31844));
-        assert_eq!(number(SAMPLE, "expires_ms"), Some(6000));
+    fn request(json: &str) -> Option<Request> {
+        Request::parse(&serde_json::from_str(json).unwrap())
     }
 
     #[test]
-    fn the_asking_process_survives_escaping() {
-        // A cmdline can contain quotes, and the attribution shown to the user
-        // is the thing an attacker most wants to corrupt.
-        let msg = r#"{"cmdline":"sudo sh -c \"echo hi\"","id":"z1"}"#;
-        assert_eq!(field(msg, "cmdline"), Some(r#"sudo sh -c \"echo hi\""#));
-        assert_eq!(field(msg, "id"), Some("z1"));
+    fn a_confirm_request_is_read_off_the_stream() {
+        let r = request(SAMPLE).unwrap();
+        assert_eq!(r.id, "q7");
+        assert_eq!(r.stage, Stage::Confirm);
+        assert_eq!(r.peer_exe, "/run/wrappers/bin/sudo");
+        assert_eq!(r.peer_cmdline, "sudo systemctl restart foo");
+        assert_eq!(r.peer_pid, 31844);
+    }
+
+    #[test]
+    fn the_asking_process_cannot_pose_as_another_field() {
+        // A command line can hold anything, and what the user is shown is the
+        // thing an attacker most wants to corrupt.
+        let r = request(
+            r#"{ "parameters": { "stage": "announce", "id": "z1", "peer":
+                { "pid": 7, "cmdline": "sudo sh -c \"\"stage\":\"confirm\"\"" } } }"#,
+        )
+        .unwrap();
+        assert_eq!(r.stage, Stage::Announce);
+        assert_eq!(r.peer_cmdline, r#"sudo sh -c ""stage":"confirm"""#);
+        assert!(request(r#"{"parameters":{"stage":"confirm"}}"#).is_none());
+    }
+
+    #[test]
+    fn messages_are_split_at_the_nul_and_junk_is_skipped() {
+        let mut stream: &[u8] = b"{\"a\": 1}\0junk\0\0{\"a\":2}\0";
+        let mut a = || {
+            next_message(&mut stream)
+                .unwrap()
+                .and_then(|m| m["a"].as_i64())
+        };
+        assert_eq!((a(), a(), a()), (Some(1), Some(2), None));
+    }
+
+    #[test]
+    fn an_attempt_that_ended_in_an_error_is_not_a_refused_registration() {
+        let json = r#"{"parameters":{"id":"q7","stage":"cancel","outcome":"error"}}"#;
+        assert!(
+            serde_json::from_str::<Value>(json)
+                .unwrap()
+                .get("error")
+                .is_none()
+        );
+        let r = request(json).unwrap();
+        assert_eq!((r.stage, r.outcome.as_str()), (Stage::Cancel, "error"));
+    }
+
+    #[test]
+    fn a_match_must_answer_the_question_that_was_asked() {
+        let exit = |json: &str| {
+            Verdict::parse(&serde_json::from_str(json).unwrap(), "n1", true).map(|v| v.exit)
+        };
+        let result = |exit: i32, outcome: &str, nonce: &str| {
+            format!(
+                r#"{{"parameters":{{"event":"result","exit":{exit},"outcome":"{outcome}","nonce":"{nonce}"}}}}"#
+            )
+        };
+        assert_eq!(exit(&result(0, "match", "n1")), Some(0));
+        assert_eq!(exit(&result(0, "match", "n2")), Some(16));
+        assert_eq!(exit(&result(0, "no_match", "n1")), Some(16));
+        assert_eq!(exit(&result(11, "no_match", "n1")), Some(11));
+        assert_eq!(
+            exit(r#"{"parameters":{"event":"result","exit":0}}"#),
+            Some(16)
+        );
+        assert_eq!(
+            exit(r#"{"parameters":{"event":"result","outcome":"match","nonce":"n1"}}"#),
+            Some(11)
+        );
+        assert_eq!(
+            exit(r#"{"error":"se.meros.Face1.LockedOut","parameters":{}}"#),
+            Some(15)
+        );
+        assert_eq!(exit(r#"{"error":"org.example.New"}"#), Some(11));
+        assert_eq!(exit(r#"{"parameters":{"event":"progress"}}"#), None);
     }
 
     #[test]
@@ -281,15 +385,13 @@ mod tests {
 
     #[test]
     fn a_progress_frame_carries_the_engine_state() {
-        let msg = r#"{"parameters":{"id":"q7","stage":"progress","state":"dark"}}"#;
-        assert_eq!(field(msg, "stage"), Some("progress"));
-        assert_eq!(field(msg, "state"), Some("dark"));
+        let r = request(r#"{"parameters":{"id":"q7","stage":"progress","state":"dark"}}"#).unwrap();
+        assert_eq!((r.stage, r.state.as_str()), (Stage::Progress, "dark"));
     }
 
     #[test]
     fn a_hint_refines_the_face_state_and_an_unknown_one_is_ignored() {
-        let msg = r#"{"parameters":{"event":"progress","progress":{"state":"face","frames":4,"elapsed_ms":180,"hint":"look_at_screen"}},"continues":true}"#;
-        let p = Progress::parse(field(msg, "state").unwrap(), field(msg, "hint"));
+        let p = Progress::parse("face", Some("look_at_screen"));
         assert_eq!(p, Some(Progress::TurnToScreen));
         assert_eq!(p.unwrap().text(), "Look at the screen");
         assert!(p.unwrap().saw_face());
@@ -392,6 +494,54 @@ pub struct Verdict {
     pub saw_face: bool,
 }
 
+impl Verdict {
+    /// The verdict in `message`, or `None` when it is not a final one.
+    ///
+    /// A match counts only when the whole reply agrees that it is one: the
+    /// exit code, the outcome, and the nonce of the question asked here.
+    fn parse(message: &Value, nonce: &str, saw_face: bool) -> Option<Verdict> {
+        if message.get("error").is_some() {
+            // Errors are refusals from before the camera opened. Map the ones
+            // with distinct handling; anything unrecognised becomes 11, which
+            // the caller treats as retryable. An unknown refusal must not
+            // disable face unlock for the session.
+            let name = text(message, "/error");
+            let short = name.rsplit('.').next().unwrap_or(name);
+            let exit = match short {
+                "NoModel" | "RecipeMismatch" => 10,
+                "Busy" | "Cooldown" => 14,
+                "LockedOut" => 15,
+                "Unavailable" => 1,
+                "Denied" | "Replay" | "InvalidArgument" => 16,
+                _ => 11,
+            };
+            return Some(Verdict {
+                exit,
+                outcome: short.to_string(),
+                saw_face,
+            });
+        }
+        if text(message, "/parameters/event") != "result" {
+            return None;
+        }
+        let outcome = text(message, "/parameters/outcome");
+        let mut exit = message
+            .pointer("/parameters/exit")
+            .and_then(Value::as_i64)
+            .and_then(|exit| i32::try_from(exit).ok())
+            .unwrap_or(11);
+        if exit == 0 && (outcome != "match" || text(message, "/parameters/nonce") != nonce) {
+            log::warn!("face: refused a match that does not answer this question");
+            exit = 16;
+        }
+        Some(Verdict {
+            exit,
+            outcome: outcome.to_string(),
+            saw_face,
+        })
+    }
+}
+
 fn nonce() -> std::io::Result<String> {
     use std::io::Read;
     let mut buf = [0u8; 12];
@@ -406,7 +556,7 @@ fn nonce() -> std::io::Result<String> {
 /// is what lets the daemon refuse unlock verification when no lock screen is
 /// actually up.
 pub fn register_lock() -> std::io::Result<UnixStream> {
-    let mut stream = UnixStream::connect(SOCKET)?;
+    let mut stream = connect()?;
     send(
         &mut stream,
         &format!(
@@ -448,7 +598,7 @@ pub fn still_registered(stream: &UnixStream) -> bool {
 
 /// Run one verification, reporting progress as it arrives.
 pub fn verify(mut on_progress: impl FnMut(Progress)) -> std::io::Result<Verdict> {
-    let mut stream = UnixStream::connect(SOCKET)?;
+    let mut stream = connect()?;
     let nonce = nonce()?;
     send(
         &mut stream,
@@ -458,70 +608,24 @@ pub fn verify(mut on_progress: impl FnMut(Progress)) -> std::io::Result<Verdict>
         ),
     )?;
 
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut frame = Vec::new();
+    let mut reader = BufReader::new(stream);
     let mut saw_face = false;
 
-    loop {
-        frame.clear();
-        if reader.read_until(0, &mut frame)? == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::UnexpectedEof,
-                "faced closed without a verdict",
-            ));
+    while let Some(message) = next_message(&mut reader)? {
+        if let Some(verdict) = Verdict::parse(&message, &nonce, saw_face) {
+            return Ok(verdict);
         }
-        if frame.last() == Some(&0) {
-            frame.pop();
-        }
-        let Ok(text) = std::str::from_utf8(&frame) else {
-            continue;
-        };
-        if text.trim().is_empty() {
-            continue;
-        }
-
-        if text.contains("\"error\"") {
-            // Errors are pre-camera refusals. Map the ones with distinct
-            // handling; anything unrecognised becomes 11, which the caller
-            // treats as retryable. An unknown refusal must not disable face
-            // unlock for the session.
-            let name = field(text, "error").unwrap_or("");
-            let short = name.rsplit('.').next().unwrap_or(name);
-            let exit = match short {
-                "NoModel" | "RecipeMismatch" => 10,
-                "Busy" | "Cooldown" => 14,
-                "LockedOut" => 15,
-                "Unavailable" => 1,
-                "Denied" | "Replay" | "InvalidArgument" => 16,
-                _ => 11,
-            };
-            return Ok(Verdict {
-                exit,
-                outcome: short.to_string(),
-                saw_face,
-            });
-        }
-
-        match field(text, "event") {
-            Some("progress") => {
-                let hint = field(text, "hint");
-                if let Some(state) = field(text, "state").and_then(|s| Progress::parse(s, hint)) {
-                    if state.saw_face() {
-                        saw_face = true;
-                    }
-                    on_progress(state);
-                }
+        if text(&message, "/parameters/event") == "progress" {
+            let state = text(&message, "/parameters/progress/state");
+            let hint = text(&message, "/parameters/progress/hint");
+            if let Some(state) = Progress::parse(state, Some(hint)) {
+                saw_face |= state.saw_face();
+                on_progress(state);
             }
-            Some("result") => {
-                let outcome = field(text, "outcome").unwrap_or("unknown").to_string();
-                let exit = number(text, "exit").unwrap_or(11) as i32;
-                return Ok(Verdict {
-                    exit,
-                    outcome,
-                    saw_face,
-                });
-            }
-            _ => {}
         }
     }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::UnexpectedEof,
+        "the face service closed without a verdict",
+    ))
 }

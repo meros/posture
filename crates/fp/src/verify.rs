@@ -17,7 +17,8 @@
 //!     machine's Synaptics sensor reports verify-no-match often enough that
 //!     giving up on one would be giving up on the feature, so the loop runs
 //!     until it matches or until pam_race kills it.
-//!   * one byte, `R`, may go up the pipe pam_race names in `PAM_RACE_FP_FD`
+//!   * one byte, `R`, may go up the pipe pam_race names in `POSTURE_FP_FD`
+//!     (or `PAM_RACE_FP_FD`, the older name)
 //!     once the reader has armed. pam_race forwards it to the elevation card
 //!     as "the reader is live", which is the card's cue to name the reader
 //!     at all — it promises to name only methods accepting input, and a
@@ -126,7 +127,8 @@ pub fn run(mut args: impl Iterator<Item = String>) -> ! {
 async fn verify(user: String) -> i32 {
     // The pipe pam_race watches for this process's exit, when it told us
     // which fd it is. Owned here so it closes with the process and not before.
-    let mut prompt_pipe = std::env::var("PAM_RACE_FP_FD")
+    let mut prompt_pipe = std::env::var("POSTURE_FP_FD")
+        .or_else(|_| std::env::var("PAM_RACE_FP_FD"))
         .ok()
         .and_then(|v| v.parse::<i32>().ok())
         .filter(|fd| *fd > 2)

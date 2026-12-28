@@ -302,7 +302,10 @@ enum Pending {
 /// change in the settings pane lands on the next `sudo` without a restart,
 /// and so the agent can answer before GTK (and the live copy) exists.
 fn elevate_settings() -> Elevate {
-    Settings::load().elevate()
+    let mut elevate = Settings::load().elevate();
+    // Without a face service the camera must not be offered either.
+    elevate.face &= posture_base_core::face::configured();
+    elevate
 }
 
 pub fn run() {
@@ -316,12 +319,13 @@ pub fn run() {
     // The faced confirm agent, for face-authenticated sudo and pkexec.
     face::register(&inner);
 
-    // pam_race's report socket, for terminal `sudo` and the channel states of
-    // `pkexec`. Absence is not fatal: without it, `sudo` keeps its terminal
-    // prompt and `pkexec` keeps its helper-only card.
-    {
+    // The sudo card's socket, for terminal `sudo` and the channel states of
+    // `pkexec`, where the system configuration names it. Absence is not
+    // fatal: without it, `sudo` keeps its terminal prompt and `pkexec` keeps
+    // its helper-only card.
+    if let Some(socket) = &posture_base_core::auth_providers::get().sudo_card {
         let (race_tx, race_rx) = async_channel::unbounded::<race::Message>();
-        if race::listen(race_tx) {
+        if race::listen(socket, race_tx) {
             let inner = inner.clone();
             glib::spawn_future_local(async move {
                 while let Ok(msg) = race_rx.recv().await {

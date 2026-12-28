@@ -107,7 +107,7 @@ earlier rows, or earlier in its own row, so a new crate needs a place here.
 
 | Layer | Crates | What they hold |
 |---|---|---|
-| Foundation | `base-core` | no GTK: spawning work, file watches, the observed-state cell, sway IPC, logind, the faced client, user names, naming rules, the logger and the panic hook |
+| Foundation | `base-core` | no GTK: spawning work, file watches, the observed-state cell, sway IPC, logind, the providers for face unlock and the sudo card, user names, naming rules, the logger and the panic hook |
 | | `tokens` | the design tokens: colour scales, contrast, motion, the emitted CSS variables |
 | | `model` | the settings schema and store, keyboard layouts, the wallpaper's parsing |
 | | `base-gtk` | the base that needs a widget: surface opacity, the widget census, frame statistics, the Helm's handoff |
