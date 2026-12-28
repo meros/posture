@@ -152,34 +152,6 @@ impl ThemeMode {
     }
 }
 
-/// What the animated wallpaper does while the machine runs on battery
-/// (`posture_ambient::wallpaper_battery`). A still image is unaffected by all but
-/// `Black`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum OnBattery {
-    /// Nothing changes.
-    #[default]
-    Keep,
-    /// The video slows to a stop and holds its frame.
-    Pause,
-    /// The video fades to black and stops, the background goes black and
-    /// the shell goes dark.
-    Black,
-}
-
-impl OnBattery {
-    pub const ALL: [OnBattery; 3] = [OnBattery::Keep, OnBattery::Pause, OnBattery::Black];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            OnBattery::Keep => "Keep playing",
-            OnBattery::Pause => "Slow to a stop",
-            OnBattery::Black => "Black, dark mode",
-        }
-    }
-}
-
 /// The Look tab's second group. The wallpaper is the first and has its own
 /// section, since it has no system layer in this file.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -215,11 +187,6 @@ pub struct Look {
     /// portal serves (`posture_ui::theme::apps`). Off, it leaves them as they are.
     #[serde(default = "yes")]
     pub apps_follow: bool,
-    /// What the animated wallpaper does while on battery
-    /// (`posture_ambient::wallpaper_battery`). Here rather than in `wallpaper`,
-    /// which is the pick and drops whole on a reset of that section.
-    #[serde(default)]
-    pub wallpaper_on_battery: OnBattery,
     /// How fast the animated wallpaper plays, as a multiple of the video's
     /// own speed: mpv's `speed`. The unit starts at it (`SPEED=` in its
     /// environment file, `posture_system::wallpaper`) and a change reaches a
@@ -270,7 +237,6 @@ impl Default for Look {
             tint_colour: 0,
             launch_zoom: false,
             apps_follow: true,
-            wallpaper_on_battery: OnBattery::default(),
             video_speed: Look::default_video_speed(),
         }
     }

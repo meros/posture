@@ -13,7 +13,7 @@ use posture_settings_kit::{
 use posture_system::wallpaper::candidates_dir;
 use posture_ui::ui::Tone;
 
-use super::choices::{NO_PLAYER, on_battery_choices, on_battery_hint, speed_label};
+use super::choices::{NO_PLAYER, speed_label};
 use super::state::State;
 
 pub(super) struct WallpaperGroup {
@@ -28,8 +28,6 @@ pub(super) struct WallpaperGroup {
     pub(super) mode: gtk4::DropDown,
     pub(super) speed: gtk4::DropDown,
     pub(super) speed_row: gtk4::Box,
-    pub(super) on_battery: gtk4::DropDown,
-    pub(super) on_battery_row: gtk4::Box,
 }
 
 impl WallpaperGroup {
@@ -95,10 +93,6 @@ impl WallpaperGroup {
         );
         speed_row.set_visible(false);
         group.append(&speed_row);
-        // Filled for the wallpaper on screen by `sync_video_rows`.
-        let (on_battery_row, on_battery) = dropdown_row("On battery", on_battery_hint(true), &[]);
-        on_battery_row.set_visible(false);
-        group.append(&on_battery_row);
 
         Self {
             root: group,
@@ -110,8 +104,6 @@ impl WallpaperGroup {
             mode,
             speed,
             speed_row,
-            on_battery,
-            on_battery_row,
         }
     }
 
@@ -138,23 +130,6 @@ impl WallpaperGroup {
             let state = state.clone();
             self.browse
                 .connect_clicked(move |button| browse(button, &state));
-        }
-        {
-            let state = state.clone();
-            self.on_battery.connect_selected_notify(move |d| {
-                if state.updating.get() {
-                    return;
-                }
-                let video = state.on_battery_video.get().unwrap_or(true);
-                let Some(choice) = on_battery_choices(video)
-                    .get(d.selected() as usize)
-                    .copied()
-                else {
-                    return;
-                };
-                store::edit::<Look>(|l| l.wallpaper_on_battery = choice);
-                state.sync();
-            });
         }
         // The panel's battery service gives the playing video the new speed
         // (`posture_ambient::wallpaper_battery`).

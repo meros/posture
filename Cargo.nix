@@ -4534,6 +4534,11 @@ rec {
             packageId = "posture-ui";
           }
           {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
             name = "serde_json";
             packageId = "serde_json";
           }
@@ -6137,6 +6142,10 @@ rec {
           {
             name = "log";
             packageId = "log";
+          }
+          {
+            name = "posture-ambient";
+            packageId = "posture-ambient";
           }
           {
             name = "posture-base-core";

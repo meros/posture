@@ -594,7 +594,7 @@ pub const SEARCH: &[Entry] = &[
     row("Idle timers", "Lock after", "Lock the session when idle", &["auto lock", "autolock", "screen lock", "lock screen", "timeout", "idle", "screensaver", "screen saver"]).keys(&["idle.lock_after_s"]),
     row("Idle timers", "Dim while locked", "Dim the backlight while the lock screen is up", &["lock dim", "dim", "screen dim", "lock screen", "oled", "burn-in", "backlight", "idle"]).keys(&["idle.lock_dim_after_s"]),
     row("Idle timers", "Screen off after", "Turn the screens off while locked", &["screen timeout", "display off", "monitor off", "screen off", "blank", "dpms", "timeout", "screensaver"]).keys(&["idle.blank_after_s"]),
-    row("Idle timers", "Screen off on battery", "A shorter screen-off while locked on battery", &["battery", "screen timeout", "display off", "screen off", "blank", "dpms", "power saving", "unplugged"]).keys(&["idle.battery_blank_after_s"]),
+    row("Idle timers", "Screen off on battery", "A shorter screen-off while locked on battery", &["battery", "screen timeout", "display off", "screen off", "blank", "dpms", "unplugged"]).keys(&["idle.battery_blank_after_s"]),
     row("Idle timers", "Suspend after", "Sleep on battery when idle", &["sleep", "suspend", "hibernate", "battery", "standby"]).keys(&["idle.suspend_after_s"]),
     row("Idle timers", "Dim to", "How far the dim tier turns the backlight down", &["dim level", "brightness", "backlight"]).keys(&["idle.dim_level"]),
     row("Night window", "Use a night window", "Shorter timers for the night", &["night window", "night timers", "schedule", "bedtime"]).keys(&["idle.night"]),

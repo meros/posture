@@ -116,7 +116,7 @@ earlier rows, or earlier in its own row, so a new crate needs a place here.
 | | `ui` | the theme, layer-shell surfaces, motion, the glass material and the UI components |
 | Services | `system` | the small services: power, battery, clipboard, inhibitors, tray, MPRIS, the workspace of a process, the wallpaper, the session actions; every `systemctl` and `systemd-run` |
 | | `host` | integrations that only some machines have |
-| | `audio`, `devices`, `notifyd`, `displays`, `ambient` | sound; network, input and Bluetooth; the notification daemon; output management; night light and the wallpaper on battery |
+| | `audio`, `devices`, `notifyd`, `displays`, `ambient` | sound; network, input and Bluetooth; the notification daemon; output management; night light and the battery saver |
 | Features | `jump`, `screenshot`, `quality`, `fp`, `switch-user`, `auth-card`, `lock`, `greet`, `idle`, `polkit`, `notifications`, `widgets` | Pins, live pictures and the key sheet; screenshots; problem and crash reports; fingerprints; user switching; the card the lock screen and the greeter share; the lock screen; the greeter; the idle manager; the polkit agent; the popups; the panel's sections |
 | Settings | `settings-kit`, `launcher`, `settings` | the form helpers and the search index; the launcher, which searches it too; the window and its panes (`src/panes/`, none uses another) |
 | Surfaces | `label`, `bar`, `panel`, `osd`, `dmenu`, `share`, `app`, `posture` | workspace labels, the status bar, the panel, the OSD, the picker, the screen sharing chooser; the panel process; `main.rs` |

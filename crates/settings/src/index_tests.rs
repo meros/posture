@@ -64,6 +64,8 @@ fn synonyms_find_their_row() {
         ("notifications", "Alerts › Notifications › Linger"),
         ("night", "Appearance › Night light › Night light"),
         ("clock", "Bar › Clock"),
+        ("battery saver", "Battery › Battery saver › Battery saver"),
+        ("power saving", "Battery › Battery saver › Battery saver"),
         ("monitor", "Displays › Arrangement"),
         ("bar", "Bar › Segments"),
     ] {

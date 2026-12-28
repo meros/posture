@@ -2,6 +2,7 @@
 
 pub mod alerts;
 pub mod bar;
+pub mod battery;
 pub mod displays;
 pub mod glass;
 pub mod idle;

@@ -78,7 +78,7 @@ dependency that points the other way (`crates/posture/tests/layering.rs`).
 1. **Foundation:** settings, colours, the compositor's socket, and `ui`, the kit that everything on
    screen is made of.
 2. **Services:** sound, network, screens, notifications. They know nothing of what is drawn. Only
-   `ambient`, which fades the wallpaper on battery, uses GTK.
+   `ambient`, which fades the wallpaper while the battery saver saves, uses GTK.
 3. **Features:** pins, live pictures, screenshots, lock screen, idle, password card.
 4. **Settings:** the launcher, and the settings window with its panes. No pane uses another.
 5. **Surfaces:** bar, panel, volume card, and `app`, which puts the shell together.

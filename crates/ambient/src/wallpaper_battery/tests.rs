@@ -3,8 +3,6 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use posture_model::store::OnBattery;
-
 use super::plan::{Cmd, Curve, FLOOR, Player, SPEED_SPAN, ease, plan, plays_at_base, schedule};
 use super::worker::{Go, POLL, Wake, Worker};
 
@@ -45,18 +43,6 @@ const DOWN: [Cmd; 6] = [
     Cmd::Blackout,
     Cmd::Lift,
 ];
-
-#[test]
-fn only_running_on_the_battery_changes_anything() {
-    let on = Some(true);
-    assert_eq!(wanted(OnBattery::Keep, on), Target::Play);
-    assert_eq!(wanted(OnBattery::Pause, on), Target::Pause);
-    assert_eq!(wanted(OnBattery::Black, on), Target::Black);
-    for setting in OnBattery::ALL {
-        assert_eq!(wanted(setting, Some(false)), Target::Play);
-        assert_eq!(wanted(setting, None), Target::Play);
-    }
-}
 
 #[test]
 fn the_curves_run_end_to_end_the_right_way() {

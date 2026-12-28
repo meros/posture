@@ -31,7 +31,6 @@ usage: posture settings                      the settings in force, as JSON
 sections and fields (crates/model/data/settings-defaults.json has every default):
   wallpaper  path, mode (fill|fit|stretch|center|tile)
   look       motion (full|reduced|off), tint (off|accents|full),
-             wallpaper_on_battery (keep|pause|black),
              video_speed (the animated wallpaper's speed, 0.1–4, 1 is its own)
   idle       dim_after_s, dim_level, lock_after_s, lock_dim_after_s, blank_after_s,
              battery_blank_after_s (shorter screen-off on battery, 0 is no override),
@@ -39,6 +38,9 @@ sections and fields (crates/model/data/settings-defaults.json has every default)
   bar        clock_24h, clock_date, osd_in_bar, media, tray, messages, battery, presence,
              backup, fyr, nx_update, look_mode
   messages   apps (a JSON list of chat apps: docs/SETTINGS.md)
+  battery_saver  enabled, when (battery|low|always), wallpaper (keep|pause|black),
+             brightness (30-100, percent of what it was), dark, stop_motion,
+             no_glass, power_profile
   daylight   fixed_times, day_from_h, day_from_m, night_from_h, night_from_m,
              latitude, longitude, sunrise_offset_m, sunset_offset_m
   pins       size (small|medium|large),

@@ -115,7 +115,8 @@ impl SettingsSection {
         nav.set_selection_mode(gtk4::SelectionMode::Single);
         let mut rows = Vec::new();
         let mut group = None;
-        for pane in &PANES {
+        let host = posture_host::Host::here();
+        for pane in PANES.iter().filter(|p| p.is_on(host)) {
             if group != Some(pane.group) {
                 group = Some(pane.group);
                 nav.append(&group_header(pane.group));

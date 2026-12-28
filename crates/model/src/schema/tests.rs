@@ -215,26 +215,90 @@ fn set_by_key_fills_the_rest_of_the_section_from_what_is_in_force() {
     assert_eq!(s.capture().after, After::Copy);
 }
 
-/// The wallpaper's battery choice by its lowercase word; the old switch
-/// shipped only at its default and is gone, so a file still carrying it
-/// reads as the default rather than failing.
 #[test]
-fn the_battery_choice_is_a_word() {
+fn the_battery_saver_saves_only_when_it_is_told_to() {
+    let on = |when| BatterySaver {
+        enabled: true,
+        when,
+        ..BatterySaver::default()
+    };
+    // Off, never.
+    for when in SaverWhen::ALL {
+        let off = BatterySaver {
+            enabled: false,
+            ..on(when)
+        };
+        assert!(!off.saves(true, 3, true), "{when:?}");
+    }
+    assert!(on(SaverWhen::Battery).saves(true, 100, false));
+    assert!(!on(SaverWhen::Battery).saves(false, 5, true));
+    assert!(on(SaverWhen::Always).saves(false, 100, false));
+    let low = on(SaverWhen::Low);
+    assert!(!low.saves(true, 21, false));
+    assert!(low.saves(true, 20, false));
+    assert!(!low.saves(false, 10, true), "on the charger");
+    // A charge that wavers does not flip it back.
+    assert!(low.saves(true, 22, true));
+    assert!(!low.saves(true, 26, true));
+}
+
+#[test]
+fn the_battery_saver_is_set_by_key_and_clamped() {
     let mut s = Settings::default();
-    assert_eq!(s.look().wallpaper_on_battery, OnBattery::Keep);
-    s.set("look.wallpaper_on_battery", serde_json::json!("black"))
+    assert!(!s.battery_saver().enabled);
+    s.set("battery_saver.wallpaper", serde_json::json!("black"))
         .unwrap();
-    assert_eq!(s.look().wallpaper_on_battery, OnBattery::Black);
-    assert_eq!(
-        s.get("look.wallpaper_on_battery"),
-        Some(serde_json::json!("black"))
-    );
+    assert_eq!(s.battery_saver().wallpaper, SaverWallpaper::Black);
     assert!(
-        s.set("look.wallpaper_on_battery", serde_json::json!("dim"))
+        s.set("battery_saver.wallpaper", serde_json::json!("dim"))
             .is_err()
     );
-    let old: Look = serde_json::from_str(r#"{"pause_wallpaper_on_battery": false}"#).unwrap();
-    assert_eq!(old.wallpaper_on_battery, OnBattery::Keep);
+    s.set("battery_saver.brightness", serde_json::json!(0))
+        .unwrap();
+    assert_eq!(
+        s.battery_saver().brightness,
+        BatterySaver::MIN_BRIGHTNESS,
+        "never a black screen"
+    );
+}
+
+/// Whoever chose something for the wallpaper on battery keeps exactly that,
+/// now with a switch.
+#[test]
+fn the_old_wallpaper_on_battery_becomes_a_battery_saver() {
+    use serde_json::json;
+    let load = |mut v: Value| {
+        migrate(&mut v);
+        assert!(unknown_keys(&v).is_empty(), "{:?}", unknown_keys(&v));
+        serde_json::from_value::<Settings>(v).unwrap()
+    };
+    let s = load(json!({"look": {"motion": "off", "wallpaper_on_battery": "black"}}));
+    assert_eq!(s.look().motion, Motion::Off);
+    assert_eq!(
+        s.battery_saver(),
+        BatterySaver {
+            enabled: true,
+            when: SaverWhen::Battery,
+            wallpaper: SaverWallpaper::Black,
+            dark: true,
+            stop_motion: false,
+            no_glass: false,
+            brightness: 100,
+            power_profile: false,
+        }
+    );
+    let s = load(json!({"look": {"wallpaper_on_battery": "pause"}}));
+    assert!(s.look.is_none(), "a look that held nothing else is gone");
+    assert_eq!(s.battery_saver().wallpaper, SaverWallpaper::Pause);
+    assert!(s.battery_saver().enabled && !s.battery_saver().dark);
+    // The old default chose nothing.
+    assert!(load(json!({"look": {"wallpaper_on_battery": "keep"}})).is_default());
+    // A battery saver already in the file wins.
+    let s = load(json!({
+        "look": {"wallpaper_on_battery": "black"},
+        "battery_saver": {"enabled": false}
+    }));
+    assert!(!s.battery_saver().enabled);
 }
 
 /// The video speed: 1 when the file has none, clamped to what mpv and a

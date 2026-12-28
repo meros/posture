@@ -73,7 +73,6 @@ pub fn is_visual_control(target: ControlTarget) -> bool {
                 | "look.tint"
                 | "look.apps_follow"
                 | "look.video_speed"
-                | "look.wallpaper_on_battery"
                 | "night_light.enabled"
                 | "night_light.night_k"
         ),
@@ -1133,7 +1132,6 @@ mod tests {
             "look.tint",
             "look.apps_follow",
             "look.video_speed",
-            "look.wallpaper_on_battery",
             "night_light.enabled",
             "night_light.night_k",
         ] {

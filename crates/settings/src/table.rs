@@ -1,4 +1,4 @@
-//! The ten panes: their names, prefixes and search rows, and how each is built.
+//! The eleven panes: their names, prefixes and search rows, and how each is built.
 
 use std::rc::Rc;
 
@@ -37,7 +37,7 @@ pub(super) struct Pane {
     pub(super) build: fn() -> Rc<dyn View>,
 }
 
-pub(super) static PANES: [Pane; 10] = [
+pub(super) static PANES: [Pane; 11] = [
     Pane {
         name: "look",
         title: "Appearance",
@@ -68,6 +68,15 @@ pub(super) static PANES: [Pane; 10] = [
         ],
         search: panes::idle::SEARCH,
         build: || Rc::new(panes::idle::IdlePane::new()),
+    },
+    Pane {
+        name: "battery",
+        title: "Battery",
+        glyph: "󰁹",
+        group: Group::Settings,
+        prefixes: &[":battery", ":saver"],
+        search: panes::battery::SEARCH,
+        build: || Rc::new(panes::battery::BatteryPane::new()),
     },
     Pane {
         name: "bar",
@@ -143,8 +152,13 @@ pub(super) static PANES: [Pane; 10] = [
 ];
 
 /// The part of a pane that depends on the machine: only System's, Bar's,
-/// Idle & Lock's and Appearance's do.
+/// Idle & Lock's and Appearance's do, and whether there is a Battery at all.
 impl Pane {
+    /// Whether `host` has anything for this pane to set.
+    pub(super) fn is_on(&self, host: Host) -> bool {
+        self.name != "battery" || host.battery
+    }
+
     pub(super) fn glyph(&self, host: Host) -> &'static str {
         match self.name {
             "system" if !host.nixos => posture_ui::ui::icons::COMPUTER,
@@ -155,6 +169,7 @@ impl Pane {
     pub(super) fn prefixes(&self, host: Host) -> &'static [&'static str] {
         match self.name {
             "system" => panes::system::prefixes(host),
+            _ if !self.is_on(host) => &[],
             _ => self.prefixes,
         }
     }
@@ -165,6 +180,7 @@ impl Pane {
             "bar" => panes::bar::search(host),
             "idle" => panes::idle::search(host),
             "look" => panes::look::search(host),
+            _ if !self.is_on(host) => &[],
             _ => self.search,
         }
     }
@@ -173,9 +189,11 @@ impl Pane {
 /// Every prefix and the pane it opens, for the omnibox's help page and the
 /// launcher's page rows.
 pub fn prefixes() -> impl Iterator<Item = (&'static [&'static str], String)> {
+    let host = Host::here();
     PANES
         .iter()
-        .map(|p| (p.prefixes(Host::here()), format!("Settings · {}", p.title)))
+        .filter(move |p| p.is_on(host))
+        .map(move |p| (p.prefixes(host), format!("Settings · {}", p.title)))
 }
 
 /// Hand every pane's search table to the index (`posture_settings_kit::search::install`), which
@@ -206,6 +224,10 @@ pub fn pane_prefixes() -> &'static [(&'static [&'static str], &'static str)] {
     static TABLE: std::sync::OnceLock<Vec<(&[&str], &str)>> = std::sync::OnceLock::new();
     TABLE.get_or_init(|| {
         let host = Host::here();
-        PANES.iter().map(|p| (p.prefixes(host), p.name)).collect()
+        PANES
+            .iter()
+            .filter(|p| p.is_on(host))
+            .map(|p| (p.prefixes(host), p.name))
+            .collect()
     })
 }

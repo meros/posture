@@ -16,7 +16,7 @@
 //! set. (An idle-priority completion on the main loop, the first design,
 //! starved for the whole fade while the frames kept the loop busy.)
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
@@ -57,6 +57,10 @@ impl Walk {
 }
 
 enum Msg {
+    /// Turn the glass on, then send the material.
+    On(Box<System>),
+    /// Turn it off after this long.
+    Off(Box<(System, Duration)>),
     Now(Box<(System, Tuning)>),
     Fade(Box<Walk>),
 }
@@ -65,6 +69,8 @@ thread_local! {
     /// What the compositor has, or is walking to: the start of the next fade.
     static LAST: RefCell<Option<Tuning>> = const { RefCell::new(None) };
     static WALK: RefCell<Option<Walk>> = const { RefCell::new(None) };
+    /// The glass is off ([`off`]): a push is remembered and not sent.
+    static OFF: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The one thread that talks to sway about the material.
@@ -83,11 +89,14 @@ fn worker() -> &'static Sender<Msg> {
 }
 
 fn run(system: &System, tuning: &Tuning) {
-    let cmd = system.command(tuning);
+    say(&system.command(tuning));
+}
+
+fn say(cmd: &str) {
     if cmd.is_empty() {
         return;
     }
-    if let Err(e) = posture_base_core::sway::ipc::run_command_blocking(&cmd) {
+    if let Err(e) = posture_base_core::sway::ipc::run_command_blocking(cmd) {
         log::warn!("{e}");
     }
 }
@@ -99,9 +108,19 @@ fn serve(rx: &Receiver<Msg>) {
     while let Some(msg) = next.take() {
         let mut msg = msg;
         while let Ok(newer) = rx.try_recv() {
+            // The switch is not a material: a newer push does not replace it.
+            if let Msg::On(system) = &msg {
+                say(&system.switch_command(true));
+            }
             msg = newer;
         }
         match msg {
+            Msg::On(system) => say(&system.switch_command(true)),
+            Msg::Off(off) => match rx.recv_timeout(off.1) {
+                Ok(newer) => next = Some(newer),
+                Err(RecvTimeoutError::Timeout) => say(&off.0.switch_command(false)),
+                Err(RecvTimeoutError::Disconnected) => return,
+            },
             Msg::Now(push) => run(&push.0, &push.1),
             Msg::Fade(walk) => loop {
                 let now = Instant::now();
@@ -131,17 +150,44 @@ pub fn assume(tuning: Tuning) {
     LAST.with(|l| *l.borrow_mut() = Some(tuning));
 }
 
+/// Turn the glass off, once the cards in front of it are opaque: they fade
+/// to that over `page`, and see-through cards with nothing behind them would
+/// show the windows under them. Sent every time, since a config reload turns
+/// the glass on again.
+pub fn off(system: &System) {
+    OFF.with(|o| o.set(true));
+    WALK.with(|w| w.borrow_mut().take());
+    let wait = Duration::from_secs_f64(crate::anim::ms(posture_tokens::motion::PAGE) / 1000.0);
+    let _ = worker().send(Msg::Off(Box::new((system.clone(), wait))));
+}
+
+/// Turn the glass on again if [`off`] turned it off. With `anyway` also if
+/// this process did not: an earlier one may have, and died before it could
+/// take it back.
+pub fn on(system: &System, anyway: bool) {
+    if OFF.with(|o| o.replace(false)) || anyway {
+        let _ = worker().send(Msg::On(Box::new(system.clone())));
+    }
+}
+
 /// Push `tuning` now, stopping any fade: a live edit in the Glass pane, a
 /// reset, the startup replay.
 pub fn direct(system: &System, tuning: &Tuning) {
     WALK.with(|w| w.borrow_mut().take());
     LAST.with(|l| *l.borrow_mut() = Some(tuning.clone()));
+    if OFF.with(Cell::get) {
+        return;
+    }
     let _ = worker().send(Msg::Now(Box::new((system.clone(), tuning.clone()))));
 }
 
 /// Fade from where the glass is to `to` over `page`, or push it at once
 /// when there is nothing to fade from or motion is off.
 pub fn send(system: &System, to: Tuning) {
+    if OFF.with(Cell::get) {
+        LAST.with(|l| *l.borrow_mut() = Some(to));
+        return;
+    }
     let now = Instant::now();
     // A fade still running starts the next one from where it has got to.
     let from = WALK

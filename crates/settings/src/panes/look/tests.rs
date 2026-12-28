@@ -1,35 +1,8 @@
-//! The choices and the video speeds.
+//! The video speeds.
 
-use posture_model::schema::OnBattery;
 use posture_model::store::Look;
 
-use super::choices::{
-    on_battery_choices, on_battery_hint, on_battery_index, on_battery_label, speed_index,
-    speed_label, thumb_hint,
-};
-
-/// A still offers only what does something to it: no change, or black;
-/// a video all three.
-#[test]
-fn on_battery_offers_what_the_wallpaper_gives_a_meaning_to() {
-    assert_eq!(on_battery_choices(true), &OnBattery::ALL);
-    assert_eq!(
-        on_battery_choices(false),
-        &[OnBattery::Keep, OnBattery::Black]
-    );
-    assert_eq!(on_battery_label(OnBattery::Keep, true), "Keep playing");
-    assert_eq!(on_battery_label(OnBattery::Keep, false), "No change");
-    assert_eq!(
-        on_battery_label(OnBattery::Black, false),
-        OnBattery::Black.label()
-    );
-    // Slow to a stop saved, a still shown: it reads as no change.
-    assert_eq!(on_battery_index(OnBattery::Pause, false), 0);
-    assert_eq!(on_battery_index(OnBattery::Black, false), 1);
-    assert_eq!(on_battery_index(OnBattery::Pause, true), 1);
-    assert_eq!(on_battery_index(OnBattery::Black, true), 2);
-    assert!(!on_battery_hint(false).contains("Slow to a stop"));
-}
+use super::choices::{speed_index, speed_label, thumb_hint};
 
 #[test]
 fn the_speed_ladder_reads_as_multiples_and_finds_the_nearest_rung() {

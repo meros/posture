@@ -61,6 +61,9 @@ does the reason when a device does not answer.
 The battery's charge, how much power goes in or out, its health, and the charge limit set in the
 firmware. You can change the power profile here if the system has a service that allows it.
 
+The battery saver has its switch here. It can stop a video wallpaper, the animations and the glass, dim
+the screen and more; [you choose which](SETTINGS.md#battery).
+
 <img src="screenshots/power.webp" width="480" alt="The power page with charge, charging power, battery health, charge limit and power profile">
 
 ## The lock screen

@@ -481,6 +481,9 @@ pub fn run() {
         posture_model::store::init();
         posture_model::store::follow_file();
 
+        // The battery saver, before the first glass: opaque cards need none.
+        posture_ambient::saver::follow();
+
         // Put the saved glass override and the saved wallpaper back on the
         // compositor. The sway config has already applied the system material
         // and its own wallpaper by now, so both are no-ops on a session that
@@ -506,9 +509,7 @@ pub fn run() {
         // same sun the automatic mode follows.
         posture_ambient::gamma::follow_settings();
 
-        // The animated wallpaper slows to a stop or goes black on battery when
-        // the Look tab says so; this process owns the battery reading and the
-        // theme it darkens.
+        // The wallpaper stops or goes black while the battery saver saves.
         posture_ambient::wallpaper_battery::follow(app);
 
         // Display profiles: kanshi's job, matched against the outputs the
