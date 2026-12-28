@@ -55,7 +55,7 @@ goes on without a card.
 - It must be `sufficient` and must return `PAM_AUTHINFO_UNAVAIL` on every fault. It may grant, and must never
   deny: no card, no reader and no camera all end at the ordinary password prompt.
 - The terminal's prompt must stay open beside the card.
-- `face: false` must keep the camera off. `face: true` is only permission: the user's own programs could
+- `face: false` must keep the camera off, also with `shown: false`. `face: true` is only permission: the user's own programs could
   send it, so a computer that wants no camera for `sudo` must say so in the PAM configuration.
 - **A press that approves a face must not travel here or through a PAM question.** It goes from Posture to
   the face service ([FACE.md](FACE.md#approving-sudo-and-pkexec)). This connection carries nothing that a
@@ -65,7 +65,10 @@ goes on without a card.
 ## The fingerprint helper
 
 A module may leave the reader to Posture. As root, it runs `posture fp-verify <user>` and kills it when
-another way in wins:
+another way in wins.
+
+**It must start the helper with an empty environment**, apart from `POSTURE_FP_FD` below. Inside `sudo`, the
+environment belongs to whoever called it, and the helper's answer grants root.
 
 - Exit 0: this user's finger matched. Anything else: no usable reader.
 - It does not exit on a finger that did not match; it keeps trying until it is killed.

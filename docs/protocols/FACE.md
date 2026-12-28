@@ -31,6 +31,7 @@ Posture never uses the second one. It is in this document because the rules for 
   peer's uid with `SO_PEERCRED` and refuses any other.
 - It should be reachable only for accounts that may log in at this computer. "Is this person at the
   computer" is worth protecting too.
+- The service must not call `listen` on it again after giving up root: that changes the uid that Posture sees.
 - The service must take the caller's identity from `SO_PEERCRED`, never from the message. On the session
   socket a caller can only ask about itself.
 
@@ -84,6 +85,8 @@ An error has no `exit`; Posture goes by its name, and tries again after one it d
 - The service must limit how often somebody can try, and lock out after repeated failures. Posture's own
   limits are for comfort.
 - Closing the connection cancels the attempt: the camera must go off.
+- Progress is sent only when `"progress": true` asked for it. A caller that did not ask takes the first
+  message as the answer.
 - The service must not send or log how close a face was. A score for each attempt is what somebody with a
   printed photo needs to improve it.
 
@@ -105,8 +108,9 @@ a face in front of the camera and one line of shell would be root.
    ```
 
 2. The PAM module, as root, calls `Verify` on the service's root-only socket with `"purpose": "elevate"`, a
-   `user` and a `nonce`. The service must refuse this purpose on the session socket. It must refuse with
-   `Denied` before the camera opens when no confirm agent is registered.
+   `user` and a `nonce`. The service must refuse this purpose on the session socket. It must refuse uid 0,
+   system accounts and unknown names as `user`: the name can come from the caller. It must refuse with
+   `Denied` before the camera opens when that user has no confirm agent.
 3. The service tells Posture what happens, on the connection from step 1:
 
    ```
@@ -132,13 +136,17 @@ a face in front of the camera and one line of shell would be root.
    ← {"parameters":{"accepted":true}}
    ```
 
+   Posture hangs up as soon as it has sent this. The service must read the message all the same.
 5. The service answers the PAM module with a `result` that carries `"confirmed": true` only for a match
    that was allowed.
 
-- The service must accept `ConfirmReply` only from the uid of the registered confirm agent, and only for an
-  attempt that is still open. An `allow` before the `confirm` stage must not count. No answer, a closed
+- **The press must come from the person whose face it is.** The service must announce an attempt only to an
+  agent that runs as `user`, and must accept `ConfirmReply` only from that uid. Otherwise one account could
+  ask for administrator rights as another, wait until that person sits down, and press Allow. Posture
+  declines every attempt whose `target_user` is not its own.
+- An answer counts only for an attempt that is still open. An `allow` before the `confirm` stage must not count. No answer, a closed
   connection and a timeout all count as `deny`.
-- There must be at most one confirm agent. A second must be refused while the first is alive.
+- There must be at most one confirm agent for each user. A second must be refused while the first is alive.
 - A `deny` during the check, which typing a password sends, must turn the camera off.
 - The PAM module must check `outcome`, `confirmed` and its own `nonce`, and must fall through to the
   password on anything else.

@@ -40,6 +40,9 @@ use crate::auth_providers;
 /// The interface's name on the wire (docs/protocols/FACE.md).
 const INTERFACE: &str = "se.meros.Face1";
 
+/// Twice what the protocol allows for one message.
+const FRAME_MAX: u64 = 16 * 1024;
+
 /// Whether the system configuration names a face service.
 pub fn configured() -> bool {
     auth_providers::get().face.is_some()
@@ -59,6 +62,8 @@ pub fn exists() -> bool {
 pub struct Request {
     pub id: String,
     pub stage: Stage,
+    /// The user whose face is being checked.
+    pub target_user: String,
     /// The process asking for elevation. This is the whole reason the
     /// announce stage exists: a confirmation prompt with no attribution
     /// trains the user to press a key whenever one appears, which is exactly
@@ -91,6 +96,7 @@ impl Request {
         Some(Request {
             id: id.to_string(),
             stage: Stage::parse(text(message, "/parameters/stage"))?,
+            target_user: text(message, "/parameters/target_user").to_string(),
             peer_exe: text(message, "/parameters/peer/exe").to_string(),
             peer_cmdline: text(message, "/parameters/peer/cmdline").to_string(),
             peer_pid: pid
@@ -131,16 +137,21 @@ impl Stage {
 
 /// The next message on the stream, or `None` once the service has hung up.
 /// Messages are separated by a NUL, which cannot occur inside JSON text;
-/// anything that is not JSON is skipped.
+/// anything that is not JSON is skipped, and one that never ends is an error.
 fn next_message(reader: &mut impl BufRead) -> std::io::Result<Option<Value>> {
     let mut frame = Vec::new();
     loop {
         frame.clear();
-        if reader.read_until(0, &mut frame)? == 0 {
+        if reader.by_ref().take(FRAME_MAX).read_until(0, &mut frame)? == 0 {
             return Ok(None);
         }
         if frame.last() == Some(&0) {
             frame.pop();
+        } else if frame.len() as u64 == FRAME_MAX {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "the face service is not speaking the protocol",
+            ));
         }
         if let Ok(message) = serde_json::from_slice(&frame) {
             return Ok(Some(message));
@@ -303,6 +314,7 @@ mod tests {
         let r = request(SAMPLE).unwrap();
         assert_eq!(r.id, "q7");
         assert_eq!(r.stage, Stage::Confirm);
+        assert_eq!(r.target_user, "alex");
         assert_eq!(r.peer_exe, "/run/wrappers/bin/sudo");
         assert_eq!(r.peer_cmdline, "sudo systemctl restart foo");
         assert_eq!(r.peer_pid, 31844);
@@ -331,6 +343,12 @@ mod tests {
                 .and_then(|m| m["a"].as_i64())
         };
         assert_eq!((a(), a(), a()), (Some(1), Some(2), None));
+    }
+
+    #[test]
+    fn a_message_without_an_end_is_refused() {
+        let mut stream: &[u8] = &vec![b'x'; 2 * FRAME_MAX as usize];
+        assert!(next_message(&mut stream).is_err());
     }
 
     #[test]

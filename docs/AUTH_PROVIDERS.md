@@ -50,7 +50,7 @@ A face service can open your lock screen, and the sudo module is sent the passwo
 system's owner may choose them:
 
 - The file must belong to root, and nobody else may be able to write it. Otherwise Posture ignores it.
-- No setting and no environment variable names another file or socket.
+- No setting and no environment variable names another file or another face socket.
 - The process that opened the face socket must be root, or Posture does not talk to it.
 - An entry with a mistake, or with a protocol version this Posture does not know, turns that provider off
   and leaves the other on. The journal says why.

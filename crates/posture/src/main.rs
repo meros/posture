@@ -37,6 +37,10 @@ fn main() {
         println!("{}", version(option_env!("POSTURE_REV")));
         return;
     }
+    // Before anything reads the environment.
+    if std::env::args().nth(1).as_deref() == Some("fp-verify") {
+        posture_fp::verify::forget_the_caller();
+    }
     // Allocator arenas and the Vulkan drivers to load, while the process is
     // still one thread (crates/base-core/src/process_tune.rs).
     posture_base_core::process_tune::init();

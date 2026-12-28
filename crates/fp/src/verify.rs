@@ -61,6 +61,37 @@ const EXIT_MATCH: i32 = 0;
 const EXIT_NO_READER: i32 = 1;
 const EXIT_USAGE: i32 = 2;
 
+/// What may name the pipe, the older name last.
+const PIPE_VARS: [&str; 2] = ["POSTURE_FP_FD", "PAM_RACE_FP_FD"];
+
+/// As root, drop every environment variable except the pipe's. The PAM module
+/// runs inside `sudo`, whose environment is that of whoever called it, and
+/// this process's exit status grants root: `DBUS_SYSTEM_BUS_ADDRESS` alone
+/// would let the caller choose who plays fprintd, and `HOME` where files go.
+///
+/// Call it first in `main`, while the process is one thread. Without root
+/// there is nothing to protect, and the tests bring a bus of their own.
+pub fn forget_the_caller() {
+    // SAFETY: no arguments, cannot fail.
+    if unsafe { libc::geteuid() } != 0 {
+        return;
+    }
+    for (name, _) in std::env::vars_os() {
+        if !PIPE_VARS.iter().any(|v| name == *v) {
+            // SAFETY: one thread, as documented above.
+            unsafe { std::env::remove_var(name) };
+        }
+    }
+}
+
+/// The pipe's descriptor: the first of `values` that can be one.
+fn pipe_fd(values: impl IntoIterator<Item = String>) -> Option<RawFd> {
+    values
+        .into_iter()
+        .filter_map(|v| v.parse::<RawFd>().ok())
+        .find(|fd| *fd > 2)
+}
+
 /// Exit once every read end of the pipe is closed: the prompt is gone,
 /// however it went. A thread and not a task, so a stalled bus call cannot hold
 /// it up, and an exit without a goodbye, as pam_race's SIGKILL is: fprintd
@@ -127,11 +158,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> ! {
 async fn verify(user: String) -> i32 {
     // The pipe pam_race watches for this process's exit, when it told us
     // which fd it is. Owned here so it closes with the process and not before.
-    let mut prompt_pipe = std::env::var("POSTURE_FP_FD")
-        .or_else(|_| std::env::var("PAM_RACE_FP_FD"))
-        .ok()
-        .and_then(|v| v.parse::<i32>().ok())
-        .filter(|fd| *fd > 2)
+    let mut prompt_pipe = pipe_fd(PIPE_VARS.iter().filter_map(|v| std::env::var(v).ok()))
         .map(|fd| unsafe { std::fs::File::from_raw_fd(fd) });
     // Before the first bus call, so nothing is claimed for a dead prompt.
     if let Some(pipe) = &prompt_pipe
@@ -204,6 +231,16 @@ async fn verify(user: String) -> i32 {
 mod tests {
     use super::*;
     use std::io::{PipeReader, Read};
+
+    #[test]
+    fn a_leftover_name_does_not_hide_the_pipe() {
+        let fd = |vars: &[&str]| pipe_fd(vars.iter().map(|v| v.to_string()));
+        assert_eq!(fd(&["7", "9"]), Some(7));
+        assert_eq!(fd(&["junk", "9"]), Some(9));
+        assert_eq!(fd(&["1", "9"]), Some(9));
+        assert_eq!(fd(&["2"]), None);
+        assert_eq!(fd(&[]), None);
+    }
 
     fn revents(reader: &PipeReader) -> i16 {
         let mut pfd = libc::pollfd {

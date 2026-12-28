@@ -1114,7 +1114,18 @@ fn end_session(state: &Rc<RefCell<PolkitState>>, outcome: AuthOutcome, why: &str
     face::answer(state, false);
 
     let dialog = dialog(state);
-    let backing = state.borrow_mut().active.take().map(|a| a.backing);
+    let (backing, link) = match state.borrow_mut().active.take() {
+        Some(active) => (Some(active.backing), active.link),
+        None => (None, None),
+    };
+    // Tell a `sudo` whose card was dismissed that nobody is behind it any
+    // more. Dropping the link does not: its reader thread holds the socket.
+    // After a success the module still has `granted` to say, and hangs up.
+    if let (Some(Backing::Sudo), Some(link)) = (&backing, &link)
+        && !matches!(outcome, AuthOutcome::Success)
+    {
+        link.close();
+    }
     if let Some(Backing::Polkit {
         mut fd_source,
         helper,
@@ -1130,9 +1141,6 @@ fn end_session(state: &Rc<RefCell<PolkitState>>, outcome: AuthOutcome, why: &str
             let _ = reply.send(outcome);
         }
     }
-    // A `Sudo` or `FaceOnly` link is closed on drop; pam_race's own end/hangup
-    // is the authority on the terminal side.
-
     let ui = state.borrow().ui.clone();
     if let Some(ui) = ui {
         ui.cue.set(None, "");
