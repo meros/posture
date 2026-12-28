@@ -1,10 +1,10 @@
 //! The authentication field and its caption — the whole of the auth card.
 //!
-//! Design and rationale: `docs/AUTH_CARD.md`. The short version is that the
+//! Design and rationale: `docs/internals/AUTH_CARD.md`. The short version is that the
 //! lock screen, the greeter and the polkit dialog used to be a stack of rows,
 //! one per thing that could ever need saying, each allocated whether or not it
 //! had anything to say. Geometry never moved — that rule is stated in
-//! docs/AUTH_CARD.md and it stays — but the resting card was a password box
+//! docs/internals/AUTH_CARD.md and it stays — but the resting card was a password box
 //! with two empty bands under it.
 //!
 //! **A card's geometry is decided when it is built and never changes again.**

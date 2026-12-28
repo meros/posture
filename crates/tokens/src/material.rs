@@ -1,4 +1,4 @@
-//! The glass material per mode (docs/design-system.md §4), and what its
+//! The glass material per mode (docs/internals/design-system.md §4), and what its
 //! body shows over a backdrop.
 
 use super::color::{Oklch, oklch_linear};

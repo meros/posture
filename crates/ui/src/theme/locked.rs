@@ -1,7 +1,7 @@
 //! Whether the session is locked: `posture_base_core::locked`, which follows
 //! logind's LockedHint for the whole process. The theme reads it to time a
 //! sun-driven mode switch for when nobody is looking
-//! (docs/design-system.md §2.1).
+//! (docs/internals/design-system.md §2.1).
 
 /// Run `cb` whenever the lock state changes, for the rest of the process:
 /// a sun switch waits for the lock, so the lock is one of the theme's

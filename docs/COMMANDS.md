@@ -1,22 +1,61 @@
 # Commands
 
-`posture` with no arguments starts the shell: bar, panel, notifications and the
-volume and brightness cards. The NixOS module does that for you
-([INSTALL.md](INSTALL.md)). Everything else is a command of its own, for a key
-binding or a script:
+What each `posture` command does, for a key binding or a script. The NixOS module starts the shell
+and binds the usual keys for you ([INSTALL.md](INSTALL.md)).
+
+## Bind a command to a key
+
+There are two ways to bind a command in a sway or Poise config:
+
+```
+bindsym Mod4+n nop posture page :notif
+bindsym Mod4+Shift+n exec posture settings set look.mode dark
+```
+
+`nop posture` works for everything the running shell does. The compositor tells the shell which key
+was pressed and no program starts, so it is the faster of the two. Use `exec` for the commands under
+[Programs of their own](#programs-of-their-own).
+
+## The running shell
+
+These go to the shell that is already running.
 
 | Command | What it does |
 |---|---|
-| `posture --version` | the version, and the commit it was built from |
-| `posture launcher` | open the panel on its search |
-| `posture share` | the chooser for screen sharing, run by xdg-desktop-portal-wlr ([SHARING.md](SHARING.md)) |
-| `posture screenshot [region\|window\|screen\|pick\|record]` | take a screenshot or a recording |
-| `posture pin` | pin the current workspace as a live picture, or unpin it |
-| `posture pin region` | drag a rectangle, and pin that part of the window under it |
-| `posture osd …` | volume and brightness keys, with the on-screen display |
-| `posture lock` / `idle` / `greet` | the lock screen, the idle manager, the greeter |
-| `posture lock --check` | checks if the `posture-lock` PAM service exists without locking: exit code 0, or 3 and the reason. It does not test your password or PAM setup, and needs no display |
-| `posture polkit-agent` | the polkit authentication agent |
-| `posture settings get\|set …` | read and change settings from a script or a key binding |
-| `posture report [region\|window\|screen]` | a screenshot and a description, saved on this computer ([QUALITY.md](QUALITY.md)) |
-| `posture crash-report` | what systemd runs when the service fails: a crash report, saved on this computer |
+| `posture` | Start the shell: bar, panel, notifications, and the volume and brightness cards. When it is running, open or close the launcher |
+| `posture toggle` | Open or close the launcher |
+| `posture launcher` | Open the [launcher](LAUNCHER.md) |
+| `posture page :bt` | Open a page of the panel or the settings by its [prefix](LAUNCHER.md#pages) |
+| `posture keybinds [show\|hide]` | The list of keys. Without a word, show or hide it |
+| `posture screenshot [region\|window\|screen]` | Take a screenshot. `region` is the default |
+| `posture screenshot pick` | Pick a colour from the screen |
+| `posture screenshot record` | Record a region as video. The same command again stops it |
+| `posture pin` | Pin the current workspace as a live picture in a corner, or unpin it |
+| `posture pin region` | Drag a rectangle, and pin that part of the window under it |
+| `posture label` | Name the current workspace. `posture label clear` removes the name |
+| `posture osd --output-volume raise\|lower\|mute-toggle` | Change the volume and show it |
+| `posture osd --input-volume mute-toggle` | Mute the microphone and show it |
+| `posture osd --brightness raise\|lower` | Change the brightness and show it |
+| `posture report [region\|window\|screen\|none]` | Save a problem report on this computer, with a screenshot or, for `none`, without ([QUALITY.md](QUALITY.md)) |
+
+## Programs of their own
+
+| Command | What it does |
+|---|---|
+| `posture --version` | Print the version and the commit it was built from |
+| `posture settings …` | Read and change settings ([SETTINGS.md](SETTINGS.md#from-the-command-line)) |
+| `posture lock` | Lock the screen |
+| `posture lock --check` | Check whether the PAM service `posture-lock` exists, without locking and without a display. Exit code 0 if it does, or 3 and the reason. It does not test your password or PAM setup |
+| `posture dmenu [--prompt TEXT]` | Pick a line from standard input and print it, as dmenu does. If no line matches, `Enter` prints what you typed. `Esc` prints nothing and exits with 1 |
+| `posture share` | The chooser for screen sharing, run by the desktop portal ([SHARING.md](SHARING.md)) |
+
+## Run by systemd or the login screen
+
+You seldom type these.
+
+| Command | What it does |
+|---|---|
+| `posture idle` | The idle manager: dims, locks, turns the screen off and suspends |
+| `posture polkit-agent` | The password dialog for administrator rights |
+| `posture crash-report` | Saves a crash report on this computer when the shell fails |
+| `posture greet` | The login screen. [Not supported](INSTALL.md#not-turned-on-by-the-module) |

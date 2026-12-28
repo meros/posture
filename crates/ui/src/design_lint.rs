@@ -1,4 +1,4 @@
-//! The design system's enforcement (docs/design-system.md §7), as tests.
+//! The design system's enforcement (docs/internals/design-system.md §7), as tests.
 //!
 //! What "every surface is on the design system" means, made checkable:
 //!
@@ -162,7 +162,7 @@ impl Rule {
                 "the class is styled nowhere in crates/ui/data/css/: a typo, or a dead class; use a ui::* component or style it"
             }
             LayerWindow => {
-                "build the surface with `shell::Surface::builder(app, Namespace::…)`; it owns the window's creation and its teardown order (docs/design-system.md §6.1)"
+                "build the surface with `shell::Surface::builder(app, Namespace::…)`; it owns the window's creation and its teardown order (docs/internals/design-system.md §6.1)"
             }
             LayerNamespace => {
                 "name the namespace with `shell::Namespace`; a new surface adds a variant there, and a glass row in the session's sway config"
@@ -225,6 +225,6 @@ fn check(rules: &[Rule]) {
     }
     assert!(
         count == 0,
-        "design lint (docs/design-system.md §7): {count} violation(s).\n{report}"
+        "design lint (docs/internals/design-system.md §7): {count} violation(s).\n{report}"
     );
 }

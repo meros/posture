@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every duration and easing in the stylesheet, with counts.
 #
-# GTK4 CSS has no custom properties, so the motion scale (docs/MOTION.md)
+# GTK4 CSS has no custom properties, so the motion scale (docs/internals/MOTION.md)
 # cannot be enforced by the language — a stray 370ms is valid CSS and silently
 # joins the vocabulary. This prints what is actually in there, so a drift shows
 # up as a line that should not exist.

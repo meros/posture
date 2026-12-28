@@ -59,7 +59,7 @@
    Words stand --space-3 in from it on both sides, on the text line: every
    name, hint, subtitle and note starts there, and every value that is text
    ends there. That is --space-4 from the group's edge, where the pane's
-   title and the footer stand too (docs/SETTINGS.md, "Where text stands").
+   title and the footer stand too (docs/internals/SETTINGS_STORE.md, "Where text stands").
    Rows and the classes below carry the inset, never a container's own
    children, so a row in a box of the group's stands where the others do. */
 .settings-group {

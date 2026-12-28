@@ -111,7 +111,7 @@ struct Surface {
     user_chips: Vec<(String, gtk4::Button, gtk4::Widget)>,
     entry: gtk4::PasswordEntry,
     /// The password field, chrome and marks included. See
-    /// [`posture_ui::auth_field`] and docs/AUTH_CARD.md: everything the card used
+    /// [`posture_ui::auth_field`] and docs/internals/AUTH_CARD.md: everything the card used
     /// to say in rows under the entry, it now says on or below this one box.
     field: AuthField,
     /// Face unlock indicator. Pinned to the top of the screen rather than

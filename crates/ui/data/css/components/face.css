@@ -170,7 +170,7 @@
    unlock for the same token). The glance, the blink, the found pulse, the
    attention breath are attention loops: rhythms rather than transitions, so
    they keep their own periods, chosen against a heartbeat rather than
-   against the scale (docs/design-system.md §3.8). */
+   against the scale (docs/internals/design-system.md §3.8). */
 @keyframes ui-face-glance {
     0%, 18%   { transform: translateX(0); }
     30%, 45%  { transform: translateX(-2px); }

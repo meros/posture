@@ -1,6 +1,6 @@
 # What a change must pass before it is merged. Answers in minutes; the Nix
 # package is in main.yml. The same commands run on your computer:
-# docs/DEVELOPMENT.md.
+# docs/internals/DEVELOPMENT.md.
 name: Checks
 
 on:
@@ -92,7 +92,7 @@ jobs:
         if: steps.changed.outputs.tests
         run: nix develop .#ci -c env PSTR_CHECK_SHELL=1 dev/check.sh --tests
 
-  # Does anything the panel builds again and again stay alive? (docs/LEAKS.md)
+  # Does anything the panel builds again and again stay alive? (docs/internals/LEAKS.md)
   soak:
     runs-on: ubuntu-24.04
     timeout-minutes: 30

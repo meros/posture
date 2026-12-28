@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The README's pictures, all of them, from dev/render.sh under Poise.
+# The pictures of the README and the tour, from dev/render.sh under Poise. Four come from
+# recordings of a real session instead: hero, panel, glass and lock.
 #
 #   dev/readme-shots.sh [--bin PATH] [--only REGEX] [--raw DIR]
 #
@@ -60,34 +61,10 @@ take() {
     --bin "$BIN" --res 2880x1800 --mode "$mode" --out "$RAW/$name.png" > "$W/$name.out" 2>&1
   [ -s "$RAW/$name.png" ] && echo "shot $name" || { echo "FAIL $name"; tail -5 "$W/$name.out"; }
 }
-# split NAME: the dark shot over the light one, cut on a diagonal.
-split() {
-  [ -s "$RAW/$1-dark.png" ] && [ -s "$RAW/$1-light.png" ] || return 0
-  [[ "$1" =~ $ONLY ]] || return 0
-  magick -size 2880x1800 xc:black -fill white -draw 'polygon 1780,0 2880,0 2880,1800 1100,1800' "$W/mask.png"
-  magick "$RAW/$1-dark.png" "$RAW/$1-light.png" "$W/mask.png" -composite \
-    -stroke 'rgba(255,255,255,0.85)' -strokewidth 4 -draw 'line 1780,0 1100,1800' \
-    -resize 1600x1000 -quality 90 "$OUT/$1.webp" && echo "wrote $1.webp"
-}
 # crop RAWNAME OUTNAME GEOMETRY WIDTH
 crop() {
   [[ "$1" =~ $ONLY ]] && [ -s "$RAW/$1.png" ] || return 0
   magick "$RAW/$1.png" -crop "$3" +repage -resize "$4x" -quality 90 "$OUT/$2.webp" && echo "wrote $2.webp"
-}
-
-# wipe: hero-dark to hero-light and back, as an animated picture.
-wipe() {
-  [[ hero =~ $ONLY ]] && [ -s "$RAW/hero-dark.png" ] && [ -s "$RAW/hero-light.png" ] || return 0
-  local d="$W/wipe" i x; mkdir -p "$d"
-  for t in dark light; do magick "$RAW/hero-$t.png" -resize 1200x750 "$d/$t.png"; done
-  for i in $(seq 1 17); do
-    x=$(( 1480 - i * 98 ))
-    magick "$d/dark.png" "$d/light.png" \
-      \( -size 1200x750 xc:black -fill white -draw "polygon $x,0 1600,0 1600,750 $((x - 280)),750" \) -composite \
-      -stroke 'rgba(255,255,255,0.85)' -strokewidth 2 -draw "line $x,0 $((x - 280)),750" "$d/$(printf %02d "$i").png"
-  done
-  magick -delay 200 "$d/dark.png" -delay 4 "$d"/[0-9]*.png -delay 200 "$d/light.png" \
-    -delay 4 $(ls -r "$d"/[0-9]*.png) -loop 0 -quality 82 "$OUT/hero.webp" && echo "wrote hero.webp"
 }
 
 # The key sheet's bindings are made here, so that it never shows somebody's own.
@@ -110,11 +87,6 @@ export PSTR_KEYBINDS_FROM="$W/keys"
 
 for t in dark light; do
   shot "hero-$t" panel $t POSTURE_PANEL_QUERY=:wifi PSTR_SETTLE=2
-  shot "panel-$t" panel $t POSTURE_PANEL_QUERY=dark PSTR_SETTLE=1
-  # preview:lock is the lock's own content: Poise hands out no picture of a
-  # locked screen, which is as it should be.
-  shot "lock-$t" preview:lock $t PSTR_BEFORE=
-  shot "glass-$t" panel $t POSTURE_PANEL_QUERY=:glass POSTURE_PANEL_ACTIVATE=900 PSTR_SETTLE=2
 done
 # On the GPU: in software the page has no live picture of the screen.
 shot displays panel dark POSTURE_PANEL_QUERY=:monitor POSTURE_PANEL_ACTIVATE=900 PSTR_SETTLE=2 PSTR_GPU=1
@@ -128,8 +100,6 @@ shot power preview:power light POSTURE_PREVIEW_POWER=charging
 shot polkit preview:polkit light POSTURE_PREVIEW_POLKIT_STATE=fp,prompt
 wait
 
-wipe
-for n in panel lock glass; do split $n; done
 for n in displays keybinds; do crop $n $n 2880x1800+0+0 1600; done
 crop notifications notifications 1200x915+1680+0 800
 crop calc calc 1120x840+880+560 700

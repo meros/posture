@@ -4,7 +4,7 @@
 //! Two sections on one tab, `wallpaper` and `look`, in four groups with one
 //! footer. The wallpaper group is a picker over `wallpaper.rs`, which owns
 //! setting and reading it back; the appearance group is the design system's
-//! first four inputs (mode, accent, neutral, contrast; docs/design-system.md §2),
+//! first four inputs (mode, accent, neutral, contrast; docs/internals/design-system.md §2),
 //! which `theme::watch` turns into the stylesheet within a second; the theme
 //! colour group is the wallpaper tint (another token input, §2.2), the
 //! wallpaper's colours to take the accent from, and the token scales it

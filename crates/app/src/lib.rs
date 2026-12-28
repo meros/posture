@@ -666,7 +666,7 @@ pub fn run() {
         // output (crates/label/src/). Needs the sway model, so it lives with
         // the bar.
         st.labels = Some(posture_label::Labels::new(app, sway.clone()));
-        // OSD interjection (docs/BAR.md): volume and brightness
+        // OSD interjection (docs/internals/BAR.md): volume and brightness
         // render in the bar's decision slot rather than as the
         // center-screen card.
         //

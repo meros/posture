@@ -99,7 +99,7 @@ impl Motion {
 
 /// How much of the theme the wallpaper colours.
 ///
-/// A token input (docs/design-system.md §2.2): each colour keeps its
+/// A token input (docs/internals/design-system.md §2.2): each colour keeps its
 /// lightness and only its hue moves, so the contrast the tokens are tested
 /// at survives whatever is on the desktop. `crates/tokens/src/tint.rs` has the
 /// rule, and the contrast tests in `crates/tokens/src/apca.rs` the proof.
@@ -128,7 +128,7 @@ impl Tint {
     }
 }
 
-/// Light, dark, or whichever the sun says (docs/design-system.md §2.1).
+/// Light, dark, or whichever the sun says (docs/internals/design-system.md §2.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ThemeMode {
@@ -184,7 +184,7 @@ impl OnBattery {
 /// section, since it has no system layer in this file.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Look {
-    /// The theme inputs (docs/design-system.md §2).
+    /// The theme inputs (docs/internals/design-system.md §2).
     #[serde(default)]
     pub mode: ThemeMode,
     #[serde(default)]

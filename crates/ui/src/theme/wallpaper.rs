@@ -1,4 +1,4 @@
-//! The wallpaper's colours, for the tint input (docs/design-system.md §2.2).
+//! The wallpaper's colours, for the tint input (docs/internals/design-system.md §2.2).
 //!
 //! This module's whole job is a few colours of the wallpaper: up to
 //! [`CHOICES`] distinct ones, ranked (the first is the primary, what the

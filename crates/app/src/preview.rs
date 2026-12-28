@@ -421,7 +421,7 @@ pub fn run(component: &str) {
                 }
                 // POSTURE_PREVIEW_DISPLAYS_APPLY=1: after two seconds the
                 // Displays tab moves an output and applies it, so the keep
-                // question and its revert can be shot (docs/SETTINGS.md).
+                // question and its revert can be shot (docs/internals/SETTINGS_STORE.md).
                 // `=leave` also hides the page three seconds later, as
                 // closing the panel does, which must revert at once.
                 if c == "settings.displays"

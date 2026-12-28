@@ -279,7 +279,7 @@ pub fn card(
         });
     }
     window.add_controller(keys);
-    // Dropped once faded out: the surface's teardown (docs/design-system.md §6.1).
+    // Dropped once faded out: the surface's teardown (docs/internals/design-system.md §6.1).
     surface.connect_hidden(|| {
         let surface = CARD.with(|c| c.borrow_mut().take());
         glib::idle_add_local_once(move || drop(surface));

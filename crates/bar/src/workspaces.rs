@@ -27,7 +27,7 @@
 //!
 //! Everything here is achromatic. Hue belongs to task identity (the dot),
 //! and a cursor that also carried hue would put two meanings on one channel
-//! (docs/BAR.md P3: position and numeral first, hue as reinforcement only).
+//! (docs/internals/BAR.md P3: position and numeral first, hue as reinforcement only).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;

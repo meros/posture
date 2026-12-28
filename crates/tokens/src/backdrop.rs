@@ -1,4 +1,4 @@
-//! Text on bare wallpaper (docs/design-system.md §3.3, "on wallpaper"): the
+//! Text on bare wallpaper (docs/internals/design-system.md §3.3, "on wallpaper"): the
 //! ink and the halo, chosen from what the wallpaper is behind the text.
 //!
 //! The lock screen's switch-user button and the greeter's users

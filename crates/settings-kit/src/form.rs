@@ -3,7 +3,7 @@
 //! footer. Built only from the components (`crate::ui`), which carry the
 //! colour, type and shape; `crates/ui/data/css/15-settings.css` only places things.
 //!
-//! Text stands on two lines, the same on every pane (docs/SETTINGS.md,
+//! Text stands on two lines, the same on every pane (docs/internals/SETTINGS_STORE.md,
 //! "Where text stands"): every word starts on the text line and every value
 //! ends as far from the group's other side. A row from this file is on them
 //! already; words placed straight into a group come from [`note`] or go

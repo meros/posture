@@ -3,7 +3,7 @@
 //!
 //! GTK frees a widget when its last reference goes, and a handler that
 //! holds its own widget, an ancestor, or a pane's state that owns the tree
-//! is a reference that never goes (docs/LEAKS.md). A surface built once
+//! is a reference that never goes (docs/internals/LEAKS.md). A surface built once
 //! never noticed; one dropped on close and built again on every open would
 //! keep a whole tree per open. So the teardown takes away what holds the
 //! tree: every signal handler on every widget in it and on the adjustments

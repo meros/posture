@@ -1,4 +1,4 @@
-//! Motion, by meaning (docs/design-system.md §3.8).
+//! Motion, by meaning (docs/internals/design-system.md §3.8).
 //!
 //! Every animation in posture is one of these seven. The name says what
 //! is happening on screen, and the duration and curve follow from that, so

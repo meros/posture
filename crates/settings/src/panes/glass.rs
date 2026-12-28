@@ -1,7 +1,7 @@
 //! The Glass tab of the settings pane: the liquid-glass material, edited
 //! against the card it is drawn on.
 //!
-//! Every control here means the same in dark and light (docs/design-system.md
+//! Every control here means the same in dark and light (docs/internals/design-system.md
 //! §4). The mode owns five values (fill colour and alpha, absorb,
 //! photochromic, frost) and sets them in `glass::for_mode`; the
 //! tab moves them only relative to the mode, with Clarity and Frost. The

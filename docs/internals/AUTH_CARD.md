@@ -1,0 +1,202 @@
+# The authentication card
+
+One card asks for your password on three surfaces: the lock screen, the login screen, and the dialog
+for `sudo` and `pkexec`. This page describes its rules, its parts and its words, for anyone who
+changes one of them.
+
+The card is one object: a password field that shows its state inside its own box, and one caption
+underneath that is never empty. There is no row for the fingerprint reader and none for Caps Lock,
+so a card at rest has no empty bands waiting for something to happen.
+
+## Two rules
+
+### The card names only methods that accept input right now
+
+The code calls this the honesty rule. The caption says "Enter your password" while the fingerprint reader is
+starting, while another process has claimed it, when the user has no enrolled prints, and on a
+machine without a reader. It mentions the reader only between `EngineEvent::Ready` and
+`EngineEvent::Unavailable`. The same holds for the mark in the field: until the reader is armed it
+paints nothing, and there is no "starting" state. A ghosted fingerprint would point at a reader that
+cannot read.
+
+On the `sudo` and `pkexec` card the rule holds by construction. The resting sentence is computed from
+three flags (face, fingerprint, password) and nothing else (`dialog::Methods::resting`), and every
+combination has words.
+
+### A card's geometry is decided when it is built
+
+A card that resizes while it fades in, or under a pointer that is already moving towards a button, is
+a bug. What can arrive late has its space from the first frame and is painted or not. What differs
+from card to card (the "Run as" row, the command, whether there is a field at all) is settled before
+the card is presented. The one exception is a row the user opens, Details.
+
+## The parts
+
+`crates/ui/src/auth_field.rs` holds the field and the caption for all three surfaces.
+
+```
+.ui-field                       carries every state as a class
+└─ overlay
+   ├─ GtkPasswordEntry          the pill you type in
+   └─ .ui-auth-actions          at the trailing end, in room the entry's padding reserves
+      ├─ .ui-auth-caps          "CAPS", while Caps Lock is on
+      └─ one slot, shared by
+         ├─ .ui-auth-fp         the fingerprint mark, while the reader is armed
+         └─ .ui-auth-submit     the arrow, once something is typed (lock and login)
+.auth-caption                   two reserved lines, aligned to the top
+```
+
+The marks change opacity and nothing else, so none of them can move the field.
+
+The caption reserves two lines and usually has one. Top alignment puts the spare line against the
+card's bottom padding, where it reads as margin. Centred, it would be blank space above and below the
+text. For the same reason nothing on the lock's card stands below the caption: "Switch user" is
+a capsule under the card.
+
+### States
+
+| State | Field | Caption |
+|---|---|---|
+| at rest | still | what you can do |
+| reader armed | the outline breathes, the mark is lit | names the reader as well |
+| hint from the reader or the camera | unchanged | the hint, for 2 s |
+| checking | a steady accent outline, insensitive | `Checking…` |
+| rejected | flashes red, and the card shakes | the error, in the danger colour |
+| Caps Lock | the `CAPS` badge, as long as it is on | `Caps Lock is on`, for 2 s |
+| accepted | insensitive | the card turns green; the dialog says `Authorised` as well |
+
+Ten seconds after the reader arms or the last input, the breathing holds on its resting frame, and
+input brings it back. A loop on a lock screen that nobody looks at would draw a frame on every output
+at every refresh, all night.
+
+"Checking" is a border and a word. Greying the whole card for something that concerns one field would
+look like a fault.
+
+### Which message wins
+
+The caption is one line shared by several speakers, so their order is fixed: a status (an error,
+"Checking") over the Caps Lock notice, over a hint, over the resting sentence. There is no queue. A
+status stays until the next key press, which means the user has chosen to type; the other two time
+out after 2 s; the resting sentence is always underneath.
+
+A rejection therefore hides the sentence about the reader for a moment. The lit mark in the field
+stays, and keeps saying that a finger is still welcome. If Caps Lock is on, the error says that too
+instead of being replaced by it.
+
+## Words
+
+| Condition | Caption |
+|---|---|
+| password only | `Enter your password` |
+| reader armed | `Touch the reader or enter your password` |
+| `sudo`, `pkexec` | whatever is live, as in `Look at the camera or enter your password to allow this` |
+| no field on the card | `Look at the camera to allow this` |
+| nothing left on the card | `Enter your password in the terminal to allow this` |
+| reader hints | `Try again`, `Swipe longer`, `Center your finger`, `Remove and try again` |
+| the camera gave up | `Didn't see you`, `Didn't recognise you`, `No infrared light` |
+| one wrong password | `Wrong password` |
+| several, on the lock | `Wrong password (3 attempts)` |
+| wrong, with Caps Lock on | `Wrong password  ·  Caps Lock is on` |
+| changing user | `Switching…` |
+| other text from PAM or greetd | as it came, at most two lines; long text is whole in the tooltip |
+
+The lock and the login screen use the same words for the same mistake.
+
+## The three surfaces
+
+### Lock screen and login screen
+
+Both are drawn by `crates/auth-card`, which knows neither PAM nor the session lock, so the login
+screen does not link them. The card is the field and the caption, 360 px wide. Clock and date stand
+in the upper third of the screen, the card in the lower third.
+
+They differ in what stands under the card. The lock has a "Switch user" capsule. The login screen has
+a row of users when there is more than one, and names the chosen one in the field ("Password for
+robin").
+
+Every output shows the card, and all of them show the same state, typed text included. The entry is
+emptied the moment Enter takes the password.
+
+### `sudo` and `pkexec`
+
+The polkit agent (`crates/polkit`) draws one card for both, 400 px wide: a shield in a row of 48 px,
+a title, the sentence that names what is about to run, the field, the caption, "Run as" when there
+is a choice, Details, and the two buttons. A `sudo` has no description from a vendor, so its card
+shows the command in a well of its own with "Runs as root" under it. That line is stated and not
+coloured as a warning. An alarm on every legitimate `sudo` would leave none for the one that
+matters.
+
+The gaps are unequal, so the card reads as three groups instead of nine rows: tight between title and
+message, wide before the field, tight again down to the caption.
+
+Cancel, Esc and a click outside the card refuse the request. In the first second a click outside
+is ignored, because it was probably meant for the window that asked.
+
+## How a request reaches the card
+
+`pkexec` arrives through polkit. `sudo` in a terminal arrives through pam_race, a PAM module that
+races the camera, the reader and the password, and reports to the agent on
+`$XDG_RUNTIME_DIR/pam-race.sock` (`crates/polkit/src/race.rs`). The camera belongs to faced, a
+separate service. Neither pam_race nor faced is part of Posture; without them `pkexec` has the card
+with a password field, and `sudo` stays in the terminal.
+
+The three are joined on the process that runs pam_race: `sudo` itself, or the helper that polkit
+uses. A message about a card that is already on screen attaches to it instead of drawing a second
+one.
+
+- **For `sudo`**, a password typed on the card goes back down the socket and is treated exactly like
+  one typed at the terminal. The terminal's prompt stays open, and either can finish. When pam_race
+  hangs up, the card ends.
+- **For `pkexec`**, the password goes to polkit's helper, and the helper's `SUCCESS` or `FAILURE` is
+  the verdict. pam_race hanging up only takes the reader and the camera off the card, because the
+  helper closes PAM before it reports.
+
+When the camera gives up, the card stays: the caption says why and drops the camera from its
+sentence, while the reader and the password go on.
+
+What each part is trusted with:
+
+- The password is verified by the PAM stack in every case, never by the card.
+- The agent accepts a pam_race connection only from root. pam_race reports which methods are live and
+  carries a password, never a decision.
+- **A recognised face does not authorise anything.** It arms the Allow button, and the press stays
+  explicit. A face is presented by walking into a room, so a match says who is there and not that
+  they asked for this. The confirmation goes through faced and not through PAM, because a PAM prompt
+  can be answered by a pipe.
+
+The camera, the card for `sudo`, the pill under the lens and whether typing ends the face check are
+settings (`elevate`, see [SETTINGS.md](../SETTINGS.md)). With the camera off, the shutter never opens.
+
+## The face pill
+
+What the camera sees is reported in a pill at the top centre of the built-in screen, under the lens,
+on the lock screen and for `sudo` alike. It is always in the same place, so
+looking at it turns the face towards the camera, which has no depth sensor.
+
+The pill has one fixed width, so its words change inside a still shape. The face in it glances while
+the camera looks, closes its eyes when there is too little light, holds still when a face is found,
+smiles on a match and frowns on a miss.
+
+## Two GTK traps
+
+- **No `line-height` on the caption.** GTK applies it to the font's logical line height and not to
+  the font size, so two lines outgrow the space reserved for them. `min-height` is a floor and not a
+  cap; what caps the caption is two lines with an ellipsis on the label.
+- **Animate with transforms, not margins.** The shake is a transform, so it costs no layout pass and
+  moves nothing else.
+
+## Checking it
+
+Render each state and compare the card's bounding box. Only paint may differ.
+
+```sh
+for state in "" fp fp-hint fp,error long; do
+  POSTURE_PREVIEW_LOCK_STATE="$state" dev/render.sh --mode preview:lock --out "/tmp/lock-$state.png"
+done
+POSTURE_PREVIEW_CAPS=1 POSTURE_PREVIEW_LOCK_STATE=fp,error dev/render.sh --mode preview:lock
+POSTURE_GREET_USERS=a,b dev/render.sh --mode preview:lock
+POSTURE_PREVIEW_POLKIT_STATE=fp,prompt,error dev/render.sh --mode preview:polkit
+```
+
+`long` is the error that needs both lines, and the case a stray `line-height` breaks.
+`POSTURE_PREVIEW_CAPS=1` stands in for the key, since a headless compositor has no keyboard.

@@ -18,7 +18,7 @@ pub const CINEMA_FLANK_SCALE: f64 = 0.88;
 
 /// How far a CinemaScope card's picture stands in from the card's edge: the
 /// gutter and the border, so its `--radius-tile` corners are concentric with
-/// the card's (docs/design-system.md §3.6).
+/// the card's (docs/internals/design-system.md §3.6).
 pub const CINEMA_CARD_INSET: f64 =
     (posture_tokens::CARD_GUTTER + posture_tokens::CARD_BORDER) as f64;
 

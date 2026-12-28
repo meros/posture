@@ -1,7 +1,7 @@
 //! The stylesheet, as GTK gets it.
 //!
 //! One provider, one document, in this order: the design tokens
-//! (`crate::tokens`, generated from the theme inputs; docs/design-system.md),
+//! (`crate::tokens`, generated from the theme inputs; docs/internals/design-system.md),
 //! then the rules, one file per surface in `crates/ui/data/css/`, joined in the order
 //! of [`RULES`]. The order is the cascade: the files are contiguous pieces of
 //! what was one stylesheet.
@@ -679,7 +679,7 @@ mod tests {
                     assert!(
                         hex.len() < 6 || !hex.iter().all(u8::is_ascii_hexdigit),
                         "crates/ui/data/css/{file}:{} has the colour literal {} in a rule. \n\
-                     Use a token (docs/design-system.md §3), or the theme cannot reach it.\n  {line}",
+                     Use a token (docs/internals/design-system.md §3), or the theme cannot reach it.\n  {line}",
                         n + 1,
                         &code[i..i + 7]
                     );

@@ -333,7 +333,7 @@ impl Surface {
     ///
     /// Cutting every handler on the tree (`teardown::cut`) is what frees a
     /// tree whose handlers hold their own widgets or the state that owns
-    /// them (docs/LEAKS.md). What it cannot let go of is a holder outside
+    /// them (docs/internals/LEAKS.md). What it cannot let go of is a holder outside
     /// the tree: a service subscription kept `forever`, a thread-local, a
     /// repeating timer. The drop test says whether there is one
     /// (`gtk_test::assert_freed` after a cut). The handles that are left

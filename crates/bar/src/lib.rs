@@ -40,7 +40,7 @@ use posture_ui::shell::{Namespace, PerMonitor, Surface};
 struct BarWindow {
     #[allow(dead_code)] // held for its Drop: the surface lives as long as this
     surface: Surface,
-    /// OSD interjections route here (docs/BAR.md).
+    /// OSD interjections route here (docs/internals/BAR.md).
     decision: decision::DecisionSlot,
 }
 

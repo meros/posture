@@ -1,4 +1,4 @@
-//! The wallpaper tint, as an input to the tokens (docs/design-system.md §2.2).
+//! The wallpaper tint, as an input to the tokens (docs/internals/design-system.md §2.2).
 //!
 //! `Look.tint` used to rewrite a legacy named palette after the fact. It is
 //! now one more input the scales are generated from, so the tokens, the

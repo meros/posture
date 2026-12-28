@@ -1,6 +1,6 @@
 //! Shared motion scale for all animated surfaces.
 //!
-//! The scale, the curves and the reasoning are in `docs/MOTION.md`. This
+//! The scale, the curves and the reasoning are in `docs/internals/MOTION.md`. This
 //! module implements the Rust half; the generator's `--motion-*` tokens
 //! (`crates/tokens/src/`, used by `crates/ui/data/css/`) are the CSS half,
 //! and the two evaluate the same curves so a card driven from here and a
@@ -54,7 +54,7 @@ pub use spring::Spring;
 pub use tween::{Frames, Tween};
 
 // Anything that moves plays the tokens of `posture_tokens::motion`
-// through [`ms`] (docs/design-system.md §3.8).
+// through [`ms`] (docs/internals/design-system.md §3.8).
 // The scale's other three tiers — micro (150ms), emphasis (400ms) and dwell
 // (500ms) — have no Rust consumer. Micro is below the threshold where a
 // hand-driven tick is worth its wakeups, and the other two are only ever
