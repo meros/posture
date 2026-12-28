@@ -1,4 +1,4 @@
-//! The design tokens, generated from the theme inputs (docs/design-system.md).
+//! The design tokens, generated from the theme inputs (docs/internals/design-system.md).
 //!
 //! Every colour posture shows comes from here: two 12-step scales per mode
 //! (neutral and accent), a fixed status set, and the semantic tier the

@@ -1,454 +1,380 @@
 # Settings
 
-Settings is a surface of its own (`crates/settings/src/window.rs`): a glass card
-the height of the screen, a sidebar beside the chosen pane. It opens from
-the Helm, which puts itself away first: the gear in the flight deck, `:set`
-or a pane's prefix and Enter in the omnibox (a bare `:` lists every
-prefix), a settings row the launcher found, Arrange displays on the Helm's
-displays page, and the Night Light tile's chevron, which lands on the
-night's warmth. Esc clears settings' search, then closes it; the Helm's key
-closes it too. It wears the Helm's layer namespace, so it has the Helm's
-glass, and the Glass pane changes the material of the card it sits on.
+Everything you can change in Posture, in the shell, from the command line, in a file, or in your
+NixOS configuration. Settings apply as you change them; only a new display layout waits for you to
+press Apply.
 
-The Helm is for what is done now (a switch, a slider, a device, a shot);
-settings is for what is configured once. Settings was deck page 10 of the
-Helm until 2026-09: ten tab chips over a 420 px scroller, between the
-ribbon and the deck.
+- [Open the settings](#open-the-settings)
+- [Undo and reset](#undo-and-reset)
+- [The settings, page by page](#the-settings-page-by-page):
+  [Appearance](#appearance), [Glass](#glass), [Idle and lock](#idle-and-lock), [Bar](#bar),
+  [Input](#input), [Alerts](#alerts), [Launcher](#launcher), [Displays](#displays),
+  [System and Quality](#system-and-quality)
+- [Names for devices](#names-for-devices)
+- [From the command line](#from-the-command-line)
+- [The settings file](#the-settings-file)
+- [Defaults for the whole computer](#defaults-for-the-whole-computer)
 
-The sidebar has search over every pane's rows (below), then the panes in two
-groups, `crates/settings/src/`:
+## Open the settings
 
-| pane | edits | sections of `~/.config/posture/settings.json` |
+- Open the [launcher](LAUNCHER.md) with `Super+Space` and press the gear, or `Ctrl+,`.
+- Type what you want to change, such as `dark`, `blur` or `screen timeout`. Many settings can be
+  changed right in the results; `Enter` on another one opens its page with the row lit up.
+- Type a page's prefix, such as `:glass`, and press `Enter`.
+
+The field at the top of the sidebar searches every setting. `Esc` clears the search, then closes the
+settings.
+
+## Undo and reset
+
+A setting you have changed shows its name in the accent colour. Right-click it to put the default
+back for that one setting.
+
+"Reset to system" at the foot of a page puts the whole page back to the default, and "Undo reset"
+appears beside it until you change something else. Glass has an Undo that steps back through your
+adjustments. Resetting Displays asks first, because it deletes the profiles you have saved.
+
+## The settings, page by page
+
+Each table lists the names used by [`posture settings`](#from-the-command-line) and by the
+[settings file](#the-settings-file). Times ending in `_s` are in seconds.
+
+### Appearance
+
+Prefixes: `:look`, `:wall`, `:theme`. The wallpaper, the colours, the animations, and when day turns
+to night.
+
+**Wallpaper.** The picture is handed to the compositor and covers every screen. The default is the
+one in your compositor's config. Reloading that config puts its own picture back; to keep yours, add
+`exec_always posture settings apply` to it.
+
+A picture with a video of the same name beside it (`beach.jpg` and `beach.mp4`) stands for that
+video. Playing it takes a user service named `wallpaper-video.service`, which Posture does not ship.
+
+| Name | Default | Values |
 |---|---|---|
-| **Settings** | | |
-| Appearance | `output * bg` on the compositor; whether the theme takes its colours from it; how much the shell animates; when day and night are; the night light and its warmth | `wallpaper`, `look`, `daylight`, `night_light` |
-| Glass | the liquid-glass material | `~/.config/posture/glass.json` |
-| Idle & Lock | the idle manager's timers; the night window; walk-away lock; face unlock; what sudo and pkexec may ask for (each only where the machine has the part) | `idle`, `elevate` |
-| Bar | clock format, segments, OSD placement; pins and previews: size, corner | `bar`, `pins` |
-| Input | keyboard layouts, layout switch, Caps Lock, key repeat; touchpad and mouse; key steps, volume boost; the connected devices | `input`, `keys` |
-| Alerts | popup linger, corner and depth; quiet hours; quiet by context; what a screenshot becomes | `alerts`, `capture` |
-| Launcher | which kinds of result a search lists; ranking by use, and forgetting it | `launcher` |
-| Displays | where the outputs stand, and each one's mode, scale, rotation and adaptive sync; the profiles | `displays` (the profiles) |
-| **This machine** | | |
-| System | nothing: it shows the machine's facts, and on a host deployed with nx which nixos-config commit it runs against origin/main; there it runs `nx apply` or `nx` on a press | none |
-| Quality | nothing: the problem reports and crashes, to open, copy the path of or delete (docs/QUALITY.md) | none; `$XDG_STATE_HOME/posture/reports` |
+| `wallpaper.path` | from the compositor's config | A picture file |
+| `wallpaper.mode` | from the compositor's config | `fill`, `fit`, `stretch`, `center`, `tile` |
+| `look.wallpaper_on_battery` | `keep` | `keep`, `pause` (stops a video), `black` (black background and a dark shell) |
+| `look.video_speed` | `1.0` | `0.1` to `4` |
 
-One section has no pane: `devices`, the names a person gives devices with
-Rename wherever a device is listed (network adapters, audio outputs and
-inputs, displays, input devices). Keys say what kind of device and follow
-the device, not its port: `net:<permanent MAC>`, `audio:<node.name>`,
-`display:<make|model|serial>`, `input:<sway identifier>`
-(`services/devices.rs`). Bluetooth names are BlueZ's own alias instead.
-Like the wallpaper it has no system layer and is not in
-`crates/model/data/settings-defaults.json`.
+**Colours.** With a tint, the colours come from the wallpaper: `accents` changes the accent, and
+`full` changes the greys as well.
 
-The Displays pane (`panes/displays.rs`) is the one that does not apply
-live: a layout can turn the only screen dark. Its arithmetic is pure and
-tested (`arrange.rs`): a dragged output lands flush against the nearest
-edge of another, snaps its free edge to theirs, never overlaps and never
-leaves one stranded, and the layout goes back against 0,0. The canvas
-(`canvas.rs`) shows each output as a live picture of its screen (the
-pins' GPU capture, of a whole output, only while on screen); a
-carried tile follows the hand, the canvas zooms out to give it room on
-every side, a dashed slot shows where it lands, and it glides there on
-release. Apply sends the
-draft through `services::displays::configure` (tested, then applied); a
-layout that took is on trial for 15 s (`keep.rs`): Keep, or the layout from
-before is sent back, and it is sent back at once when the page goes away
-(settings closed, another pane), so disabling the output settings is on
-from here reverts too. A hand layout is no profile; "Save as profile"
-stores the layout on screen. The Helm's displays page applies a profile
-that fits and lists what is connected; ordering, deleting and saving
-profiles, and turning outputs on and off, are this pane's; deleting one asks
-first (`ui::arm`). A control that the Helm gets for the Displays page goes in
-this pane too. Displays' Reset puts the system's profiles back; it asks
-first, since saved profiles go.
+"Apps follow the shell's appearance" passes light or dark, the accent, high contrast and reduced
+motion on to GTK apps and to others that ask the desktop portal. It writes GNOME's settings, so do
+not set the same keys through Home Manager's `dconf.settings`, which would overwrite them each time it
+activates. Qt apps are not covered.
 
-The System pane (`crates/settings/src/panes/system.rs`) has no settings. It shows the
-host, system, kernel, uptime, disks and memory. A machine deployed with nx
-(`posture_host::Host`: NixOS, the `nx` command, and `nx-apply.service` or a
-clone in `~/nixos`) also gets the build, what is new and the two actions;
-any other has neither those groups nor their search entries and prefixes,
-and runs no git for them. The same check hides the Bar pane's System update
-row and every pane's "Copy as Nix", and a machine without `fyr.service` has
-no Fyr row. The keys stay in the settings file either way. With nx it reads
-what `nx status` prints, directly: the `configurationRevision` in each
-generation's `sw/bin/nixos-version`, a staged generation as
-`/nix/var/nix/profiles/system` differing from `/run/current-system`,
-origin/main by `git ls-remote` (the local ref when the network does not
-answer), and the posture each commit ships from its `flake.lock`; the
-running posture is `POSTURE_REV`, which the flake sets at build time
-(`system_info.rs`, pure and tested). It reads when shown, every 30 s while
-it stays on screen and on Refresh, and holds no timer when hidden. Apply
-now and Update run `nx apply` and `nx` in a transient user unit
-(`systemd-run --user` as `posture-nx`, `posture_host::nx`), because
-the switch restarts the panel; the log goes to
-`$XDG_RUNTIME_DIR/posture/nx.log`, which a restarted panel reads back for
-the result. Both are off while the screen is
-locked or a switch runs.
-
-`crates/model/data/settings-defaults.json` is every section at the binary's defaults,
-generated from the structs by a test (`cargo test -- --ignored
-write_settings_defaults`); `the_shipped_defaults_file_matches_the_structs`
-fails when it is stale. A configuration that writes
-`/etc/posture/settings.json` can check its keys against this file. A key that still reaches
-the system layer is logged as an error and ignored; one in the user file is
-a warning.
-
-Every settings pane applies live and saves afterwards (800 ms after the last
-edit). Every settings pane, Displays included, has one Reset at the head of
-its footer, which puts the system default back and removes its sections from
-the user file, and then an "Undo reset" beside it that puts back exactly the
-sections the reset changed (`form::ResetButtons`). The undo stands until
-anything in the settings changes again; a reset offers its way back rather
-than asking first. Glass keeps its own Undo, over its whole tuning history.
-The footer's status line says "System default: …" (what the default is) or
-"Custom — saved to …" on every pane.
-
-### Where text stands
-
-Every pane sets its text on the same lines (`form.rs`, `15-settings.css`):
-
-| line | from the group's edge | what stands on it |
+| Name | Default | Values |
 |---|---|---|
-| text line | `--space-4` | every word: the pane's title, group names, hints, row names, subtitles, notes, the footer; and buttons that stand at the left |
-| fill line | `--space-2` | what fills the width: a canvas, a grid, a wide field; and the right end of every control |
-| rail line | the 160 px gutter after the text line | every rail and text field, in an indented row too |
-| value line | `--space-4`, from the right | every value that is text: a rail's number, a row's words |
+| `look.mode` | `auto` | `auto`, `dark`, `light` |
+| `look.accent` | `aqua` | `aqua`, `yellow`, `blue`, `purple`, `orange`, `red` |
+| `look.neutral` | `gruvbox` | `gruvbox` (warm), `slate` (cool), `pure` (grey) |
+| `look.contrast` | `standard` | `standard`, `high` |
+| `look.tint` | `off` | `off`, `accents`, `full` |
+| `look.tint_colour` | `0` | Which of the wallpaper's colours becomes the accent; `0` is the strongest |
+| `look.apps_follow` | `true` | |
+| `look.motion` | `full` | `full`, `reduced` (half as long), `off` |
+| `look.launch_zoom` | `false` | Apps grow out of their launcher row |
 
-| role | type and tone | made by |
+**Day and night.** The automatic mode and the night light share one idea of when it is night. By
+default that is the sun where you are. Pick your place on the map first: until then the automatic
+mode stays dark and the night light stays off. You can shift sunrise and sunset, or use fixed times.
+
+| Name | Default | Values |
 |---|---|---|
-| group name | overline, muted | `section_box`, `group_title` |
-| hint, note that explains | caption, faint | `section_box`, `note(_, Faint)` |
-| row name | body | the row helpers |
-| subtitle, note that states | caption, muted | `subtitle`, `note(_, Muted)` |
-| words as a value | body, muted | `words_label` |
-| number beside a rail | caption, muted, mono | `value_label` |
+| `daylight.latitude`, `daylight.longitude` | not set | Degrees. Within a degree or two is enough |
+| `daylight.sunrise_offset_m`, `daylight.sunset_offset_m` | `0` | `-180` to `180` minutes, negative for earlier |
+| `daylight.fixed_times` | `false` | Use the times below instead of the sun |
+| `daylight.day_from_h`, `daylight.day_from_m` | `7`, `0` | |
+| `daylight.night_from_h`, `daylight.night_from_m` | `21`, `0` | |
+| `night_light.enabled` | `true` | |
+| `night_light.schedule` | `sun` | `sun` (at night), `always` |
+| `night_light.night_k` | `3500` | `1700` to `6500` kelvin; lower is warmer |
 
-A pane sets no inset of its own. Words put straight into a group come from
-`form::note`, and anything else that starts where words do goes through
-`form::text_line`. `words_start_on_one_line_and_values_end_on_one` measures
-the lines.
+With the sun, the night light warms gradually through twilight. With fixed times it fades over the
+half hour around each switch.
 
-A group says what it is for in a visible line under its name. A row keeps
-its long hint in a tooltip and, where its name does not say enough, a few
-plain words under the name (`form::subtitle`: "Screen off on battery", "A
-shorter wait on battery"). Rows with a rail keep one gutter for the name and
-its subtitle (`form::rail_label`), so every rail starts at one x. The words
-are for anyone: no tool names (libinput, PipeWire), "the Helm" for the
-Helm, and percentages written as 100%.
+### Glass
 
-A row that means something only while a switch above it is on (the quiet
-hours' From and Until, the quiet-by-context triggers, the night timers, the
-night warmth) is indented one step under the switch and insensitive as a
-whole while the switch is off (`form::dependent`, `form::set_live`).
+Prefix: `:glass`. The material of Posture's cards: presets, how clear and frosted the glass is, how
+it bends light, and the shape of its edge. The settings card is made of the same glass, so you see
+each change on the card you are holding. Text stays readable at both ends of the Clarity slider.
 
-A row the user file changes from the system's has its name in the accent,
-with a tooltip saying so; a right-click on it writes the system's value back
-for that row alone. The rows know their keys from the search index (each
-`Entry` names the dotted keys it edits, `.keys(&["idle.lock_after_s"])`; a
-test checks each is a setting), and the comparison is the effective value
-against `Settings::default()`'s, so a file that repeats the system's value
-marks nothing. Glass and Displays carry no keys.
+Glass needs [Poise](https://github.com/meros/poise). On other compositors cards are plain and opaque.
+These settings have a file of their own, `~/.config/posture/glass.json`.
 
-## Two layers, one shape
+### Idle and lock
 
-```
-binary defaults  <  /etc/posture/settings.json  <  ~/.config/posture/settings.json
-(schema.rs)         (Nix: theme/settings.nix)        (the pane)
-```
+Prefixes: `:idle`, `:lock`, `:sudo`. When the screen dims, locks and turns off, and what may unlock
+it. Set a timer to `0` for "never", except `battery_blank_after_s`, where `0` means no separate
+timer on battery.
 
-A section present in the user file replaces the system's section whole. A
-section absent means "the system default", so the user file records what
-was changed and a fresh account has no file. `store::system()` reads the
-system file once per process; `Settings::load()` reads the user file;
-`Settings::idle()` and its siblings resolve the section in force.
-`schema.rs` holds the types and what can be done to a `Settings` in memory;
-`store.rs` holds the files, the layers and the panel's live copy. A pane
-edits through `store::edit::<Section>` and `store::reset::<Section>`, so
-"back at the default means no override" is written once. The default there
-is the system's: where it differs from the binary's, choosing the binary's
-value is an override.
+| Name | Default | What it does |
+|---|---|---|
+| `idle.dim_after_s` | `240` | Dim the screen |
+| `idle.dim_level` | `10` | How far to dim, in percent |
+| `idle.lock_after_s` | `300` | Lock. The screen stays on |
+| `idle.lock_dim_after_s` | `30` | Dim the lock screen |
+| `idle.blank_after_s` | `900` | Turn the screen off while locked |
+| `idle.battery_blank_after_s` | `300` | The same on battery, when it is shorter |
+| `idle.suspend_after_s` | `1200` | Suspend, on battery only |
+| `idle.night` | `false` | Use the night timers below between two times |
+| `idle.night_from_h`, `idle.night_from_m` | `21`, `0` | When the night timers start |
+| `idle.night_to_h`, `idle.night_to_m` | `7`, `0` | When they end |
+| `idle.night_dim_after_s` | `60` | |
+| `idle.night_lock_after_s` | `300` | |
+| `idle.night_blank_after_s` | `120` | |
 
-A choice is never dropped by accident. The file is replaced whole, through a
-rename. A user file that is there and cannot be read or parsed is not the
-same as none: the panel keeps what it has, `posture settings set` and
-`reset` refuse, and a save first moves the file to
-`settings.json.unreadable`.
+The night timers never change when the computer suspends, so a job left running overnight is not cut
+short. If you have already been idle for longer than the night's lock timer when the night begins,
+the screen locks at once.
 
-The wallpaper's system default is not in either file: it is the sway
-config's own `bg` line, read back over IPC (`wallpaper::system_default`).
+The timers count from your last key press or pointer movement. Closing the lid is not one of them.
+Posture also locks before every sleep.
 
-Glass keeps its own file because it is an override of a *material* Nix
-ships, with a Nix export; see `glass.rs`.
+Some rows show up only on a computer that has the part:
 
-## The CLI
+| Name | Default | What it does |
+|---|---|---|
+| `idle.walk_away_lock` | `false` | Lock when the presence sensor sees you leave |
+| `idle.face_unlock` | `true` | Let the camera unlock the lock screen |
+| `elevate.face` | `true` | Let the camera answer `sudo` and `pkexec` |
+| `elevate.terminal_card` | `true` | Show the password card for `sudo` in a terminal |
+| `elevate.cue` | `true` | Show what the camera sees while it looks |
+| `elevate.typing_abandons_face` | `true` | Stop the camera when you start typing |
 
-`posture settings` edits the same user file from a keybind or a script.
-Every reader follows the file on its own, so nothing is signalled.
+Everything about faces needs a camera service that is not publicly available. Each of these switches
+can only remove a way in or add a reason to lock. None makes it easier to get in than the password
+alone does.
 
-```
-posture settings                       the settings in force, as JSON
-posture settings get idle.lock_after_s
-posture settings set bar.osd_in_bar true
-posture settings set wallpaper.path ~/Pictures/wallpapers/pluto-4k.jpg
-posture settings reset [section]
-posture settings nix idle              the section as theme/settings.nix holds it
-posture settings apply                 re-apply the saved wallpaper
-```
+### Bar
 
-`set` takes the section from what is in force, so a first `set` on a fresh
-account does not zero the other fields. A wrong key or a wrong type is an
-error and nothing changes. `apply` is what sway.nix runs from `exec_always`,
-so a `swaymsg reload` no longer loses the pick. "Copy as Nix" on the Idle
-and Bar tabs is `nix <section>` into the clipboard.
+Prefixes: `:bar`, `:clock`, `:osd`, `:pins`. What the bar shows, where the volume and brightness level
+appears, and how large pinned workspaces are. The bar's place at the bottom of the screen and its
+height are fixed.
 
-## How an edit reaches its reader
+| Name | Default | What it does |
+|---|---|---|
+| `bar.clock_24h` | `true` | 14:05 instead of 2:05 PM |
+| `bar.clock_date` | `false` | Show weekday and date beside the time |
+| `bar.media` | `true` | Show what is playing |
+| `bar.tray` | `true` | Show app tray icons |
+| `bar.messages` | `true` | Show Slack, Teams, Discord and Telegram with unread counts |
+| `bar.battery` | `true` | Show the battery |
+| `bar.look_mode` | `true` | Show the light and dark switch |
+| `bar.osd_in_bar` | `false` | Show volume and brightness in the bar instead of on a card |
+| `pins.size` | `medium` | `small`, `medium`, `large` |
+| `pins.corner` | `bottom_right` | `bottom_right`, `bottom_left`, `top_right`, `top_left` |
 
-- **Bar** rows are read in this process. `store::update` publishes through
-  `store::watch`, so the clock (`bar/src/clock.rs`), the segments
-  (`bar/lib.rs`) and the OSD route (`app.rs`) follow at once. The panel also stats the
-  file once a second (`store::watch`), so a CLI or hand edit lands in the
-  live copy without a restart.
-- **Look**: the wallpaper is one `output * bg` command over sway IPC;
-  motion is read per animation (`anim::duration`), in every process that
-  animates, which is why `lock::run` and `bar::run` call `store::init` too.
-- **Apps follow** (`look.apps_follow`, on by default): the panel publishes
-  the inputs on screen to the GNOME settings the desktop portal serves
-  (`crates/ui/src/theme/apps.rs`): the mode as `color-scheme`, the accent as the
-  nearest GNOME `accent-color` (by hue, tint included; slate when grey),
-  contrast as `high-contrast`, motion off as `enable-animations` false and
-  `reduced-motion` true, and `gtk-theme` between `adw-gtk3` and
-  `adw-gtk3-dark` (or `Adwaita` and `Adwaita-dark`) for GTK3. It publishes
-  from `theme::changed`, so a sun switch that waits for nobody to be looking
-  moves the apps in the same step, at startup, and on every settings
-  change. A worker thread reads each key and writes only what differs,
-  through GSettings, or `dconf write` when the schemas are missing. Off, the
-  keys stay as they were. Home-manager's `dconf.settings` writes the same
-  keys on every activation, so do not set them there.
-- **Tint** (`look.tint`, off | accents | full) is a token input
-  (docs/design-system.md §2.2). The one part of it that is not a setting,
-  the wallpaper's hue, is sampled by the panel alone
-  (`crates/ui/src/theme/wallpaper.rs`) into
-  `$XDG_CACHE_HOME/posture/wallpaper-source`; every process reads that
-  one line in `theme::inputs`, and the long-lived ones follow it on
-  `theme::watch`'s tick. A bare file read, so the lock screen's startup
-  never pays for a 100 ms JPEG decode. The watching process also puts the
-  tokens on sway's `client.*` window borders (`crates/ui/src/theme/sway.rs`), so they
-  follow the mode and the tint.
-- **Display profiles** (`displays`: `profiles`, a list; each has a `name`
-  and `outputs`, each output a `match` of `name`, `make`, `model`,
-  `serial` as globs, and optionally `enabled`, `mode` `[w, h, mHz]`,
-  `position` `[x, y]`, `scale`, `transform` in sway's spelling, and
-  `adaptive_sync`) are read in this process by `services::displays`, which
-  replaces kanshi over `zwlr_output_manager_v1`. A profile matches when its
-  outputs claim every connected output, each a different one; the most
-  specific match wins (an exact serial over make and model over a
-  connector), the earlier of equals; the profile on screen stays while it
-  still matches. It matches again only when the set of connected outputs
-  changes, when the profiles change, and after `swaymsg reload` (also when
-  the config's layout arrives up to 5 s after the reload was heard). Every
-  configuration is tested before it is applied; one the compositor refuses
-  leaves the outputs as they were and posts a notification. An output no
-  profile names and the compositor left at scale 1 gets a scale from its
-  density (about 110 px per logical inch, in quarter steps). The section is
-  replaced whole by the user's copy, so the first "Save current layout"
-  copies the Nix profiles into the user file, and later Nix edits do not
-  reach that account until Reset. From the command line,
-  `posture settings set displays.profiles '<json list>'`.
-- **Night light** (`night_light`: `enabled`, `schedule` sun | always,
-  `night_k` 1700–6500) is read in this process by `services::gamma`, which
-  holds the compositor's gamma tables over `zwlr_gamma_control_v1` in place
-  of gammastep. A change in the settings ramps over a second.
-  With `schedule: sun` ("At night") it asks `theme::sun::daylight_now`
-  once a minute, the same day and night the automatic mode uses, and warms
-  linearly in mired from +3° (day, 6500 K, no control held at all) to −6°
-  (the end of civil twilight, `night_k`).
-- **Day and night** (`daylight`: `fixed_times`, `day_from_h`/`_m`,
-  `night_from_h`/`_m`, `latitude`, `longitude`,
-  `sunrise_offset_m`, `sunset_offset_m`) is when the automatic mode and the
-  night light switch. `theme::sun::daylight_now` turns it into one number,
-  a sun elevation in degrees, so both keep their bands: the sun's own at
-  the `latitude`/`longitude` picked on the group's map (computed in UTC;
-  the time zone only formats the clock times the group shows; `null`
-  until a place is picked, and then the mode stays dark and the night
-  light off),
-  taken that many minutes earlier or later while it rises or sets, or, with
-  `fixed_times`, an elevation drawn from the clock that is exactly +3° at
-  the day's start and −3° at the night's, moving 9° per half hour. The mode
-  switches on the minute; the night light fades over the half hour around
-  it. The Look pane's group shows the day's resulting switch times
-  (`theme::sun::switches_today`). The panel's Night Light tile and the display
-  section's warmth slider edit this section too.
-- **Alerts**: a popup reads linger, corner and depth as it is created and
-  keeps them (`notifications/stack.rs`); quiet hours is a 30 s tick plus an
-  observer (`notifyd/src/quiet.rs`), edge-triggered so a manual DND
-  toggle inside the window stands. Quiet by context (`context_quiet`, the
-  master switch, over `quiet_when_sharing`, `quiet_when_mirrored`,
-  `quiet_when_fullscreen` and `quiet_in_calls`) is re-read on every
-  change by `notifyd/src/context.rs`; turning a switch
-  off mid-stretch ends the stretch and posts its count. The signals push:
-  the sway snapshot (fullscreen on the focused output, overlapping outputs
-  or wl-mirror), the PipeWire graph through `pw-dump --monitor`
-  (`services/capture.rs`: a portal screen-cast stream, a running camera)
-  and the sound server's recorders. Capture is read at the moment of the
-  shot (`crates/screenshot/src/deliver.rs`, `lib.rs`).
-- **Launcher** is read on every query (`launcher::sources`), so a switch
-  applies to the next key typed. The ranking history is not a setting: it
-  lives in `$XDG_STATE_HOME/posture/launcher-frecency.json`, and Forget
-  history deletes it (docs/LAUNCHER.md).
-- **Keys** are read per press by the OSD; the panel's volume rail takes
-  the ceiling when it refreshes.
-- **Input** (`input`: `layouts` as xkb codes, `se`, `us(dvorak)`;
-  `layout_switch` and `caps` as xkb options, `grp:win_space_toggle`,
-  `caps:escape`; `repeat_delay_ms`, `repeat_rate`; `touchpad_*` and
-  `mouse_*` for tap, natural scrolling, speed −1 to 1, `accel_profile`
-  adaptive | flat, dwt, `click_method` button_areas | clickfinger | none,
-  `scroll_method` two_finger | edge | on_button_down | none) goes to sway
-  as `input type:keyboard|touchpad|pointer …` commands
-  (`services::input`), in the panel process. Every field is optional, and
-  one left `null` is never sent, so the sway config's own `input` blocks
-  stay in force for it: the section holds what was changed and nothing
-  else. A store observer sends only the knobs that changed (each xkb
-  command compiles a keymap); a knob that goes back to `null` costs a
-  `swaymsg reload`, the one way to get the config's value back. A thread
-  on the IPC socket re-applies the whole section after a device is added
-  and after a reload. `layout_switch` and `caps` share sway's one
-  `xkb_options` line, so either one set replaces a config `xkb_options`
-  line whole. The tab shows the value the devices report (`get_inputs`,
-  read when the panel opens) for a row that has no override; the layout
-  picker lists xkeyboard-config's `rules/evdev.lst` (`settings/xkb.rs`;
-  the package build names the file in `POSTURE_XKB_RULES`).
-- **Wallpaper** is one `output * bg` command over sway IPC.
-  `wallpaper::apply_saved` replays it at panel start, and
-  `posture settings apply` from the config's `exec_always` replays it on
-  reload.
-- **Elevate** is read by the polkit agent (`posture polkit-agent`, a
-  third process) per request: `polkit/mod.rs` calls `store::current()` on
-  every `sudo` or `pkexec`, and `store::watch` keeps its live copy following
-  the file. `face` is handed to pam_race as the answer to its `begin`, so
-  the camera never opens when it is off; `terminal_card` declines the card
-  for a terminal `sudo` (pam_race keeps the prompt); `cue` and
-  `typing_abandons_face` are read when the camera reports.
-- **Idle** is another process (`posture idle`) with no channel to the
-  panel. It stats the user file once a second (`idle/mod.rs`,
-  `SETTINGS_POLL`) and, when the mtime moves, reloads and hands the wayland
-  thread new timeouts, which destroys its `ext_idle_notification` objects
-  and creates them again (`idle/wayland.rs`). Zero on a timer is "never":
-  no notification is created. The blank duration and the dim level are read
-  at fire time and need no re-arm.
-- **The night window** is a second, shorter set of the dim, lock and
-  screen-off tiers for a time range (`Idle::resolve`). The same once-a-second
-  check resolves it against the local clock, so an edit in the pane and the
-  window opening arrive by one path and re-arm by one comparison; a boundary
-  is at most `SETTINGS_POLL` late. Suspend is not in the window: it is
-  battery-only, and cutting an overnight job short is worse than a late
-  suspend. Crossing INTO the window while already idle past its shorter lock
-  tier locks at once, which is `ext-idle-notify` being correct — the seat has
-  been idle longer than the timeout being armed.
+`bar.presence`, `bar.backup`, `bar.fyr` and `bar.nx_update` switch segments that appear only where
+the matching sensor or service exists. They have no effect elsewhere.
 
-## Adding a setting
+### Input
 
-1. Add the field to the section struct in `crates/model/src/schema/`, with a
-   `#[serde(default …)]` so an older file still loads, and to the section's
-   `Default`. Clamp it in the section's `sanitized` if a bad value is worse
-   than ugly.
-2. `cargo test -- --ignored write_settings_defaults` to regenerate
-   `crates/model/data/settings-defaults.json`.
-3. Add a row to the pane (`crates/settings/src/panes/`), using the helpers in
-   `crates/settings-kit/src/form.rs` so it lines up with the rest.
-4. Read it where it matters: through `store::current()` plus
-   `store::watch` in the panel process, or through `cfg` in the idle
-   loop.
-5. Add the row to the pane's `SEARCH` table (see below), with the keys
-   it edits (`.keys(&[…])`). `cargo test` fails until you do.
+Prefixes: `:input`, `:keyboard`, `:touchpad`, `:mouse`. Keyboard layouts, key repeat, touchpad, mouse,
+and how far the volume and brightness keys go.
 
-A setting earns a row when it is a matter of taste that a rebuild is too
-slow a loop for. What is deliberately not here: the bar's position and
-height (the stylesheet is built around bottom, 38 px), anything done now
-rather than configured (the Helm's), and anything whose bad value is "gone"
-rather than "ugly": no setting
-may leave the machine unlocked or asleep unlocked, which is why the lock
-switches only ever remove a way in or add a lock.
+An `input` setting you have not touched is `null`, and your compositor's own config decides. Posture
+sends only what you change. Putting one of them back reloads the compositor's config, since that is
+the only way to get its value back.
 
-## Search
+| Name | Values |
+|---|---|
+| `input.layouts` | A list in order, such as `["se", "us(dvorak)"]` |
+| `input.layout_switch` | An xkb option, such as `grp:win_space_toggle` |
+| `input.caps` | An xkb option for Caps Lock, such as `caps:escape` |
+| `input.repeat_delay_ms` | `100` to `1000` milliseconds before a held key repeats |
+| `input.repeat_rate` | `1` to `100` repeats a second |
+| `input.touchpad_tap` | `true`: a tap is a click |
+| `input.touchpad_natural_scroll`, `input.mouse_natural_scroll` | `true`: content follows your fingers |
+| `input.touchpad_speed`, `input.mouse_speed` | `-1` to `1` |
+| `input.touchpad_accel_profile`, `input.mouse_accel_profile` | `adaptive`, `flat` |
+| `input.touchpad_dwt` | `true`: ignore the touchpad while you type |
+| `input.touchpad_click_method` | `button_areas`, `clickfinger`, `none` |
+| `input.touchpad_scroll_method` | `two_finger`, `edge`, `on_button_down`, `none` |
 
-Every row is findable, from the launcher and from settings' own search, by
-its title, a subtitle and the words people type for it: "dark" finds
-Appearance › Appearance › Mode, "blur" Glass › Material › Frost, "screen
-timeout" Idle & Lock › Idle timers › Screen off after. Activating a result
-opens settings on that pane, centres the row in the pane and lights it for
-a moment
-(`ui::highlight`: the accent's tint, in and out at the state motion).
-The Helm's Wi-Fi, Bluetooth and audio pages are results too
-(`search::QUICK`); they open the Helm by their omnibox prefix.
+`input.layout_switch` and `input.caps` share one line in the compositor. Setting either replaces an
+`xkb_options` line in your config completely.
 
-The index is static, one table per pane beside the code that builds it:
+| Name | Default | What it does |
+|---|---|---|
+| `keys.volume_step` | `5` | Percent for each press, `1` to `25` |
+| `keys.brightness_step` | `5` | Percent for each press, `1` to `25` |
+| `keys.volume_boost` | `true` | Let the volume go past 100%, up to 150% |
 
-```rust
-// panes/look.rs
-pub(super) const SEARCH: &[Entry] = &[
-    //   group          row (gutter label)  subtitle                       keywords
-    row("Appearance", "Mode", "Dark, light, or by the sun", &["dark", "dark mode", "theme"]).keys(&["look.mode"]),
-    row("Wallpaper",  "",     "The image behind every output", &["background"]), // "" = the whole group
-];
+### Alerts
+
+Prefixes: `:alerts`, `:capture`. How notifications appear, when they stay quiet, and what happens to a
+screenshot.
+
+| Name | Default | What it does |
+|---|---|---|
+| `alerts.linger` | `normal` | How long a notification stays: `short`, `normal`, `long`. Longer texts stay longer |
+| `alerts.corner` | `top_right` | `top_right`, `top_left`, `bottom_right`, `bottom_left` |
+| `alerts.stack` | `3` | Cards shown before older ones fold, `1` to `5` |
+| `alerts.quiet` | `false` | Turn on Do Not Disturb on a schedule |
+| `alerts.quiet_from_h`, `alerts.quiet_to_h` | `22`, `7` | Whole hours |
+| `alerts.context_quiet` | `true` | Hold notifications in the situations below |
+| `alerts.quiet_when_sharing` | `true` | While your screen is shared |
+| `alerts.quiet_when_mirrored` | `true` | While one display mirrors another |
+| `alerts.quiet_when_fullscreen` | `true` | While a window is full screen |
+| `alerts.quiet_in_calls` | `false` | While the camera or a call app runs |
+| `capture.folder` | `~/Pictures/Screenshots` | Where screenshots are saved. An empty value means the default |
+| `capture.after` | `both` | `both` (save and copy), `save`, `copy` |
+| `capture.annotate` | `false` | Open the editor on every screenshot |
+
+The schedule switches Do Not Disturb at the start and the end of the quiet hours. If you turn it off
+by hand in between, it stays off. When a held stretch ends, one card says what arrived.
+
+### Launcher
+
+Prefix: `:launch`. A switch for each kind of result, and ranking by use.
+[LAUNCHER.md](LAUNCHER.md#where-the-results-come-from) says where each kind comes from.
+
+| On by default | Off by default |
+|---|---|
+| `launcher.apps`, `launcher.windows`, `launcher.calculator`, `launcher.commands`, `launcher.settings`, `launcher.clipboard`, `launcher.menus`, `launcher.web_search`, `launcher.frecency` (rank by use) | `launcher.files`, `launcher.bookmarks`, `launcher.symbols` |
+
+"Forget history" deletes what the launcher has learned. The history is not a setting, so a reset
+leaves it alone.
+
+### Displays
+
+Prefixes: `:monitor`, `:arrange`. Where your screens stand, their resolution, refresh rate, scale,
+rotation and adaptive sync, and saved layouts.
+
+Drag a screen to where it stands on your desk. It snaps to the edge of its neighbour, and screens
+never overlap or end up apart. The arrow keys move the selected one, in larger steps with `Shift`.
+
+Press Apply to try the layout. You have 15 seconds to press Keep. If you do nothing, or close the
+page, the layout from before comes back, so a mistake that turns off your only screen undoes itself.
+
+**Profiles.** "Save as profile" stores the layout on screen under a name. Posture applies a profile
+when the screens it names are connected:
+
+- A profile fits when its outputs match all connected screens, each a different one.
+- If several fit, the most specific wins: an exact serial number, then make and model, then the
+  connector. Between equals, the first in the list wins.
+- Profiles are matched again when a screen is plugged in or out, when the profiles change, and when
+  the compositor reloads its config. A layout you set by hand stays until then.
+- If the compositor refuses a profile, the screens stay as they were and a notification says so.
+- A change made by a command such as `swaymsg output` within five seconds of a config reload can be
+  undone once by the profile. The Displays page is not affected.
+
+A screen that no profile names, and that the compositor left at scale 1, gets a scale that fits its
+pixel density.
+
+In the settings file, `displays.profiles` is a list. Everything except `match` is optional:
+
+```json
+{
+  "displays": {
+    "profiles": [
+      {
+        "name": "Desk",
+        "outputs": [
+          { "match": { "name": "eDP-1" }, "enabled": false },
+          {
+            "match": { "make": "Dell*", "model": "U2720Q" },
+            "mode": [3840, 2160, 60000],
+            "position": [0, 0],
+            "scale": 1.5,
+            "transform": "normal",
+            "adaptive_sync": false
+          }
+        ]
+      }
+    ]
+  }
+}
 ```
 
-`search::TABLES` lists the tables by pane name. A new pane adds its `SEARCH`
-there and its source to the test's `SOURCES`. The anchor is what the pane
-already shows, the group's overline and the row's gutter label, so a pane
-carries no ids: `SettingsSection::reveal` finds the `settings-group` whose
-overline is the group (compared regardless of case: an overline is written
-in capitals) and, inside it, the `settings-row-label` with the title (the
-whole page when no group has that name, as on Displays, whose group is
-named after the output; the marks never look outside their group). The tests in `search.rs` keep the table
-and the pane in step without a display: every entry's group and title is a
-string literal in the pane's source, every row label the pane builds
-(`switch_row("…"`, `dropdown_row(`, `scale_row(`, `kind_row(`, `time_row(`,
-a table's `label: "…"`) has an entry, and each synonym finds its row.
+`match` takes `name`, `make`, `model` and `serial`, with `*` and `?` as wildcards. The last number in
+`mode` is the refresh rate in millihertz. `transform` is `normal`, `90`, `180`, `270`, `flipped`,
+`flipped-90`, `flipped-180` or `flipped-270`, written as text.
 
-Matching is the launcher's local rule: every query word starts a word of
-the entry. Title words weigh most, then keywords, then the pane and group,
-then the subtitle; a whole-word match beats a prefix, and a query that is
-the title or a keyword phrase gets a bonus. A query whose every word is a
-whole word of a title or keyword names the setting, and its rows (at most
-three) go above the apps and the page rows ("sudo" lists the sudo row
-before the Idle & Lock pane); the rest (at most four) go below the apps. The table
-is lowercased on the first query and kept; a closed launcher costs nothing.
-The Launcher pane's "Pages and settings" switch turns the rows off.
+### System and Quality
 
-## Trying it without a rebuild
+System (`:host`) shows facts about the computer: host name, system, kernel, uptime, disk space and
+memory. Quality (`:quality`) lists [problem and crash reports](QUALITY.md). Neither page has anything
+to set.
 
-- `POSTURE_PANEL_QUERY=:idle POSTURE_PANEL_ACTIVATE=900 dev/render.sh
-  --mode panel --res 1440x900` opens settings on a pane, as Enter on a
-  pane's prefix does; `POSTURE_SETTINGS_QUERY=dark` also types into its
-  search, for the hits.
-- `dev/render.sh --mode preview:settings.idle` renders one pane (`look`,
-  `glass`, `idle`, `bar`, `input`, `alerts`, `launcher`, `displays`,
-  `system`, `quality`). `settings.input` sends the saved `input` section to
-  the nested compositor and lists its devices;
-  `POSTURE_SYSTEM_FIXTURE=behind|staged|in-sync|applying` gives the System
-  pane a canned state, and its buttons play a canned log instead of running
-  nx; Quality lists `$XDG_STATE_HOME/posture/reports`, which the
-  harness starts empty.
-- `PSTR_SETTLE=4 POSTURE_PANEL_QUERY=dark dev/render.sh --mode panel`
-  shows the search results; `POSTURE_PANEL_ACTIVATE=1` also presses
-  Enter, for the row lit on its pane (a larger number is the delay in
-  milliseconds). The light holds 1.2 s and the harness's first shot comes
-  a few seconds after it opens the panel, so add
-  `POSTURE_HIGHLIGHT_HOLD_MS=10000` to catch it.
-  `settings.displays` drives the nested compositor's outputs;
-  `POSTURE_PREVIEW_DISPLAYS_APPLY=1` moves one and applies it after two
-  seconds (the keep question, then the revert), `=leave` also hides the
-  page three seconds later. `POSTURE_DEMO_DISPLAYS_DRAG=1` carries the
-  first output's tile past the last through the canvas's own drag steps
-  (a headless seat has no pointer), held `POSTURE_DEMO_DRAG_HOLD_MS`
-  before the drop; `PSTR_STEPS='shot:/tmp/a.png | nop | shot:/tmp/b.png'`
-  shoots it mid-way, e.g. with `--mode panel` and
-  `POSTURE_PANEL_QUERY=:displays POSTURE_PANEL_ACTIVATE=900`.
-- `POSTURE_SETTINGS_CONFIG=/path/to/defaults.json` points the system
-  layer somewhere else, as `POSTURE_GLASS_CONFIG` does for glass.
-- `journalctl -t posture-idle -f` shows the re-arm as
-  `idle: settings changed — …` followed by `idle: watching N timeouts …`.
-  A night-window boundary logs the same line with `night window open` or
-  `night window closed` in place of `settings changed`.
+## Names for devices
+
+Rename appears wherever Posture lists a network adapter, sound device, display or input device. The
+name follows the device, whichever port it is plugged into. These names are saved in the `devices`
+section and are yours alone, so the computer has no default for them. A name for a Bluetooth device
+is kept by BlueZ, where other programs see it too.
+
+## From the command line
+
+`posture settings` reads and changes the same settings from a script or a key binding. A running
+shell follows at once.
+
+```sh
+posture settings                             # every setting in force, as JSON
+posture settings get idle.lock_after_s       # one value
+posture settings set bar.osd_in_bar true     # change one
+posture settings set wallpaper.path ~/Pictures/pluto.jpg
+posture settings set displays.profiles '[…]' # a list, as JSON
+posture settings reset idle                  # one section back to its default
+posture settings reset                       # everything
+posture settings nix idle                    # one section written as Nix
+posture settings apply                       # set the saved wallpaper again
+```
+
+A name that does not exist or a value of the wrong type is an error, and nothing changes. Glass is not
+covered, since it has its own file.
+
+## The settings file
+
+What you change is saved in `~/.config/posture/settings.json`, shortly after your last edit. You can
+edit the file by hand. It is JSON with one object per section:
+
+```json
+{
+  "bar": { "clock_24h": true, "clock_date": true },
+  "keys": { "volume_step": 2 }
+}
+```
+
+A setting comes from the first of these that has its section:
+
+1. `~/.config/posture/settings.json`, what you have changed
+2. `/etc/posture/settings.json`, the defaults for this computer
+3. Posture's own defaults
+
+The choice is made for a whole section, not for each value in it. A section in your file replaces
+the computer's section completely, and a value missing from it takes Posture's default rather than
+the computer's. The settings pages and `posture settings set` handle this for you by copying the whole
+section when you first change something in it. It also means that later changes to that section in
+`/etc` do not reach you until you reset it. Saving your first display profile, for example, copies the
+computer's profiles into your file.
+
+A new account has no file, and resetting everything removes it.
+
+If the file cannot be read, Posture does not treat it as empty. The shell keeps the settings it has,
+`posture settings set` and `reset` refuse to run, and a change made in the settings pages moves the
+broken file to `settings.json.unreadable` before saving a new one.
+
+## Defaults for the whole computer
+
+On NixOS, `programs.posture.settings` writes `/etc/posture/settings.json`. The names are the same as
+in the tables above:
+
+```nix
+programs.posture.settings = {
+  idle.lock_after_s = 600;
+  bar.clock_date = true;
+};
+```
+
+To move settings you have tried out into your configuration, run `posture settings nix <section>` and
+paste the result into `programs.posture.settings`. The wallpaper and device names have no default for
+the whole computer.
+
+[Every setting with its default](../crates/model/data/settings-defaults.json) is in the source. How
+the settings are stored and read is described in
+[internals/SETTINGS_STORE.md](internals/SETTINGS_STORE.md).

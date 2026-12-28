@@ -299,7 +299,7 @@ fn report_leak(root: &Path, unit: &str, mb: &str) -> Result<String, String> {
 }
 
 /// A leak's signature from `posture census` output: keyed by the type
-/// that grew most (docs/LEAKS.md), so each leak gets its own report
+/// that grew most (docs/internals/LEAKS.md), so each leak gets its own report
 /// and a leak that comes back is counted.
 pub fn leak_signature(census: &str, mb: &str) -> Signature {
     let grown = census.lines().find(|l| l.starts_with("grown since start:"));

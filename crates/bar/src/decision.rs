@@ -1,4 +1,4 @@
-//! Decision slot — the bar's center occupant (docs/BAR.md).
+//! Decision slot — the bar's center occupant (docs/internals/BAR.md).
 //!
 //! Empty at nominal, and empty means "nothing needs you". It has one
 //! standing occupant, the critical battery (red, stand-down on charger
@@ -9,7 +9,7 @@
 //! connect therefore clears within one battery poll; sysfs has no edge to
 //! subscribe to here.
 //!
-//! The one transient tenant (docs/BAR.md): volume/brightness OSD
+//! The one transient tenant (docs/internals/BAR.md): volume/brightness OSD
 //! interjections. `interject` overlays the standing occupant on a
 //! crossfaded Stack page — never destroying it — with icon + eased
 //! hairline + value, the hairline filling left-to-right off a full-width

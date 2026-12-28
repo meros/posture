@@ -1,4 +1,4 @@
-//! The components of the design system (docs/design-system.md §6).
+//! The components of the design system (docs/internals/design-system.md §6).
 //!
 //! One module per component, each handing back plain GTK widgets with the
 //! `ui-*` classes the component stylesheets (`crates/ui/data/css/components/`) style.

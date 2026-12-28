@@ -42,7 +42,7 @@ use super::Ev;
 ///
 /// The first GTK window a process presents costs ~880 ms, and for a locker
 /// spawned at lock time that window is the lock screen (measured;
-/// posture docs/LOCK_TRANSITION.md). Paying it while nothing is waiting
+/// posture docs/internals/LOCK_TRANSITION.md). Paying it while nothing is waiting
 /// is the difference between a lock screen that appears in a second and one
 /// that appears in a frame.
 static ARMED: Mutex<Option<Child>> = Mutex::new(None);

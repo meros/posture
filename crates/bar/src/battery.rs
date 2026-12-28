@@ -1,6 +1,6 @@
 //! Battery module — left segment of the bar's right instrument track.
 //!
-//! Instrument quieting (docs/BAR.md): a dim gray
+//! Instrument quieting (docs/internals/BAR.md): a dim gray
 //! glyph at rest — no %, no hue — and the charging bolt stays gray too.
 //! At ≤30 % the segment turns amber and the % text Reveals in; at ≤15 %
 //! it turns static red with one onset nudge (P2: onset-only, nothing

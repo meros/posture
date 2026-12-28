@@ -1,4 +1,4 @@
-//! The night light, in the panel process (docs/SETTINGS.md, `night_light`).
+//! The night light, in the panel process (docs/internals/SETTINGS_STORE.md, `night_light`).
 //!
 //! Replaces gammastep, which computed the sun a second time from the same
 //! coordinates the theme reads. Now one sun (`theme::sun`) drives both the

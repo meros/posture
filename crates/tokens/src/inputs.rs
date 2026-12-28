@@ -1,4 +1,4 @@
-//! The theme inputs the tokens are generated from (docs/design-system.md
+//! The theme inputs the tokens are generated from (docs/internals/design-system.md
 //! §2): mode, accent, neutral, contrast, the Motion setting and the tint.
 //!
 //! Plain values. Resolving them at runtime (the Look settings, the sun, the

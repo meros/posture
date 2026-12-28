@@ -55,7 +55,7 @@ fn session(
     }
 
     // Mode rides the existing subscription — a few events per day, no
-    // poll (docs/BAR.md, cadence).
+    // poll (docs/internals/BAR.md, cadence).
     let events = connect()?.subscribe([
         EventType::Workspace,
         EventType::Window,

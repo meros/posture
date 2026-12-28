@@ -69,10 +69,10 @@ fn rust_takes_space_colour_and_classes_from_the_system() {
 }
 
 /// Spec and code cannot drift: every scale token the generator emits is
-/// named in docs/design-system.md.
+/// named in docs/internals/design-system.md.
 #[test]
 fn every_scale_token_is_documented() {
-    let doc = include_str!("../../../../docs/design-system.md");
+    let doc = include_str!("../../../../docs/internals/design-system.md");
     let mut missing = Vec::new();
     for name in emitted_tokens() {
         if !["motion-", "type-", "radius-", "space-", "w-"]
@@ -91,7 +91,7 @@ fn every_scale_token_is_documented() {
     }
     assert!(
         missing.is_empty(),
-        "the generator emits tokens docs/design-system.md never names: {}.\n\
+        "the generator emits tokens docs/internals/design-system.md never names: {}.\n\
          Document each in §3 (its value and what it is for), or stop emitting it.",
         missing.join(", ")
     );

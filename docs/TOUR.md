@@ -1,78 +1,100 @@
-# Posture tour
+# Tour of Posture
 
-These are the parts of Posture that the [README](../README.md) has no picture of.
+What each part of Posture looks like and what it is for. [INSTALL.md](INSTALL.md) has the way to get
+it, and [SETTINGS.md](SETTINGS.md) everything you can change.
 
-## Bar
+## The launcher
 
-The left end of the bar holds the start button and workspaces. Workspaces can have names, and
-hovering over one shows a live picture. The right end shows the clock and status marks such as app
-tray icons, media and battery, shown below in dark and light mode.
+`Super+Space` opens one search field for apps, windows, settings and pages. Type the name of a
+setting and its controls appear, so you can change it and watch the desktop follow. The picture shows
+`dark` typed in the field, half in dark and half in light mode.
 
-<img src="screenshots/bar.webp" width="480" alt="Right end of the bar in dark and light mode">
+<img src="screenshots/panel.webp" width="100%" alt="Typing dark in the launcher shows controls for mode, accent, neutral and contrast at the bottom of the screen, half dark and half light">
 
-## Launcher
+Start with `=` for the calculator. `Enter` copies the answer and keeps it in the list of recent sums.
+[LAUNCHER.md](LAUNCHER.md) has everything else the field understands.
 
-In the launcher, plain words list apps, open windows, commands, settings and pages. Start with `=`
-to use the calculator, where Enter copies the result, or `>` to run a command. Start with `:` to
-open a page by name, or type `:` alone to list all pages.
+<img src="screenshots/calc.webp" width="480" alt="The launcher's calculator showing 1080 as the answer to (1920/16)*9">
 
-<img src="screenshots/calc.webp" width="480" alt="Launcher calculator">
+## The bar
 
-## Audio
+The start button and the workspaces are on the left. You can name a workspace, and pointing at one
+shows a live picture of it. App tray icons, media, battery and the clock are on the right.
 
-Choose the audio output and set the volume for each app. You can also control the microphone and
-run a level test.
+<img src="screenshots/bar.webp" width="480" alt="The right end of the bar in dark and in light mode">
 
-<img src="screenshots/audio.webp" width="480" alt="Audio controls for output, per-app volume, microphone and level test">
+## The workspace switcher
+
+`Super+Tab` goes back through the workspaces you came from. Hold `Super` and press `Tab` again to go
+further, then let go to land on the one in the middle. On Poise these are the workspaces themselves,
+moved and scaled by the compositor, so everything in them keeps running as you pass by.
+
+<img src="screenshots/switcher.webp" width="100%" alt="The workspace switcher: one workspace large in the middle, the next ones at the edges of the screen">
+
+## Notifications
+
+Notifications are grouped by app, and an urgent one stands out. Posture holds them back while you share
+your screen or run an app in full screen, and one card tells you afterwards what arrived. Urgent
+notifications always show.
+
+<img src="screenshots/notifications.webp" width="480" alt="Notifications grouped by app, one of them urgent">
+
+## Volume, brightness and Caps Lock
+
+The volume and brightness keys show a small card with the level, and Caps Lock shows one when it is
+switched. The level can appear in the bar instead.
+
+<img src="screenshots/osd.webp" width="480" alt="The small card that appears when Caps Lock is switched">
+
+## Sound
+
+Choose where sound comes out and set the volume of each app. Bluetooth headphones can switch between
+high quality and a headset with a microphone, and "Test microphone" shows its level.
+
+<img src="screenshots/audio.webp" width="480" alt="The sound page with output devices, a volume slider for each app, input devices and a microphone test">
 
 ## Bluetooth
 
-Connect, forget and pair devices in place. During pairing, the pairing code is shown on the card.
+Pair, connect and forget devices on one page. The pairing code appears in the device's row, and so
+does the reason when a device does not answer.
 
-<img src="screenshots/bluetooth.webp" width="480" alt="Bluetooth card with pairing code">
+<img src="screenshots/bluetooth.webp" width="480" alt="The Bluetooth page with connected devices and a phone waiting for its pairing code to be confirmed">
 
 ## Power
 
-The power view shows charge, power draw and battery health. It also lets you set the charge limit
-and power profile.
+The battery's charge, how much power goes in or out, its health, and the charge limit set in the
+firmware. You can change the power profile here if the system has a service that allows it.
 
-<img src="screenshots/power.webp" width="480" alt="Power view showing charge, power draw, battery health, charge limit and power profile">
+<img src="screenshots/power.webp" width="480" alt="The power page with charge, charging power, battery health, charge limit and power profile">
 
-## Switcher
+## The lock screen
 
-Super+Tab goes back through the workspaces you came from and shows each as a picture. On Poise the
-pictures are live.
+The password and the fingerprint reader work side by side: use whichever is closer. The compositor
+draws your wallpaper behind the card.
 
-<img src="screenshots/switcher.webp" width="100%" alt="Workspace switcher showing every workspace as a live picture">
-
-## On-screen display
-
-The volume and brightness keys show a small card on screen. Caps Lock shows a similar card, as
-pictured below.
-
-<img src="screenshots/osd.webp" width="480" alt="On-screen display card for Caps Lock">
+<img src="screenshots/lock.webp" width="100%" alt="The lock screen: a clock over the wallpaper and a glass password field">
 
 ## Administrator rights
 
-The dialog that asks for administrator rights uses the same card as the lock screen. It accepts the
-fingerprint reader as an alternative to the password.
+A program that needs administrator rights gets the same card as the lock screen, and takes the
+fingerprint reader as well as the password. Details shows what is being asked for.
 
-<img src="screenshots/polkit.webp" width="480" alt="Administrator rights dialog using the lock screen card">
+<img src="screenshots/polkit.webp" width="480" alt="The password dialog for administrator rights, with a fingerprint mark in the password field">
 
-## Glass settings
+## Glass
 
-The Glass page of the settings has controls for presets, clarity, frost and bevel, shown below half
-dark and half light. The glass needs Poise. Posture asks the compositor whether it can draw glass
-and sets it up by itself.
+On [Poise](https://github.com/meros/poise), cards are made of glass that blurs and bends what is
+behind them. The Glass page has presets and sliders, and the card you are using changes as you move
+them. On other compositors cards are plain and opaque.
 
-<img src="screenshots/glass.webp" width="100%" alt="Glass settings page in half dark and half light mode">
+<img src="screenshots/glass.webp" width="100%" alt="The Glass page of the settings with presets and sliders for the material, half dark and half light">
 
-## Displays settings
+## Displays
 
-On the Displays page of the settings, you can arrange screens on live pictures of them. A layout
-can be saved as a profile, which is applied when its screens connect.
+Arrange your screens by dragging live pictures of them. Apply tries a layout for 15 seconds and puts
+the old one back unless you keep it. Save a layout as a profile, and Posture applies it whenever those
+screens are connected.
 
-<img src="screenshots/displays.webp" width="100%" alt="Displays settings page with live screen pictures and layout profiles">
+<img src="screenshots/displays.webp" width="100%" alt="The Displays page of the settings with a live picture of the screen, its resolution and scale, and a saved profile">
 
-The pictures on this page are made by `dev/readme-shots.sh` with invented devices, networks and
-notifications.
+The devices, networks and notifications in these pictures are invented.

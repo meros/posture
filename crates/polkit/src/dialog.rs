@@ -26,7 +26,7 @@ const ICON_OK: &str = "\u{f012c}";
 
 /// Everything the card says about the request. Decided before the card is
 /// presented and never changed while it is up: a card that resizes under a
-/// pointer already moving toward a button is the bug docs/AUTH_CARD.md was
+/// pointer already moving toward a button is the bug docs/internals/AUTH_CARD.md was
 /// written to kill.
 pub struct Card<'a> {
     pub title: &'a str,
@@ -141,7 +141,7 @@ pub struct PolkitDialog {
     message_label: gtk4::Label,
     /// The password field, with the fingerprint whorl and the face ring
     /// sharing its leading mark and Caps Lock at its trailing edge. See
-    /// docs/AUTH_CARD.md — the pills this replaces were containers whose only
+    /// docs/internals/AUTH_CARD.md — the pills this replaces were containers whose only
     /// job was to hold those next to each other, and the field already is one.
     field: AuthField,
     caption: Caption,
@@ -199,7 +199,7 @@ impl PolkitDialog {
         // Icon (image first, fallback nerd-font label).
         //
         // The card's one ornament, and the only thing on it that is not a
-        // word or a control. Sized to the 48 px row docs/AUTH_CARD.md budgets
+        // word or a control. Sized to the 48 px row docs/internals/AUTH_CARD.md budgets
         // for it, and faint: it says what the title says with less precision
         // and must not outrank it.
         let icon_box = ui::vbox(0);

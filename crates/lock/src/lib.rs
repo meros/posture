@@ -70,7 +70,7 @@ fn face_settle() -> Duration {
 /// Startup timing, in milliseconds since `run()` was entered.
 ///
 /// The lock screen takes about a second to appear, and the cross-fade work
-/// (docs/LOCK_TRANSITION.md) is gated on where that second goes. Attribute
+/// (docs/internals/LOCK_TRANSITION.md) is gated on where that second goes. Attribute
 /// it rather than guess: every stage below is a point the measurement needed.
 /// Debug level, so it costs a branch in normal use.
 pub(crate) fn stage(what: &str) {
@@ -97,7 +97,7 @@ static WARM_FP: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 /// Is there a reader worth claiming for this user?
 ///
 /// It used to decide the card's height. It does not any more — the card is
-/// one size whether or not a reader exists (docs/AUTH_CARD.md) — so all it
+/// one size whether or not a reader exists (docs/internals/AUTH_CARD.md) — so all it
 /// governs now is whether the fingerprint worker starts at all. Unknown reads
 /// as yes: a claim that fails costs a log line, and refusing to try because
 /// fprintd was cold at warm-up would cost the feature.
@@ -139,7 +139,7 @@ pub fn reason() -> String {
 /// Pay the first-window cost now, then wait to be told to lock.
 ///
 /// The first GTK window a process presents costs ~880 ms (measured;
-/// docs/LOCK_TRANSITION.md), and it lands on whichever window is first.
+/// docs/internals/LOCK_TRANSITION.md), and it lands on whichever window is first.
 /// For a locker spawned at lock time that is the lock screen itself, which is
 /// why the lock screen takes about a second to appear. Presenting a throwaway
 /// 1x1 transparent layer surface absorbs it, and doing that while nothing is

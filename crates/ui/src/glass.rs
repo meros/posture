@@ -868,7 +868,7 @@ pub fn apply_greeter(inputs: posture_tokens::Inputs) {
     super::glass_fade::send(&system, for_mode(Tuning::system(&system), inputs));
 }
 
-/// The material as the theme's mode tunes it (docs/design-system.md §4).
+/// The material as the theme's mode tunes it (docs/internals/design-system.md §4).
 ///
 /// The mode owns five values (fill colour and alpha, absorb, photochromic,
 /// frost) and always sets them, dark at standard contrast

@@ -24,7 +24,7 @@ while IFS= read -r path; do
   case "$path" in
     "") ;;
     # Read by the design lint and by crates/posture/tests/layering.rs.
-    docs/design-system.md | docs/DEVELOPMENT.md) tests=1 ;;
+    docs/internals/design-system.md | docs/internals/DEVELOPMENT.md) tests=1 ;;
     # A change to the checks runs them all.
     .github/workflows/checks.yml) tests=1 soak=1 ;;
     docs/* | README.md | LICENSE | .gitignore | .gitattributes | .github/*) ;;

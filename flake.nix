@@ -199,7 +199,7 @@
 
           # dev/leak-soak.sh against the package as the session runs it: every
           # scenario ten times between two widget censuses; a type that grows
-          # with the repetitions fails the check (docs/LEAKS.md). Software
+          # with the repetitions fails the check (docs/internals/LEAKS.md). Software
           # rendering.
           soak =
             pkgs.runCommand "posture-soak"

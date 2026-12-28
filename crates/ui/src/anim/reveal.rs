@@ -81,7 +81,7 @@ pub(super) struct RevealInner {
 /// first 60 % of the exit, then sat still for the rest while the alpha, which
 /// had barely moved, collapsed — a jerk, a pause, and a card that blinked out
 /// of a standstill. Both directions now use the fade's own curve, which is
-/// also what `docs/MOTION.md` prescribes for a thing arriving or leaving;
+/// also what `docs/internals/MOTION.md` prescribes for a thing arriving or leaving;
 /// [`standard`] stays what it is documented to be, the curve between two
 /// *on-screen* states, and [`SlideBin::slide_to`]'s callers are all of those.
 #[derive(Clone)]
@@ -435,7 +435,7 @@ impl Reveal {
         });
         // Arriving decelerates into place; leaving gathers speed and goes.
         // One curve for both directions made every surface hesitate on its
-        // way out. See docs/MOTION.md.
+        // way out. See docs/internals/MOTION.md.
         let ease: fn(f64) -> f64 = if entering { decelerate } else { accelerate };
         let asked = glib::monotonic_time();
         let this = self.clone();

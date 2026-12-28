@@ -217,7 +217,7 @@ export POSTURE_DRY_SESSION=1
 # The keyboard-focus line PSTR_KEYS waits for, on top of whatever else was
 # asked for.
 export RUST_LOG="${RUST_LOG:-warn},posture::focus=debug"
-# PSTR_THEME=dark|light: the design system's mode (docs/design-system.md
+# PSTR_THEME=dark|light: the design system's mode (docs/internals/design-system.md
 # §2). posture's own startup replay then sends the mode's glass material,
 # the same path a mode switch takes in the session.
 [ -n "${PSTR_THEME:-}" ] && export POSTURE_MODE="$PSTR_THEME"

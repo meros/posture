@@ -1,4 +1,4 @@
-//! Display profiles, in the panel process (docs/SETTINGS.md, `displays`).
+//! Display profiles, in the panel process (docs/internals/SETTINGS_STORE.md, `displays`).
 //!
 //! Replaces kanshi. The profiles are a settings section, so Nix ships the
 //! defaults and the Displays section edits them; the matching is kanshi's

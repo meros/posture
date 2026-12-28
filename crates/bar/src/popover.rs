@@ -1,5 +1,5 @@
 //! The read layer — one popover chassis for every bar mark
-//! (docs/BAR.md).
+//! (docs/internals/BAR.md).
 //!
 //! Ambient marks stay glyph-quiet (P5); prose lives here, opened by click
 //! and only by click — nothing on the bar is hover-gated (P8). Each mark

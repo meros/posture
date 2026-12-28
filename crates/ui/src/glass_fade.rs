@@ -1,4 +1,4 @@
-//! The glass material following the theme's colour fade (docs/design-system.md
+//! The glass material following the theme's colour fade (docs/internals/design-system.md
 //! §4), and the one thread every material push goes through.
 //!
 //! A mode switch moves five material values (`tokens::material`). Sent in one

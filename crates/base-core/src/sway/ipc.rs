@@ -77,7 +77,7 @@ pub struct SwayState {
     /// pid → workspace name for every view in the tree (task-pill lookup).
     pub pid_workspaces: HashMap<i32, String>,
     /// The focused view is fullscreen — OSD interjections route to the
-    /// center card instead of the bar (docs/BAR.md).
+    /// center card instead of the bar (docs/internals/BAR.md).
     pub focused_fullscreen: bool,
     /// A window is fullscreen on the output holding the focused workspace,
     /// whether or not it has focus (quiet by context).
@@ -86,7 +86,7 @@ pub struct SwayState {
     /// (quiet by context).
     pub mirrored: bool,
     /// Current binding mode ("default" at rest; "" only before the first
-    /// snapshot). The hazard lane shows non-default modes (docs/BAR.md).
+    /// snapshot). The hazard lane shows non-default modes (docs/internals/BAR.md).
     pub binding_mode: String,
     /// How many times sway reloaded its config or this connection was made
     /// again (a Poise replaced by another build says reload too). A reload

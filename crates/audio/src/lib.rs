@@ -194,7 +194,7 @@ impl AudioState {
     /// Read by the hazard lane once the microphone indicator lands; the
     /// tests below are its only other caller today.
     ///
-    /// The hazard lane's microphone glyph (docs/BAR.md P9/P10) is exactly this
+    /// The hazard lane's microphone glyph (docs/internals/BAR.md P9/P10) is exactly this
     /// question, and its stand-down is the same list going empty.
     pub fn microphone_in_use(&self) -> bool {
         !self.recorders.is_empty()

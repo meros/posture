@@ -1,5 +1,5 @@
-//! The layering docs/DEVELOPMENT.md writes down, checked against every crate's
-//! Cargo.toml (docs/ARCHITECTURE.md "The layers").
+//! The layering docs/internals/DEVELOPMENT.md writes down, checked against every crate's
+//! Cargo.toml (docs/internals/ARCHITECTURE.md "The layers").
 //!
 //! Four rules:
 //!
@@ -32,7 +32,7 @@ const ALLOWED_UPWARD: &[(&str, &str)] = &[];
 /// GTK (gtk4, gdk4, layer shell) below the view layer, today.
 const ALLOWED_GTK: &[(&str, &str)] = &[
     // The wallpaper on battery fades behind a layer surface, and both it
-    // and night light read the theme from `ui`: docs/DEVELOPMENT.md already says "the
+    // and night light read the theme from `ui`: docs/internals/DEVELOPMENT.md already says "the
     // services other than ambient".
     ("ambient", "gtk4"),
     ("ambient", "gtk4-layer-shell"),
@@ -66,7 +66,7 @@ fn root() -> PathBuf {
     PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("run through cargo")).join("../..")
 }
 
-/// One place per crate, from docs/DEVELOPMENT.md's code layout table: (row, rank).
+/// One place per crate, from docs/internals/DEVELOPMENT.md's code layout table: (row, rank).
 /// The rank orders every crate in reading order.
 struct Layers {
     place: BTreeMap<String, (String, usize)>,
@@ -79,7 +79,7 @@ impl Layers {
             .skip_while(|l| !l.starts_with("| Layer | Crates |"));
         assert!(
             lines.next().is_some(),
-            "docs/DEVELOPMENT.md has no `| Layer | Crates |` table: the layering test reads the rule from it"
+            "docs/internals/DEVELOPMENT.md has no `| Layer | Crates |` table: the layering test reads the rule from it"
         );
         let mut place = BTreeMap::new();
         let mut row = String::new();
@@ -201,21 +201,21 @@ fn crates_depend_only_on_earlier_layers_and_gtk_stays_above_the_core() {
     let manifests = manifests();
     let crates: BTreeSet<String> = manifests.keys().cloned().collect();
     let doc =
-        std::fs::read_to_string(root().join("docs/DEVELOPMENT.md")).expect("docs/DEVELOPMENT.md");
+        std::fs::read_to_string(root().join("docs/internals/DEVELOPMENT.md")).expect("docs/internals/DEVELOPMENT.md");
     let layers = Layers::from_doc(&doc);
     let mut errors = Vec::new();
 
     for c in &crates {
         if !layers.place.contains_key(c) {
             errors.push(format!(
-                "crate `{c}` is not in docs/DEVELOPMENT.md's code layout table: give it a row"
+                "crate `{c}` is not in docs/internals/DEVELOPMENT.md's code layout table: give it a row"
             ));
         }
     }
     for listed in layers.place.keys() {
         if !crates.contains(listed) {
             errors.push(format!(
-                "docs/DEVELOPMENT.md's code layout table names `{listed}`, which is not a crate in crates/"
+                "docs/internals/DEVELOPMENT.md's code layout table names `{listed}`, which is not a crate in crates/"
             ));
         }
     }
@@ -260,7 +260,7 @@ fn crates_depend_only_on_earlier_layers_and_gtk_stays_above_the_core() {
     }
 
     check_allow_list(
-        "upward dependency (a crate may use only earlier rows of docs/DEVELOPMENT.md's code layout table, \
+        "upward dependency (a crate may use only earlier rows of docs/internals/DEVELOPMENT.md's code layout table, \
          or earlier in its own row)",
         &upward,
         ALLOWED_UPWARD,
@@ -281,7 +281,7 @@ fn crates_depend_only_on_earlier_layers_and_gtk_stays_above_the_core() {
 
     assert!(
         errors.is_empty(),
-        "layering (docs/DEVELOPMENT.md \"Code layout\", docs/ARCHITECTURE.md \"The layers\"):\n  {}",
+        "layering (docs/internals/DEVELOPMENT.md \"Code layout\", docs/internals/ARCHITECTURE.md \"The layers\"):\n  {}",
         errors.join("\n  ")
     );
 }

@@ -1,4 +1,4 @@
-//! The stylesheet fading from one set of inputs to the next (docs/design-system.md
+//! The stylesheet fading from one set of inputs to the next (docs/internals/design-system.md
 //! §2.3), over the `page` motion token.
 //!
 //! Where every window on screen is a `ThemeWindow`, which is every layer

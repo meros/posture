@@ -1,4 +1,4 @@
-//! The avatar component (`ui::avatar`, docs/design-system.md §6): a round
+//! The avatar component (`ui::avatar`, docs/internals/design-system.md §6): a round
 //! profile picture (real image when the host resolves one, a deterministic
 //! per-user monogram otherwise) with an optional presence dot for a
 //! logged-in user.

@@ -1,4 +1,4 @@
-//! The theme inputs right now (docs/design-system.md §2): the Look
+//! The theme inputs right now (docs/internals/design-system.md §2): the Look
 //! settings, with `auto` resolved by the sun and held back until a switch
 //! cannot happen in front of someone.
 

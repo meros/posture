@@ -227,7 +227,7 @@ impl Default for SlideBin {
 const NUDGE_PX: f64 = -3.0;
 const NUDGE_MS: f64 = 100.0;
 
-/// One onset transient, then static rest (docs/BAR.md P2). `slide_to` has no
+/// One onset transient, then static rest (docs/internals/BAR.md P2). `slide_to` has no
 /// completion callback, so the return leg rides a timeout. Reduced motion
 /// skips it entirely — the state classes carry the change.
 pub fn nudge(slide: &SlideBin) {
