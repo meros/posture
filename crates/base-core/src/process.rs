@@ -1,4 +1,5 @@
-//! POSIX process-group helpers for cancellable child processes.
+//! POSIX process-group helpers for cancellable child processes, and whether a
+//! program is installed ([`on_path`]).
 //!
 //! Spawning a shell command (`sh -c ...`) often creates grandchild processes
 //! (pipelines, compilers, background subshells). Putting the child into its own
@@ -7,7 +8,21 @@
 //! leaving orphans behind, while [`wait_without_reap`] waits for exit without
 //! releasing the PID back to the OS until the kill guard has been cleared.
 
+use std::ffi::OsStr;
 use std::io;
+use std::os::unix::fs::PermissionsExt as _;
+
+/// Whether `program` is an executable in one of `PATH`'s folders.
+pub fn on_path(program: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|path| is_in(&path, program))
+}
+
+fn is_in(path: &OsStr, program: &str) -> bool {
+    std::env::split_paths(path).any(|dir| {
+        std::fs::metadata(dir.join(program))
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    })
+}
 
 /// Place the current process into a new process group whose PGID equals its
 /// own PID (`setpgid(0, 0)`). Safe to call inside `CommandExt::pre_exec`
@@ -94,4 +109,28 @@ pub fn is_alive(pid: u32) -> bool {
     }
     // SAFETY: signal 0 tests process existence without delivering a signal.
     unsafe { libc::kill(raw, 0) == 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_is_an_executable_file_in_any_of_the_folders() {
+        let base = std::env::temp_dir().join(format!("posture-on-path-{}", std::process::id()));
+        let (empty, bin) = (base.join("empty"), base.join("bin"));
+        std::fs::create_dir_all(&empty).unwrap();
+        std::fs::create_dir_all(bin.join("folder")).unwrap();
+        for (name, mode) in [("tool", 0o755), ("notes", 0o644)] {
+            std::fs::write(bin.join(name), "").unwrap();
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(bin.join(name), mode).unwrap();
+        }
+        let path = std::env::join_paths([&empty, &bin]).unwrap();
+        assert!(is_in(&path, "tool"));
+        assert!(!is_in(&path, "notes"));
+        assert!(!is_in(&path, "folder"));
+        assert!(!is_in(&path, "missing"));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 }

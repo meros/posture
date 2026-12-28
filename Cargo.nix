@@ -5824,6 +5824,10 @@ rec {
             packageId = "posture-devices";
           }
           {
+            name = "posture-host";
+            packageId = "posture-host";
+          }
+          {
             name = "posture-jump";
             packageId = "posture-jump";
           }
