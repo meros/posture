@@ -1706,6 +1706,7 @@ dependencies = [
  "posture-audio",
  "posture-base-core",
  "posture-devices",
+ "posture-host",
  "posture-jump",
  "posture-launcher",
  "posture-model",
