@@ -12,7 +12,7 @@ so a card at rest has no empty bands waiting for something to happen.
 
 ### The card names only methods that accept input right now
 
-This is the honesty rule. The caption says "Enter your password" while the fingerprint reader is
+The code calls this the honesty rule. The caption says "Enter your password" while the fingerprint reader is
 starting, while another process has claimed it, when the user has no enrolled prints, and on a
 machine without a reader. It mentions the reader only between `EngineEvent::Ready` and
 `EngineEvent::Unavailable`. The same holds for the mark in the field: until the reader is armed it
@@ -170,8 +170,8 @@ settings (`elevate`, see [SETTINGS.md](../SETTINGS.md)). With the camera off, th
 ## The face pill
 
 What the camera sees is reported in a pill at the top centre of the built-in screen, under the lens,
-on the lock screen and for `sudo` alike. The place is the feature. The eye learns one spot, and
-looking there turns the face towards a sensor that has no depth channel.
+on the lock screen and for `sudo` alike. It is always in the same place, so
+looking at it turns the face towards the camera, which has no depth sensor.
 
 The pill has one fixed width, so its words change inside a still shape. The face in it glances while
 the camera looks, closes its eyes when there is too little light, holds still when a face is found,

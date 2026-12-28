@@ -1,7 +1,6 @@
 # The bar
 
-What the bar shows, when it changes, and what it never does. It is on screen all day, so the rules
-are mostly about restraint. The code cites them by number.
+What the bar shows, when it changes, and what it never does. It is on screen all day. The code cites them by number.
 
 ## Principles
 

@@ -6,8 +6,8 @@ New here? Start with the [README](../README.md) and the [tour](TOUR.md), then [I
 
 | Page | For |
 |---|---|
-| [Install](INSTALL.md) | Installing on NixOS, keys, checking the lock, updating and going back |
 | [Tour](TOUR.md) | What each part looks like |
+| [Install](INSTALL.md) | Installing on NixOS, keys, checking the lock, updating, and what to do when something is wrong |
 | [Launcher](LAUNCHER.md) | What you can type, and how results are ordered |
 | [Settings](SETTINGS.md) | The settings window, the file behind it, scripts and display profiles |
 | [Screen sharing](SHARING.md) | Choosing what to share in a call |

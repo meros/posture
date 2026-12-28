@@ -27,8 +27,8 @@ whole point.
 
 ## The durations
 
-Exits are shorter than entrances (200 ms against 300 ms). An entrance is what you are waiting for; an
-exit is dead time. Larger changes take longer: 400 ms for a surface that crosses a distance, 500 ms
+Exits are shorter than entrances (200 ms against 300 ms). You wait for an entrance, so it may
+take longer; an exit only delays you. Larger changes take longer: 400 ms for a surface that crosses a distance, 500 ms
 for the whole screen.
 
 Loops are outside the scale. A pulse, a breathing glow or a glancing eye is a rhythm and not a

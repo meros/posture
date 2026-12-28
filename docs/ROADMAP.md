@@ -15,7 +15,6 @@ within a list means nothing. Work in progress is in the
 - An emoji and character picker that types into the focused window.
 - Pictures in the clipboard history, which holds text only.
 - Notification history that survives a restart of the shell.
-- A launcher that learns which result you pick for which words.
 - The full palette exported to terminals and other apps. They get dark or light, the nearest accent, high
   contrast and reduced motion.
 
@@ -23,15 +22,16 @@ within a list means nothing. Work in progress is in the
 - Distributions other than NixOS.
 - A binary cache, so that Nix need not compile Posture.
 - Verified support for AMD and NVIDIA graphics.
-- The login screen and user switching. Both are in the code and unsupported.
+- A supported login screen, and switching between users.
 
 ## Left out on purpose
 
 - **Plugins.** One program can keep its parts consistent because it knows all of them.
 - **Compositors without sway's IPC.** Hyprland and niri have good shells already.
-- **A clipboard history on disk.** Passwords pass through the clipboard, and a file outlives them.
-- **Weather, calendar and agenda.** They poll the network for something you look at twice a day.
+- **A clipboard history on disk.** Copied passwords would end up in a file.
+- **Weather, calendar and agenda.** They need regular network access, which Posture avoids.
 - **A count of unread notifications, or a row of quick settings, on the bar.** It counts unread messages
   only for chat apps, shows state that needs you, and is otherwise still. [Its rules](internals/BAR.md) explain why.
-- **Endless animation.** Nothing breathes, pulses or spins while the desktop is at rest.
+- **Endless animation.** Nothing moves while the desktop is at rest. Only a prompt that waits for you, such
+  as an armed fingerprint reader, does.
 - **Reports sent anywhere.** Problem reports stay on your computer.

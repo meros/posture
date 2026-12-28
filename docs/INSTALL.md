@@ -61,18 +61,17 @@ find problems first.
 Glass needs no setup. Posture asks the compositor whether it can draw it, and configures it on
 Poise.
 
-### Stay on a release
+### Stay on one version
 
-`github:meros/posture` follows `main`. To stay on one version, use a tag from the
-[list of releases](https://github.com/meros/posture/releases):
+`github:meros/posture` follows `main`. To stay on one version, add a release's tag or a commit:
 
 ```nix
-inputs.posture.url = "github:meros/posture/<tag>";
+inputs.posture.url = "github:meros/posture/<tag or commit>";
 ```
 
-A tag never moves, so `nix flake update` leaves it alone. To move to another release, read "What you
-must do" in the [release notes](RELEASE_NOTES.md), change the tag and rebuild. Poise has its own
-tags; the notes name the Poise version that goes with each release.
+Neither ever moves, so `nix flake update` leaves it alone. To move to another version, read "What you
+must do" in the [release notes](RELEASE_NOTES.md), change it and rebuild. The notes name the
+Poise version that goes with each release.
 
 ## With your own compositor config
 

@@ -6,10 +6,9 @@ it, and [SETTINGS.md](SETTINGS.md) everything you can change.
 ## The launcher
 
 `Super+Space` opens one search field for apps, windows, settings and pages. Type the name of a
-setting and its controls appear, so you can change it and watch the desktop follow. The picture shows
-`dark` typed in the field, half in dark and half in light mode.
+setting and its controls appear, so you can change it and watch the desktop follow. 
 
-<img src="screenshots/panel.webp" width="100%" alt="Typing dark in the launcher shows controls for mode, accent, neutral and contrast at the bottom of the screen, half dark and half light">
+<img src="screenshots/panel.webp" width="100%" alt="Typing light in the launcher lists the mode, the night light and its warmth, each with its own switch or value">
 
 Start with `=` for the calculator. `Enter` copies the answer and keeps it in the list of recent sums.
 [LAUNCHER.md](LAUNCHER.md) has everything else the field understands.
@@ -87,7 +86,7 @@ On [Poise](https://github.com/meros/poise), cards are made of glass that blurs a
 behind them. The Glass page has presets and sliders, and the card you are using changes as you move
 them. On other compositors cards are plain and opaque.
 
-<img src="screenshots/glass.webp" width="100%" alt="The Glass page of the settings with presets and sliders for the material, half dark and half light">
+<img src="screenshots/glass.webp" width="100%" alt="The Glass page of the settings over a playing video, while the presets change">
 
 ## Displays
 

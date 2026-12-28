@@ -92,9 +92,8 @@ stutters, count `wl_surface.commit` in `WAYLAND_DEBUG=1`; the frame clock proves
 
 A cross-fade can carry a card onto the screen, but not a card that changes shape halfway. The
 fingerprint reader reports in a few hundred milliseconds after the lock, in the middle of the fade.
-**A card's geometry is therefore decided when it is built and never changes.** Anything that can
-arrive late has its space from the first frame and is only painted or not. Anything that differs from
-card to card is settled before the surface is presented. [AUTH_CARD.md](AUTH_CARD.md) has the card.
+A card's geometry is
+therefore [decided when it is built](AUTH_CARD.md#a-cards-geometry-is-decided-when-it-is-built).
 
 ## Why it is built this way
 

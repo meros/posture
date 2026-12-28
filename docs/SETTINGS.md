@@ -169,8 +169,8 @@ height are fixed.
 | `pins.size` | `medium` | `small`, `medium`, `large` |
 | `pins.corner` | `bottom_right` | `bottom_right`, `bottom_left`, `top_right`, `top_left` |
 
-`bar.presence`, `bar.backup`, `bar.fyr` and `bar.nx_update` switch segments that appear only where
-the matching sensor or service exists. They have no effect elsewhere.
+A few more `bar` settings exist for sensors and services that most computers do not have. They have no
+effect without them.
 
 ### Input
 
