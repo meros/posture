@@ -13,32 +13,18 @@ Sizes: S is a day or less, M a few days, L a week or more.
 
 An element that lives in two places moves between them instead of fading
 out in one and in at the other: a notification popup into the notification
-centre, a bar segment into its panel section, a Super+Tab tile into the full
-workspace. Two concrete pieces, smallest first:
+centre, a bar segment into its panel section. The first concrete piece:
 
 - **Sliding focus caret** (S). A 3 px accent caret under the workspace
   buttons slides to the focused one over `move` (300 ms); task workspaces
   colour it with their categorical colour. Needs `SlideBin` to take a 2-axis
-  offset, which the tile piece also needs. [BAR](BAR.md) leaves
-  room for it.
-- **Workspace tile to workspace** (L). Super+Tab's chosen tile grows into
-  the real workspace. Uses the per-output node restriction swayfx already
-  has for the switcher strip.
+  offset. [BAR](BAR.md) leaves room for it.
 
 Why now: the motion tokens (`move`, `travel`) and `anim::Reveal` exist, and
 the design system says what each duration means, so this is the last
 motion piece without a home.
 
-### 2. The overview with a real start (L)
-
-A long Super hold opens a full-screen overlay whose first frame is an output
-capture, identical to the screen; the windows then fly from their real
-positions into a grid of workspaces. Needs the dmabuf capture path first
-(`GdkDmabufTextureBuilder`, gtk4 `v4_16`): full-size frames through shm cost
-a CPU copy and a box filter each, which the Super+Tab tiles can afford and a
-full screen cannot. Builds on item 1's motion.
-
-### 3. Emoji and character picker that types (M)
+### 2. Emoji and character picker that types (M)
 
 `zwp_input_method_manager_v2` and `zwp_virtual_keyboard_manager_v1` are
 both advertised, so the picker inserts into the focused surface instead of
@@ -90,6 +76,10 @@ a card that flips between dark and light by itself.
 
 Each was proposed at least once. The reason is why it stays out.
 
+- **An overview of the workspaces, and a Super+Tab tile that grows into its
+  workspace.** Poise has both, with the real windows: its overview follows the
+  fingers or a key, and its switcher grows the picked workspace to full size.
+  A panel would draw copies of windows that the compositor moves itself.
 - **Bar-to-panel morph** (the panel card growing out of the start
   button). Tried and dropped.
 - **Weather, calendar, agenda, clock calendar popover.** A network poll or a

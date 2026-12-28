@@ -4,8 +4,7 @@
 //! idle but its doors, which hand the wish on (`poise_pins.rs`): there is
 //! never a pin of both. What follows is for sway and SwayFX.
 //!
-//! `posture pin` pins the workspace you are on, or unpins it; `p` in the
-//! Super+Tab card does the same for the one selected. Then you go elsewhere,
+//! `posture pin` pins the workspace you are on, or unpins it; Then you go elsewhere,
 //! and the pin keeps showing it: a build scrolling, a Claude session
 //! thinking, a video.
 //!
@@ -18,7 +17,7 @@
 //! exactly when its pin hides. So every change says so. Pinning and
 //! unpinning show the OSD card on every screen, a new pin shows itself in
 //! its corner for a moment before it steps aside, it slides in and out
-//! instead of popping, and the bar and the Super+Tab card mark every pinned
+//! instead of popping, and the bar marks every pinned
 //! workspace ([`is_pinned`]). On the pin itself, pointing shows what a click
 //! does and a × to unpin; right or middle click also unpins.
 //!
@@ -72,11 +71,6 @@ const GAP: i32 = posture_tokens::space(4);
 /// How long a new pin shows itself before its workspace's own screen hides
 /// it: long enough to see where it lives.
 const INTRODUCE: Duration = Duration::from_millis(1600);
-/// How long a workspace the switcher committed to counts as on screen
-/// before sway confirms it. The switch lands in tens of milliseconds; the
-/// limit is for a switch that never comes (something else moved you first,
-/// and the switcher put the row away instead).
-const ARRIVAL: Duration = Duration::from_millis(1000);
 /// A pin slides in from, and out to, the screen's edge by this much.
 const SLIDE_PX: f64 = 48.0;
 
@@ -139,7 +133,7 @@ fn placement(corner: Corner) -> Placement {
     }
 }
 
-// ── Who is pinned, for the bar and the Super+Tab card ───────────────────
+// ── Who is pinned, for the bar ───────────────────
 
 thread_local! {
     static PINNED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -259,20 +253,12 @@ struct Inner {
     notice: Option<Notice>,
     pins: Vec<Pin>,
     tucked: bool,
-    /// Held out of sight while the Super+Tab switcher is up. Not the same
-    /// as tucked: nothing changes in the bar, and they come back on their
-    /// own when it closes.
-    held: bool,
     /// The last tree read asked for, and the newest one applied. Reads run
     /// on threads of their own and can land out of order; an older one
     /// landing last put back the windows of a moment before, and a window
     /// opened in between stayed out of the pin until sway next said
     /// something.
     reads: Reads,
-    /// The workspace the switcher has just committed to, counted as on
-    /// screen until sway says it is or [`ARRIVAL`] runs out. See
-    /// [`Pins::expect_arrival`].
-    arriving: Option<(String, Instant)>,
     /// The Pins & previews setting the surfaces were built for. See
     /// [`Pins::follow_setting`].
     setting: store::Pins,
@@ -340,35 +326,6 @@ impl Pins {
         TUCKED.with(|t| t.set(tucked));
         notify();
         self.refresh();
-    }
-
-    /// Hide every pin while the Super+Tab switcher is up, and bring them
-    /// back after. The switcher's workspaces and its ring are under the
-    /// pins' layer, and a pin over them hides part of what you choose from.
-    pub fn set_held(&self, held: bool) {
-        if self.inner.borrow().held == held {
-            return;
-        }
-        self.inner.borrow_mut().held = held;
-        self.refresh();
-    }
-
-    /// The switcher committed to `workspace`: its pin stays hidden through
-    /// the switch.
-    ///
-    /// The switcher lets go of the pins as it closes, and the switch it
-    /// commits reaches sway a moment later. In between, a pin of the
-    /// workspace being switched to saw it off screen, slid in, and slid out
-    /// again once the switch landed: a sub-second flash of exactly the pin
-    /// the switch makes pointless. Call this before [`Self::set_held`]
-    /// `(false)`.
-    pub fn expect_arrival(&self, workspace: &str) {
-        self.inner.borrow_mut().arriving = Some((workspace.to_string(), Instant::now() + ARRIVAL));
-        // Look again once the wait is over, in case no sway event comes.
-        let this = self.clone();
-        glib::timeout_add_local_once(ARRIVAL + Duration::from_millis(20), move || {
-            this.refresh();
-        });
     }
 
     /// Go to a pinned workspace.
@@ -857,11 +814,6 @@ impl Pins {
                 }
                 None => (Vec::new(), None),
             };
-        let on_screen = with_arrival(
-            on_screen,
-            &mut self.inner.borrow_mut().arriving,
-            Instant::now(),
-        );
         self.follow(focused_output.as_deref());
         let wanted: Vec<(String, Option<String>)> = self
             .inner
@@ -899,7 +851,6 @@ impl Pins {
                     return;
                 }
                 let tucked = inner.tucked;
-                let held = inner.held;
                 // A workspace or a window that is gone takes its pin with it.
                 let before = inner.pins.len();
                 inner
@@ -922,8 +873,7 @@ impl Pins {
                     if !introducing {
                         pin.introduce_until = None;
                     }
-                    let show =
-                        !held && (introducing || (!tucked && !on_screen.contains(&pin.workspace)));
+                    let show = introducing || (!tucked && !on_screen.contains(&pin.workspace));
                     match f {
                         Found::Workspace(scene) => update(pin, Some(scene), show),
                         Found::Window(window, _) => update_region(pin, &window, show),
@@ -937,24 +887,6 @@ impl Pins {
             },
         );
     }
-}
-
-/// The workspaces on screen, `visible` plus one the switcher is switching
-/// to, while it is still on its way: until `visible` has it, or its time is
-/// up, after which it is forgotten.
-fn with_arrival(
-    mut visible: Vec<String>,
-    arriving: &mut Option<(String, Instant)>,
-    now: Instant,
-) -> Vec<String> {
-    if let Some((name, until)) = arriving.as_ref() {
-        if visible.contains(name) || now >= *until {
-            *arriving = None;
-        } else {
-            visible.push(name.clone());
-        }
-    }
-    visible
 }
 
 /// Tree reads in the order they were asked for.
@@ -1118,11 +1050,9 @@ fn build_window(
 
 #[cfg(test)]
 mod tests {
-    use super::{MARGIN_BOTTOM, MARGIN_TOP, Reads, SLIDE_PX, pin_step, placement, with_arrival};
+    use super::{MARGIN_BOTTOM, MARGIN_TOP, Reads, SLIDE_PX, pin_step, placement};
     use gtk4_layer_shell::Edge;
     use posture_model::store::{Corner, PinSize};
-    use std::time::{Duration, Instant};
-
     #[test]
     fn pins_stand_in_their_corner_and_slide_in_from_its_side() {
         for corner in Corner::ALL {
@@ -1177,26 +1107,6 @@ mod tests {
             pin_step(PinSize::Medium.picture().1),
             250 + 32 + 16 + super::GAP
         );
-    }
-
-    #[test]
-    fn a_workspace_on_its_way_counts_as_on_screen_until_it_lands() {
-        let now = Instant::now();
-        let later = now + Duration::from_millis(1000);
-        let mut arriving = Some(("7".to_string(), later));
-        // Switch not landed yet: 7 counts as shown, so its pin stays hidden.
-        let shown = with_arrival(vec!["1".into()], &mut arriving, now);
-        assert_eq!(shown, ["1", "7"]);
-        assert!(arriving.is_some());
-        // Landed: sway reports it, and the expectation is spent.
-        let shown = with_arrival(vec!["7".into()], &mut arriving, now);
-        assert_eq!(shown, ["7"]);
-        assert!(arriving.is_none());
-        // Never landed: forgotten once its time is up.
-        let mut arriving = Some(("7".to_string(), later));
-        let shown = with_arrival(vec!["1".into()], &mut arriving, later);
-        assert_eq!(shown, ["1"]);
-        assert!(arriving.is_none());
     }
 
     #[test]

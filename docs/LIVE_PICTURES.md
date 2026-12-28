@@ -22,7 +22,7 @@ frame-rate limit and no setting for one. Work is saved in other ways:
 - Nothing ticks. The worker sleeps until the compositor or the main thread
   wakes it.
 
-Super+Tab needs none of this: the compositor draws the real windows.
+Super+Tab needs none of this: it is Poise's, which draws the real windows.
 
 A limit also slowed the windows themselves. A window out of sight is told to
 draw its next picture only when a copy of it is made, so a pin at 30 a second

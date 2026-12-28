@@ -13,7 +13,7 @@ self:
 let
   cfg = config.programs.posture;
   json = pkgs.formats.json { };
-  keys = "${cfg.package}/share/posture/sway/posture.conf";
+  keys = "${cfg.package}/share/posture/sway";
 in
 {
   options.programs.posture = {
@@ -50,8 +50,10 @@ in
 
     # The keys. Sway's own default config includes this folder, and Poise's
     # built-in one its own; a config of the user's takes one line more.
-    environment.etc."sway/config.d/posture.conf".source = keys;
-    environment.etc."poise/config.d/posture.conf".source = keys;
+    environment.etc."sway/config.d/posture.conf".source = "${keys}/posture.conf";
+    environment.etc."poise/config.d/posture.conf".source = "${keys}/posture.conf";
+    # What sway does not have, such as the workspace switcher.
+    environment.etc."poise/config.d/posture-poise.conf".source = "${keys}/posture-poise.conf";
     # Posture brings the bar. This hides the one in sway's default config.
     environment.etc."sway/config.d/posture-bar.conf".text = ''
       exec_always swaymsg -q bar bar-0 mode invisible

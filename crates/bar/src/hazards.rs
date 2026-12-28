@@ -207,12 +207,9 @@ fn lane(
 }
 
 /// A non-default binding mode, if one is active. "" is the pre-snapshot
-/// default of `SwayState` — never a hazard. Nor is a mode of posture's own
-/// (`posture-jump`, which Super+Tab enters while the switcher is on
-/// screen): its surface already says the keys are captured, so the glyph
-/// would only flash beside it.
+/// default of `SwayState` — never a hazard.
 fn armed_mode(mode: &str) -> Option<&str> {
-    (!mode.is_empty() && mode != "default" && !mode.starts_with("posture-")).then_some(mode)
+    (!mode.is_empty() && mode != "default").then_some(mode)
 }
 
 /// What the banned-adapter glyph says, or `None` when nothing is banned.
@@ -303,11 +300,5 @@ mod tests {
             banned_tooltip(&["Desk".into(), "Ethernet on USB hub".into()])
                 .is_some_and(|t| t.contains("Desk, Ethernet on USB hub") && t.contains("they are"))
         );
-    }
-
-    #[test]
-    fn postures_own_modes_do_not_arm_the_hazard() {
-        // Super+Tab's switcher holds this mode while its card is up.
-        assert_eq!(armed_mode("posture-jump"), None);
     }
 }

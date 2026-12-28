@@ -101,7 +101,7 @@ your own too.
 | Key | Does |
 |---|---|
 | `Super+Space`, `Super+D` | Launcher |
-| `Super+Tab` | The workspace you came from; keep Super held and tap on to go further back |
+| `Super+Tab` | On Poise: the workspace you came from; keep Super held and tap on to go further back |
 | Volume, mute and brightness keys | What they say, also on the lock screen |
 | `Print` | Screenshot: drag a region, or Enter for the whole screen |
 | `Super+Ctrl+L` | Lock |
@@ -110,7 +110,8 @@ your own too.
 
 They are lines in `/etc/sway/config.d/posture.conf`, for sway and SwayFX, and
 in `/etc/poise/config.d/posture.conf`. Without NixOS, include
-`share/posture/sway/posture.conf` from the package.
+`share/posture/sway/posture.conf` from the package, and on Poise `posture-poise.conf` beside it:
+it has the keys for what sway does not have.
 
 ## What the module does
 

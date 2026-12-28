@@ -18,11 +18,11 @@ for unit in "$here"/systemd/*.service; do
   sed "s|/usr/bin/|$prefix/bin/|" "$unit" > "$root/lib/systemd/user/$(basename "$unit")"
 done
 
-install -m644 "$here/sway/posture.conf" "$root/share/posture/sway/posture.conf"
+install -m644 "$here"/sway/*.conf "$root/share/posture/sway/"
 
 # A command per verb that a compositor binds or another program calls
 # (crates/posture/src/main.rs).
-for verb in osd polkit-agent screenshot jump label pin keybinds lock; do
+for verb in osd polkit-agent screenshot label pin keybinds lock; do
   printf '#!/bin/sh\nexec %s %s "$@"\n' "$prefix/bin/posture" "$verb" > "$root/bin/posture-$verb"
   chmod 755 "$root/bin/posture-$verb"
 done

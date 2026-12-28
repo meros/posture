@@ -59,8 +59,8 @@
 
 .ui-danger     { color: var(--danger); }
 
-/* Text standing on bare wallpaper with no card behind it (the lock's clock,
-   date and switch-user button, the switcher's caption). Its ink and halo
+/* Text standing on bare wallpaper with no card behind it (the lock's
+   switch-user button, the greeter's users). Its ink and halo
    follow the wallpaper behind it, not the mode: the panel measures the
    region once per wallpaper and the tokens pick light ink on a dark halo or
    dark ink on a light one, with a denser halo over a busy image

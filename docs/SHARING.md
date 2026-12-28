@@ -47,7 +47,7 @@ short `PATH`. Restart the portal after a change
   the share will.
 - **The bar stays in a share** while a window is private: Posture tells Poise
   which of its surfaces never show a picture of a window. Those that may
-  (Super+Tab, pins, the bar's own menus, notifications, the Helm) are left out
+  (pins, the bar's own menus, notifications, the Helm) are left out
   once Posture has such a picture. To keep notifications out always, set
   `poise_private_layer posture-notification on` in Poise's config.
 - **Which app asks** is not shown: the portal does not tell a chooser.

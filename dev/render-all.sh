@@ -22,7 +22,7 @@
 #   AFTER/compare). Prints one line per pair and a summary; exits 1 when
 #   anything changed or went missing.
 #
-# Surfaces with live content (the bar's clock, the jump card's ticking
+# Surfaces with live content (the bar's clock, a pin's ticking
 # terminals, a notification's age) differ run to run by a few hundred
 # pixels. Capture the same build twice to see the floor before reading a
 # comparison, and raise --threshold or read the sheets rather than trusting
@@ -50,7 +50,7 @@ im() {
 SURFACES='
 panel|panel|1200x1600|
 keybinds|keybinds|1600x1000|
-jump|jump|1280x800|
+pin|windows|1280x800|PSTR_PIN=24
 osd|osd|1280x800|
 notifications|notifications|700x900|
 screenshot|screenshot|1200x800|

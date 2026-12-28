@@ -491,7 +491,7 @@ and `animation`), and `crates/ui/src/anim.rs` reads the same values.
 | `--motion-enter` | 300 ms | decelerate | something arriving: a card, a notification, a row that was not there |
 | `--motion-exit` | 200 ms | accelerate | something leaving; shorter than its entrance, because waiting for a thing to go is dead time |
 | `--motion-move` | 300 ms | standard | something on screen moving to where it now belongs: a reflow, a reorder, a resize |
-| `--motion-travel` | 400 ms | standard | a whole surface crossing a distance: the switcher strip, a panel sliding in |
+| `--motion-travel` | 400 ms | standard | a whole surface crossing a distance: a panel sliding in |
 | `--motion-page` | 500 ms | standard | the whole screen changing: switching user, the greeter handing over, the mode or the tint (§2.3) |
 
 The curves: standard `cubic-bezier(0.2, 0, 0, 1)`, decelerate
@@ -539,7 +539,7 @@ Only these, because no semantic token gives their value:
 | `--bar-height` | 38 px | the bar; its card is a capsule (`--radius-thin` is half of it) |
 | `--knob` | dark `--neutral-12`, light white | the slider and switch knob |
 | `--on-accent-muted` | `--on-accent` at 80 % | the second line on an accent fill, a tile's state under its name |
-| `--fg-on-wallpaper` | `--on-status` (white) or a dark ink (`#1d2021`), from the wallpaper | text standing on bare wallpaper (the lock's switch-user button, the greeter's users, the switcher's caption); see below |
+| `--fg-on-wallpaper` | `--on-status` (white) or a dark ink (`#1d2021`), from the wallpaper | text standing on bare wallpaper (the lock's switch-user button, the greeter's users); see below |
 | `--halo-on-wallpaper` | black or white, 0.20–0.40 per layer | the halo under that text, the opposite of the ink |
 
 **Text on the wallpaper.** Text with no card behind it stands on whatever
@@ -739,7 +739,7 @@ surface.show();
 
 - **Use it for every layer surface.** A card on it: `.card(kind)`, and
   `.slide(axis, px)` when the card should travel as it fades. A full-screen
-  stage that draws its own ground (the Super+Tab row, the region selector)
+  stage that draws its own ground (the region selector)
   or a surface with no card to fade (the face cue): `.no_card()`, which
   maps and unmaps outright and has no Reveal. Anything placed around the
   card goes on `surface.root()`: a spacer, an alignment.
@@ -779,7 +779,6 @@ the two on load.
 | `Report` | `posture-report` | panel | the report card (`posture report`) |
 | `FaceCue` | `posture-face-cue` | thin | the look-at-the-camera pill |
 | `Keybinds` | `posture-keybinds` | panel | the held-Super sheet, one per output |
-| `Jump` | `posture-jump` | none | the Super+Tab stage |
 | `Screenshot` | `posture-screenshot` | none, on purpose | the region selector's frozen screen |
 | `Greeter` | `posture-greeter` | the greeter compositor's own | the greeter's cards |
 | `LockWarm` | `posture-lock-warm` | none | the locker's one-pixel warm-up |
@@ -867,7 +866,7 @@ surface from `dev/render.sh`.
 2. Type, radius, space and motion onto the scales.
 3. The components in `crates/ui/src/ui/`, and every surface rebuilt on them, one at a
    time: bar, panel and its sections, launcher and dmenu, OSD,
-   notifications, polkit, keybinds, lock and greeter, settings, switcher and
+   notifications, polkit, keybinds, lock and greeter, settings,
    pins, screenshot and annotate.
 4. The enforcement tests switched on as each rule becomes true.
 5. Light mode: the light token set, the material overrides, the shader's
