@@ -111,7 +111,7 @@ your own too.
 They are lines in `/etc/sway/config.d/posture.conf`, for sway and SwayFX, and
 in `/etc/poise/config.d/posture.conf`. Without NixOS, include
 `share/posture/sway/posture.conf` from the package, and on Poise `posture-poise.conf` beside it:
-it has the keys that sway does not know.
+it has the keys for what sway does not have.
 
 ## What the module does
 

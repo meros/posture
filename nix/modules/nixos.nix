@@ -52,7 +52,7 @@ in
     # built-in one its own; a config of the user's takes one line more.
     environment.etc."sway/config.d/posture.conf".source = "${keys}/posture.conf";
     environment.etc."poise/config.d/posture.conf".source = "${keys}/posture.conf";
-    # What sway does not know, such as the workspace switcher.
+    # What sway does not have, such as the workspace switcher.
     environment.etc."poise/config.d/posture-poise.conf".source = "${keys}/posture-poise.conf";
     # Posture brings the bar. This hides the one in sway's default config.
     environment.etc."sway/config.d/posture-bar.conf".text = ''
