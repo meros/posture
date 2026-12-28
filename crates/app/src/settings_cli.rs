@@ -41,6 +41,7 @@ sections and fields (crates/model/data/settings-defaults.json has every default)
   battery_saver  enabled, when (battery|low|always), wallpaper (keep|pause|black),
              brightness (30-100, percent of what it was), dark, stop_motion,
              no_glass, power_profile
+  modules    off (a JSON list of the modules to switch off: [\"backup\"])
   daylight   fixed_times, day_from_h, day_from_m, night_from_h, night_from_m,
              latitude, longitude, sunrise_offset_m, sunset_offset_m
   pins       size (small|medium|large),

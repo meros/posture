@@ -168,11 +168,19 @@ fn check_allow_list(
     }
 }
 
-/// The path from `from` to a GTK dependency through our own crates' normal
-/// dependencies, or `None` when there is none.
 fn path_to_gtk(
     manifests: &BTreeMap<String, (BTreeSet<String>, BTreeSet<String>)>,
     from: &str,
+) -> Option<String> {
+    path_to(manifests, from, &|dep| GTK.contains(&dep))
+}
+
+/// The path from `from` to a dependency that `is_it` through our own crates'
+/// normal dependencies, or `None` when there is none.
+fn path_to(
+    manifests: &BTreeMap<String, (BTreeSet<String>, BTreeSet<String>)>,
+    from: &str,
+    is_it: &dyn Fn(&str) -> bool,
 ) -> Option<String> {
     let mut seen = BTreeSet::new();
     let mut todo = vec![(from.to_string(), from.to_string())];
@@ -185,7 +193,7 @@ fn path_to_gtk(
             .unwrap_or_else(|| panic!("`{c}` is not a crate in crates/"));
         for dep in normal {
             let path = format!("{path} -> {dep}");
-            if GTK.contains(&dep.as_str()) {
+            if is_it(dep) {
                 return Some(path);
             }
             if let Some(own) = dep.strip_prefix(PREFIX) {
@@ -284,6 +292,17 @@ fn crates_depend_only_on_earlier_layers_and_gtk_stays_above_the_core() {
         "layering (docs/internals/DEVELOPMENT.md \"Code layout\", docs/internals/ARCHITECTURE.md \"The layers\"):\n  {}",
         errors.join("\n  ")
     );
+}
+
+/// A module shows somebody's words and starts somebody's commands, so nothing
+/// that draws before the password is given may know of them.
+#[test]
+fn the_lock_and_login_screens_know_no_modules() {
+    let manifests = manifests();
+    for screen in ["lock", "greet"] {
+        let path = path_to(&manifests, screen, &|dep| dep == "posture-modules");
+        assert_eq!(path, None);
+    }
 }
 
 /// A pane is on its own: what two of them need is in `settings-kit`. They were

@@ -105,6 +105,7 @@ Paths are below `crates/`.
 | how something moves | `ui/src/anim.rs` and `ui/src/anim`; the rules are in [MOTION.md](MOTION.md) |
 | how a button or a row looks | `ui/src/ui` and `ui/data/css/components` |
 | a segment of the bar | `bar/src`, one file for each; the rules are in [BAR.md](BAR.md) |
+| what a module can say or do | `modules/src`; its page is `widgets/src/module.rs`, its icon `bar/src/modules.rs`, the format is in [MODULES.md](../MODULES.md) |
 | a page of the panel | `widgets/src`, one module for each; the list of pages is in `panel/src/pages.rs` |
 | what the search finds | `launcher/src/sources.rs`; how it ranks is in [LAUNCHER.md](../LAUNCHER.md) |
 | a setting | its field in `model/src/schema`, its row in `settings/src/panes`; the steps are in [SETTINGS_STORE.md](SETTINGS_STORE.md) |

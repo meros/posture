@@ -10,6 +10,7 @@ New here? Start with the [README](../README.md) and the [tour](TOUR.md), then [I
 | [Install](INSTALL.md) | Installing on NixOS, keys, checking the lock, updating, and what to do when something is wrong |
 | [Launcher](LAUNCHER.md) | What you can type, and how results are ordered |
 | [Settings](SETTINGS.md) | The settings window, the file behind it, scripts and display profiles |
+| [Modules](MODULES.md) | Adding your own icon and page, from a file and a script |
 | [Screen sharing](SHARING.md) | Choosing what to share in a call |
 | [Face unlock and sudo](AUTH_PROVIDERS.md) | Turning on a camera service or the card for `sudo`, on a computer that has one |
 | [Commands](COMMANDS.md) | Every `posture` command, for keys and scripts |

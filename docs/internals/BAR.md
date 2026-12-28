@@ -33,7 +33,7 @@ inside it behind a 200 ms Revealer, so the compositor's glass never has to appea
   critical battery. The volume and brightness card interrupts for 1.5 s and gives the slot back; over
   a fullscreen window it is a card on the screen instead.
 - **Right:** media, pins, messages, the tray, the hazard lane, then the instruments: battery, those
-  that only some machines have, the light and dark switch, and the clock.
+  that only some machines have, the [modules](#modules), the light and dark switch, and the clock.
 
 ### Messages
 
@@ -53,6 +53,25 @@ There is no mark for the camera or for screen sharing.
 A dim glyph at rest. From 30 % it turns amber and shows the percentage; from 15 % it turns red and
 takes the decision slot.
 
+### Modules
+
+An icon for each thing the computer [describes for itself](../MODULES.md). The description chooses the
+icon, which says what it is and never changes. Posture chooses the rest, one mark and one tone for each
+status, so no module can be louder than another or than the battery:
+
+| Status | Mark | Tone |
+|---|---|---|
+| idle | none, and the icon hides unless the description keeps it | muted |
+| working | … | muted |
+| ready | • | accent |
+| warning | ! | amber |
+| failed | × | amber |
+| unknown | ? | faint |
+| a unit that is stopped | – | faint |
+
+Red stays with the battery and the lock. A click opens the module's page, where the words and the
+buttons are.
+
 ## What clears a signal
 
 | Signal | Starts with | Clears when |
@@ -64,11 +83,12 @@ takes the decision slot.
 | microphone in use | a glyph, amber | nothing records |
 | wired adapter blocked | a glyph, amber | it is unplugged, or allowed again |
 | unread messages | a number beside the client | the client's window gets focus |
+| a module | its mark | the state it reports is idle again |
 | volume, brightness | the card | 1.5 s |
 
 ## Cadence
 
-Workspaces, messages and hazards follow events. The battery and the decision slot are read every
+Workspaces, messages, hazards and modules follow events. The battery and the decision slot are read every
 30 s, because sysfs has no edge to subscribe to. The clock wakes once a minute, and media when the
 player changes, plus once a second while its popover is open.
 

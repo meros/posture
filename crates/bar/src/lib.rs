@@ -16,6 +16,7 @@ mod hazards;
 mod look_mode;
 mod media;
 mod messages;
+mod modules;
 mod name_editor;
 mod nx_update;
 mod peek;
@@ -37,6 +38,8 @@ use gtk4_layer_shell::{Edge, Layer};
 use posture_base_core::sway::ipc::SwayService;
 use posture_ui::anim;
 use posture_ui::shell::{Namespace, PerMonitor, Surface};
+
+pub use modules::OpenPage;
 
 /// One output's bar. Dropping it (its monitor left) destroys the surface.
 struct BarWindow {
@@ -70,6 +73,9 @@ pub struct BarManager {
     /// What the Messages cluster shows, one model for every output's bar: a
     /// per-window subscription would count each notification once per screen.
     messages: Rc<messages::Messages>,
+    /// What this computer adds, one segment each on every output's bar.
+    modules: Rc<posture_modules::Modules>,
+    open_page: OpenPage,
     /// What the start button does: it opens or closes the panel.
     toggle_panel: Rc<dyn Fn()>,
 }
@@ -80,7 +86,9 @@ impl BarManager {
         sway: Rc<SwayService>,
         audio: Rc<posture_audio::AudioService>,
         notifications: posture_notifyd::store::StoreRef,
+        modules: Rc<posture_modules::Modules>,
         toggle_panel: Rc<dyn Fn()>,
+        open_page: OpenPage,
     ) -> Rc<Self> {
         let tray = posture_system::tray::TrayService::start();
         let messages = messages::Messages::start(&sway, &tray, &notifications);
@@ -99,6 +107,8 @@ impl BarManager {
                 .then(posture_host::nx_prebuilt::PrebuiltService::start),
             notifications,
             messages,
+            modules,
+            open_page,
             toggle_panel,
         });
 
@@ -138,6 +148,8 @@ fn build_bar_window(bar: &BarManager, monitor: &gdk::Monitor) -> (Surface, decis
         prebuilt,
         notifications,
         messages,
+        modules,
+        open_page,
         toggle_panel,
         ..
     } = bar;
@@ -240,6 +252,10 @@ fn build_bar_window(bar: &BarManager, monitor: &gdk::Monitor) -> (Surface, decis
     track.append(&fyr::build());
     if let Some(backup) = backup {
         track.append(&follow_setting(backup::build(backup), |s| s.bar().backup));
+    }
+    // Each follows its own switch: it also hides while it is idle.
+    for module in modules.iter() {
+        track.append(&modules::build(module, open_page));
     }
     track.append(&follow_setting(look_mode::build(), |s| s.bar().look_mode));
     track.append(&posture_ui::ui::bar_divider());

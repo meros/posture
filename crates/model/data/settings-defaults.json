@@ -47,6 +47,9 @@
   "messages": {
     "apps": []
   },
+  "modules": {
+    "off": []
+  },
   "pins": {
     "size": "medium",
     "corner": "bottom_right"

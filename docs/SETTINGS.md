@@ -195,6 +195,7 @@ height are fixed.
 | `bar.battery` | `true` | Show the battery |
 | `bar.look_mode` | `true` | Show the light and dark switch |
 | `bar.osd_in_bar` | `false` | Show volume and brightness in the bar instead of on a card |
+| `modules.off` | `[]` | The [modules](MODULES.md) that are switched off, by id |
 | `pins.size` | `medium` | `small`, `medium`, `large` |
 | `pins.corner` | `bottom_right` | `bottom_right`, `bottom_left`, `top_right`, `top_left` |
 

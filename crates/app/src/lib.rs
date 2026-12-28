@@ -569,13 +569,16 @@ pub fn run() {
         // microphone glyph reads the same snapshot.
         let audio = posture_audio::AudioService::start();
 
+        // What this computer adds: the bar and the panel show the same state.
+        let modules = posture_modules::Modules::start(posture_modules::all());
+
         // The Helm is built just after startup and kept; settings is built
         // when it opens and dropped once it stays closed (`surfaces.rs`).
         // The services the Helm reads start now, once.
         let surfaces = surfaces::Surfaces::new(
             app,
             store_activate.clone(),
-            posture_panel::HelmServices::start(audio.clone()),
+            posture_panel::HelmServices::start(audio.clone(), modules.clone()),
         );
         st.surfaces = Some(surfaces.clone());
         surfaces.prewarm();
@@ -618,6 +621,15 @@ pub fn run() {
         };
         // The sway worker matches windows by this list from its first answer.
         posture_bar::read_chat_apps();
+        // A module's icon opens its page.
+        let open_page: posture_bar::OpenPage = {
+            let surfaces = Rc::downgrade(&surfaces);
+            Rc::new(move |prefix| {
+                if let Some(surfaces) = surfaces.upgrade() {
+                    surfaces.panel().open_page(prefix);
+                }
+            })
+        };
         let sway = SwayService::start();
         let sway_model = sway.clone();
         // Once: the compositor keeps it over a reload.
@@ -663,7 +675,9 @@ pub fn run() {
             sway.clone(),
             audio.clone(),
             store_activate.clone(),
+            modules,
             toggle,
+            open_page,
         );
         // Workspace names: a pill that follows the workspace on each
         // output (crates/label/src/). Needs the sway model, so it lives with

@@ -20,6 +20,13 @@ pkgs.testers.runNixOSTest {
     # Plain sway draws no glass, so this must change nothing here.
     programs.posture.glass.material.refraction = 1.4;
 
+    # Something of this computer's own, described (docs/MODULES.md).
+    programs.posture.modules.errand = {
+      title = "Errand";
+      always_visible = true;
+      state.unit = "errand.service";
+    };
+
     # The computer: a user, and a login without typing.
     users.users.alice = {
       isNormalUser = true;
@@ -110,6 +117,12 @@ pkgs.testers.runNixOSTest {
         assert machine.succeed(read).strip() == "1234"
         machine.succeed(alice("posture settings set idle.lock_after_s 900"))
         assert machine.succeed(read).strip() == "900"
+
+    with subtest("a module of the computer's own is taken"):
+        machine.succeed(
+            "${pkgs.jq}/bin/jq -e '.version == 1 and .id == \"errand\"' /etc/posture/modules/errand.json"
+        )
+        machine.fail("journalctl -b --no-pager -t posture | grep -E 'module.*errand'")
 
     with subtest("it locks, refuses a wrong password and opens with the right one"):
         machine.succeed(alice("loginctl lock-session $(loginctl show-user alice -P Display)"))

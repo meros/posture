@@ -1348,6 +1348,7 @@ dependencies = [
  "posture-jump",
  "posture-label",
  "posture-model",
+ "posture-modules",
  "posture-notifications",
  "posture-notifyd",
  "posture-osd",
@@ -1406,6 +1407,7 @@ dependencies = [
  "posture-jump",
  "posture-label",
  "posture-model",
+ "posture-modules",
  "posture-notifyd",
  "posture-screenshot",
  "posture-system",
@@ -1652,6 +1654,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "posture-modules"
+version = "0.1.0"
+dependencies = [
+ "gio",
+ "glib",
+ "log",
+ "posture-base-core",
+ "posture-model",
+ "posture-system",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "posture-notifications"
 version = "0.1.0"
 dependencies = [
@@ -1711,6 +1727,7 @@ dependencies = [
  "posture-jump",
  "posture-launcher",
  "posture-model",
+ "posture-modules",
  "posture-notifyd",
  "posture-screenshot",
  "posture-settings",
@@ -1803,6 +1820,7 @@ dependencies = [
  "posture-jump",
  "posture-launcher",
  "posture-model",
+ "posture-modules",
  "posture-quality",
  "posture-settings-kit",
  "posture-system",
@@ -1923,12 +1941,14 @@ dependencies = [
  "posture-devices",
  "posture-displays",
  "posture-model",
+ "posture-modules",
  "posture-notifications",
  "posture-notifyd",
  "posture-switch-user",
  "posture-system",
  "posture-tokens",
  "posture-ui",
+ "serde_json",
 ]
 
 [[package]]

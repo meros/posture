@@ -23,7 +23,7 @@ use gtk4::prelude::*;
 use posture_host::Host;
 use posture_model::{
     store,
-    store::{Bar, Corner, PinSize, Pins},
+    store::{Bar, Corner, Modules, PinSize, Pins},
 };
 use posture_settings_kit::{
     form,
@@ -156,6 +156,8 @@ struct State {
     osd: gtk4::DropDown,
     host: Host,
     segments: Vec<(&'static Toggle<Bar>, gtk4::Switch)>,
+    /// By the module's id.
+    modules: Vec<(&'static str, gtk4::Switch)>,
     pin_size: gtk4::DropDown,
     pin_corner: gtk4::DropDown,
     status: gtk4::Label,
@@ -187,6 +189,10 @@ impl State {
         for (segment, switch) in &self.segments {
             switch.set_active((segment.get)(&bar));
         }
+        let modules = settings.modules();
+        for (id, switch) in &self.modules {
+            switch.set_active(modules.is_on(id));
+        }
         let pins = settings.pins();
         let pos = |i: Option<usize>| i.unwrap_or(0) as u32;
         self.pin_size
@@ -195,7 +201,7 @@ impl State {
             .set_selected(pos(Corner::ALL.iter().position(|c| *c == pins.corner)));
         form::set_source(
             &self.status,
-            settings.bar.is_some() || settings.pins.is_some(),
+            settings.bar.is_some() || settings.pins.is_some() || settings.modules.is_some(),
             &describe(&bar, &pins, self.host),
         );
     }
@@ -242,6 +248,24 @@ impl BarPane {
             segments.push((segment, switch));
         }
 
+        // What the computer adds (`posture_modules`): no group without any.
+        let modules_group = section_box(
+            "Modules",
+            "What this computer adds to Posture. Switched off, one has no icon, no page and no place in the search.",
+        );
+        let on = settings.modules();
+        let mut modules = Vec::new();
+        for module in posture_modules::all() {
+            let (row, switch) = switch_row(
+                module.title,
+                "The icon in the bar and the page in the panel.",
+                on.is_on(module.id),
+            );
+            modules_group.append(&row);
+            modules.push((module.id, switch));
+        }
+        modules_group.set_visible(!modules.is_empty());
+
         let osd_group = section_box(
             "Volume & brightness",
             "Where a press of a volume or brightness key draws.",
@@ -274,12 +298,12 @@ impl BarPane {
         pins_group.append(&row_corner);
 
         let reset = form::ResetButtons::new(
-            "Put the system's choices back and drop the bar and pins sections from the settings file.",
+            "Put the system's choices back and drop the bar, pins and modules sections from the settings file.",
         );
         let (footer, status) = form::reset_footer(
             &reset,
-            "The bar and the pins as a NixOS option, to make them the defaults of this computer.",
-            &["bar", "pins"],
+            "The bar, the pins and the modules switched off, as a NixOS option, to make them the defaults of this computer.",
+            &["bar", "pins", "modules"],
         );
 
         let state = Rc::new(State {
@@ -288,6 +312,7 @@ impl BarPane {
             osd: osd.clone(),
             host,
             segments: segments.clone(),
+            modules: modules.clone(),
             pin_size: pin_size.clone(),
             pin_corner: pin_corner.clone(),
             status,
@@ -323,6 +348,15 @@ impl BarPane {
                 state.edit_bar(|b| (segment.set)(b, on));
             });
         }
+        for (id, switch) in modules {
+            let state = state.clone();
+            switch.connect_active_notify(move |s| {
+                let on = s.is_active();
+                state
+                    .guard
+                    .edit(|m: &mut Modules| m.set_on(id, on), || state.sync());
+            });
+        }
         {
             let state = state.clone();
             pin_size.connect_selected_notify(move |d| {
@@ -346,6 +380,7 @@ impl BarPane {
                 move || {
                     store::reset::<Bar>();
                     store::reset::<Pins>();
+                    store::reset::<Modules>();
                     state.sync();
                 },
                 move || undone.sync(),
@@ -354,6 +389,7 @@ impl BarPane {
 
         root.append(&clock);
         root.append(&segments_group);
+        root.append(&modules_group);
         root.append(&osd_group);
         root.append(&pins_group);
         root.append(&footer);
@@ -399,9 +435,19 @@ pub const SEARCH: &[Entry] = &[
     row("Pins & previews", "Corner", "Where pins stand on screen", &["pin position", "pin corner", "pinned workspace", "placement", "picture in picture", "pip"]).keys(&["pins.corner"]),
 ];
 
-/// [`SEARCH`] without the rows `host` does not have.
+/// [`SEARCH`] without the rows `host` does not have, and with one for each
+/// module.
 pub fn search(host: Host) -> &'static [Entry] {
-    posture_settings_kit::search::only(SEARCH, |e| on_host(e.title, host))
+    let own = SEARCH.iter().copied().filter(|e| on_host(e.title, host));
+    let modules = posture_modules::all().iter().map(|m| {
+        row(
+            "Modules",
+            m.title,
+            "Show it in the bar, the panel and the search",
+            &["module", "plugin", "extension"],
+        )
+    });
+    own.chain(modules).collect::<Vec<_>>().leak()
 }
 
 #[cfg(test)]

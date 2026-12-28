@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use posture_notifyd::store::NotificationStore;
 use posture_widgets::backup::BackupSection;
+use posture_widgets::module::ModulePage;
 use posture_widgets::{
     audio::AudioSection, bluetooth::BluetoothSection, brightness::BrightnessSection,
     clipboard::ClipboardSection, display::DisplaySection, media::MediaSection,
@@ -116,6 +117,8 @@ pub(super) struct Sections {
     pub(super) power: PowerSection,
     pub(super) users: UserSection,
     pub(super) backup: Option<BackupSection>,
+    /// By the module's id.
+    pub(super) modules: Vec<(&'static str, ModulePage)>,
     pub(super) switches: Vec<Rc<SwitchEntry>>,
     pub(super) store: Rc<RefCell<NotificationStore>>,
     /// A typed log out, restart or shut down waiting for its second Enter,
@@ -140,6 +143,11 @@ impl Sections {
             power: PowerSection::new(),
             users: UserSection::new(),
             backup: services.backup.as_ref().map(BackupSection::new),
+            modules: services
+                .modules
+                .iter()
+                .map(|m| (m.module.id, ModulePage::new(m)))
+                .collect(),
             switches: [tiles::wifi_spec(), tiles::bluetooth_spec()]
                 .into_iter()
                 .chain(tiles::deck_specs())
