@@ -186,9 +186,13 @@ have this page.
 | `battery_saver.wallpaper` | `pause` | `keep`, `pause` (stops a video), `black` |
 | `battery_saver.brightness` | `70` | The screen's brightness, `30` to `100` percent of what it was |
 | `battery_saver.dark` | `false` | Dark mode |
-| `battery_saver.stop_motion` | `true` | No animations |
+| `battery_saver.stop_motion` | `true` | No animations, in Poise too |
 | `battery_saver.no_glass` | `true` | Opaque cards instead of glass |
 | `battery_saver.power_profile` | `true` | The power-saver profile, if power-profiles-daemon or a service like it runs |
+
+With Poise, stopped animations stop its windows and workspaces too; the animation settings of your
+Poise config count again when the saving ends. `look.motion` `off` and GTK's own reduced-motion switch
+do the same.
 
 Dark mode and stopped animations reach other apps too while "Apps follow the shell's appearance" is
 on. A brightness or a power profile you choose yourself while it saves stays as you chose it.
