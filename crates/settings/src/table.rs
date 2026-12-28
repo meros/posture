@@ -142,8 +142,8 @@ pub(super) static PANES: [Pane; 10] = [
     },
 ];
 
-/// The part of a pane that depends on the machine: only System's, Bar's and
-/// Idle & Lock's do.
+/// The part of a pane that depends on the machine: only System's, Bar's,
+/// Idle & Lock's and Appearance's do.
 impl Pane {
     pub(super) fn glyph(&self, host: Host) -> &'static str {
         match self.name {
@@ -164,6 +164,7 @@ impl Pane {
             "system" => panes::system::search(host),
             "bar" => panes::bar::search(host),
             "idle" => panes::idle::search(host),
+            "look" => panes::look::search(host),
             _ => self.search,
         }
     }

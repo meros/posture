@@ -1,7 +1,7 @@
 //! The parts of the shell that belong to one kind of host: the nixos-config
-//! and its deploy tool `nx`, the Fyr daemon, a face service,
-//! the presence sensor, the sudo card and the backup jobs. Most machines have
-//! none, and there the shell must not mention them: no bar segment, no
+//! and its deploy tool `nx`, the Fyr daemon, a face service, the presence
+//! sensor, the sudo card and the backup jobs, and the optional mpvpaper. Most
+//! machines have none, and there the shell must not mention them: no bar segment, no
 //! settings row, no search hit.
 //!
 //! [`Host`] says what this machine has. Everything that draws one of these
@@ -21,7 +21,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use posture_base_core::{auth_providers, face};
-use posture_system::{backup, presence::Presence};
+use posture_system::{backup, presence::Presence, wallpaper};
 
 /// What this machine has. Reading it costs a few `stat` calls and the names
 /// of the kernel's sensors, and starts no process, so it is fine on the main
@@ -42,6 +42,8 @@ pub struct Host {
     pub sudo_card: bool,
     /// Its backup jobs leave their results where the shell reads them.
     pub backup: bool,
+    /// It has mpvpaper, which plays a video wallpaper.
+    pub video_wallpaper: bool,
 }
 
 impl Host {
@@ -54,6 +56,7 @@ impl Host {
         presence: false,
         sudo_card: false,
         backup: false,
+        video_wallpaper: false,
     };
     /// A machine with all of it.
     pub const FULL: Host = Host {
@@ -64,6 +67,7 @@ impl Host {
         presence: true,
         sudo_card: true,
         backup: true,
+        video_wallpaper: true,
     };
 
     /// This machine. NixOS, nx and the login providers are read once per process,
@@ -71,8 +75,8 @@ impl Host {
     /// can come late and is looked up on every call.
     ///
     /// `POSTURE_HOST` replaces the reading, for a render or a test: a comma
-    /// list of `nixos`, `nx`, `fyr`, `face`, `presence`, `sudo-card` and
-    /// `backup`, or `none`.
+    /// list of `nixos`, `nx`, `fyr`, `face`, `presence`, `sudo-card`,
+    /// `backup` and `video-wallpaper`, or `none`.
     pub fn here() -> Host {
         static NAMED: OnceLock<Option<Host>> = OnceLock::new();
         static FIXED: OnceLock<(bool, bool)> = OnceLock::new();
@@ -93,6 +97,7 @@ impl Host {
             presence: Presence::exists(),
             sudo_card: auth_providers::get().sudo_card.is_some(),
             backup: backup::exists(),
+            video_wallpaper: wallpaper::video_player().is_some(),
         }
     }
 
@@ -107,6 +112,7 @@ impl Host {
             presence: has("presence"),
             sudo_card: has("sudo-card"),
             backup: has("backup"),
+            video_wallpaper: has("video-wallpaper"),
         }
     }
 }
@@ -141,7 +147,7 @@ mod tests {
         assert_eq!(Host::named("none"), Host::BARE);
         assert_eq!(Host::named(""), Host::BARE);
         assert_eq!(
-            Host::named("nx, fyr, face, presence, sudo-card, backup"),
+            Host::named("nx, fyr, face, presence, sudo-card, backup, video-wallpaper"),
             Host::FULL
         );
         assert_eq!(

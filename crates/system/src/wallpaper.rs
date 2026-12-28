@@ -18,23 +18,30 @@
 //! pick back.
 //!
 //! A still can stand for a video: a file beside it with the same name and a
-//! video extension (`beach-waves-4k.jpg` and `beach-waves-4k.mp4`). Picking
-//! that still starts the video (the `wallpaper-video` user unit, mpvpaper,
-//! which plays the file named in its environment file) over it; picking any
-//! other stops it, so the still shows. The still stays sway's `bg` either
-//! way: it is what the lock screen and the greeter fall back to. The same
-//! file carries `look.video_speed` for the unit's start; a change of speed
-//! reaches a playing video over IPC instead (`ambient::wallpaper_battery`).
+//! video extension (`beach.jpg` and `beach.mp4`). Picking that still plays the
+//! video over it; picking any other stops it, so the still shows. The still
+//! stays sway's `bg` either way: it is what the lock screen falls back to, and
+//! all there is on a computer without mpvpaper.
+//!
+//! mpvpaper plays it, and is optional: it is looked up on `PATH`
+//! ([`video_player`]) each time. It runs as a user unit of its own, made by
+//! [`video_job`] and not shipped as a file: a restart of the shell leaves it
+//! playing, the freezer can hold it, and the program is the one on the
+//! session's `PATH`, which a unit file cannot name. The unit's name, the
+//! player's flags and its socket are all here. `ambient::wallpaper_battery`
+//! drives the player over that socket.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use posture_model::store::{self, Wallpaper};
 use posture_model::wallpaper::{command, env_change, is_image, parse_bg, with_speed};
 
-use crate::systemd::{Unit, Verb, dry_session};
+use crate::systemd::{Transient, Unit, Verb, dry_session};
 
-/// Where the candidates live: the directory Nix copies the shipped
-/// wallpapers into. Anything else is reachable with Browse.
+/// The folder whose pictures the Look pane offers. It need not exist; any
+/// other picture is reachable with Browse.
 pub fn candidates_dir() -> Option<PathBuf> {
     Some(
         posture_base_core::paths::home()?
@@ -68,7 +75,8 @@ pub fn apply(w: &Wallpaper) {
     }
     let still = w.path.clone();
     let speed = video_speed();
-    posture_base_core::spawn::spawn_work(move || follow_video(&still, speed), |()| ());
+    let turn = next_turn();
+    posture_base_core::spawn::spawn_work(move || follow_video(&still, speed, turn), |()| ());
 }
 
 /// [`apply`] for a process with no main loop (`posture settings`): one
@@ -80,7 +88,7 @@ pub fn apply_blocking(w: &Wallpaper, speed: f64) -> Result<(), String> {
     let outcomes = posture_base_core::sway::ipc::connect()
         .and_then(|mut c| c.run_command(&cmd))
         .map_err(|e| format!("sway ipc: {e}"))?;
-    follow_video(&w.path, speed);
+    follow_video(&w.path, speed, next_turn());
     outcomes
         .into_iter()
         .find_map(Result::err)
@@ -90,10 +98,89 @@ pub fn apply_blocking(w: &Wallpaper, speed: f64) -> Result<(), String> {
 // ── The video a still stands for ────────────────────────────────────────
 
 /// The user unit that plays the wallpaper video.
-const VIDEO_UNIT: &str = "wallpaper-video.service";
+const VIDEO_UNIT: &str = "posture-wallpaper-video.service";
+
+/// The program that plays it.
+const VIDEO_PLAYER: &str = "mpvpaper";
+
+/// What mpv is told. `${SPEED}` is the environment file's.
+///
+/// - `panscan`: fill the output and crop the rest, like `bg ... fill`.
+/// - `hwdec=auto-safe`: the GPU decodes where mpv trusts its driver, and the
+///   CPU elsewhere.
+/// - `profile=fast`, with mpv's default timer sync: the cheapest way to draw.
+///   On a laptop with a 4K monitor beside it (2026-10-03) `interpolation`
+///   with `display-resample` held mpvpaper at about 100 % of one core,
+///   `display-resample` alone at 23 %, and this at 7 to 9 %.
+const MPV_OPTIONS: [&str; 6] = [
+    "no-audio",
+    "loop",
+    "speed=${SPEED}",
+    "hwdec=auto-safe",
+    "panscan=1.0",
+    "profile=fast",
+];
 
 fn video_unit() -> Unit {
     Unit::user(VIDEO_UNIT)
+}
+
+/// mpvpaper on this process's `PATH`, or `None`: then a still that stands
+/// for a video is only a still.
+pub fn video_player() -> Option<PathBuf> {
+    glib::find_program_in_path(VIDEO_PLAYER)
+}
+
+/// The runtime directory's `posture`, or glib's answer without one (the
+/// cache directory).
+fn video_dir() -> PathBuf {
+    posture_base_core::paths::runtime_dir()
+        .or_else(posture_base_core::paths::cache_dir)
+        .unwrap_or_else(glib::user_runtime_dir)
+        .join("posture")
+}
+
+/// The player's socket, mpv's JSON IPC.
+pub fn video_socket() -> PathBuf {
+    video_dir().join("wallpaper-video.sock")
+}
+
+/// The unit that plays the video `env` names, with `player`.
+///
+/// `-l bottom` and not the background layer: sway starts swaybg again on a
+/// reload, and on the same layer the new one would cover the video. `-p`
+/// pauses the player while nothing of it is on screen.
+fn video_job(player: &Path, env: &Path, socket: &Path) -> Transient {
+    let options = format!(
+        "{} input-ipc-server={}",
+        MPV_OPTIONS.join(" "),
+        socket.display()
+    );
+    Transient::new(
+        VIDEO_UNIT,
+        [
+            &player.to_string_lossy(),
+            "-p",
+            "-l",
+            "bottom",
+            "-o",
+            options.as_str(),
+            "*",
+            "${VIDEO}",
+        ],
+    )
+    .description("Posture video wallpaper (mpvpaper)")
+    // Not `--setenv`: a new speed has to reach a player that systemd starts
+    // again after a crash.
+    .property(format!("EnvironmentFile={}", env.display()))
+    .property("PartOf=graphical-session.target")
+    .property("After=graphical-session.target")
+    .property("Restart=on-failure")
+    .property("RestartSec=2")
+    .property("StartLimitIntervalSec=60")
+    .property("StartLimitBurst=5")
+    .property("TimeoutStopSec=3")
+    .env_from_session(&["PATH", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"])
 }
 
 /// The video `still` stands for: a file beside it with the same name and a
@@ -108,12 +195,7 @@ pub fn video_for(still: &Path) -> Option<PathBuf> {
 /// The unit's environment file: `VIDEO=<path>`, the one thing it plays,
 /// and `SPEED=<multiple>`, how fast (mpv's `speed`).
 fn video_env() -> PathBuf {
-    // glib's answer without a runtime directory, kept: the cache directory.
-    posture_base_core::paths::runtime_dir()
-        .or_else(posture_base_core::paths::cache_dir)
-        .unwrap_or_else(glib::user_runtime_dir)
-        .join("posture")
-        .join("wallpaper-video.env")
+    video_dir().join("wallpaper-video.env")
 }
 
 /// `look.video_speed` from the live settings: the panel's main thread only.
@@ -127,35 +209,84 @@ fn write_env(env: &Path, text: &str) -> std::io::Result<()> {
         .and_then(|()| std::fs::write(env, text))
 }
 
+/// Counts the wallpapers applied, so that of two in quick succession the
+/// second wins whichever worker thread gets there first.
+static TURN: AtomicU64 = AtomicU64::new(0);
+
+fn next_turn() -> u64 {
+    TURN.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 /// Start the video `still` stands for, or stop the one playing. A video
 /// already playing the same file is left alone, so replaying a pick (panel
 /// start, `settings apply` on reload, the battery service putting the
 /// wallpaper back) does not restart it; nor does a new `speed`, which only
-/// waits in the file for the next start. Blocking: two small file
-/// operations and a `systemctl` call.
+/// waits in the file for the next start. Blocking: small file operations and
+/// a few `systemctl` calls.
 ///
 /// Nothing at all in a test run: the environment file lives in the
 /// person's own runtime directory, and the unit is their desktop's.
-fn follow_video(still: &Path, speed: f64) {
+fn follow_video(still: &Path, speed: f64, turn: u64) {
     if dry_session() {
         log::info!("wallpaper: video for {} (dry run)", still.display());
         return;
     }
-    let Some(video) = video_for(still) else {
-        queue(Verb::Stop);
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    if turn != TURN.load(Ordering::Relaxed) {
+        return;
+    }
+    let video = video_for(still);
+    let player = video.as_ref().and_then(|_| video_player());
+    if let (Some(video), None) = (&video, &player) {
+        log::info!(
+            "wallpaper: {VIDEO_PLAYER} is not installed, so {} does not play",
+            video.display()
+        );
+    }
+    let state = match video_unit().show(&["ActiveState"]) {
+        Ok(p) => p.get("ActiveState").to_string(),
+        Err(e) => {
+            log::warn!("wallpaper: {e}");
+            return;
+        }
+    };
+    let (Some(video), Some(player)) = (video, player) else {
+        stop_video(&state);
         return;
     };
     let env = video_env();
     let old = std::fs::read_to_string(&env).ok();
-    let (write, restart) = env_change(old.as_deref(), &video, speed);
+    let (write, other_video) = env_change(old.as_deref(), &video, speed);
     if let Some(text) = write
         && let Err(e) = write_env(&env, &text)
     {
         log::warn!("wallpaper: {}: {e}", env.display());
         return;
     }
-    // `start` is a no-op on a running unit; a new file needs a restart.
-    queue(if restart { Verb::Restart } else { Verb::Start });
+    // `activating` is a player between a crash and its next start.
+    let playing = matches!(state.as_str(), "active" | "activating");
+    if playing && !other_video {
+        return;
+    }
+    stop_video(&state);
+    if let Err(e) = video_job(&player, &env, &video_socket()).start() {
+        log::warn!("wallpaper: {e}");
+    }
+}
+
+/// Stop the video's unit, which was in `state`, and wait until it has: the
+/// next one takes its name. A unit that was never started is `inactive`.
+/// Thawed first: systemd refuses to stop a frozen unit, which it is while
+/// the wallpaper is held on battery.
+fn stop_video(state: &str) {
+    if state == "inactive" {
+        return;
+    }
+    freeze_video(false);
+    if let Err(e) = video_unit().run(Verb::Stop) {
+        log::warn!("wallpaper: {e}");
+    }
 }
 
 /// Put a new `look.video_speed` in the environment file, for the unit's
@@ -188,12 +319,6 @@ pub fn freeze_video(frozen: bool) {
     }
 }
 
-fn queue(verb: Verb) {
-    if let Err(e) = video_unit().queue(verb) {
-        log::warn!("wallpaper: {e}");
-    }
-}
-
 /// Replay the saved pick at panel startup.
 pub fn apply_saved() {
     if let Some(w) = store::current().wallpaper {
@@ -203,10 +328,11 @@ pub fn apply_saved() {
         // No pick: sway's config line stands, and only the video it may
         // stand for is this process's to start.
         let speed = video_speed();
+        let turn = next_turn();
         posture_base_core::spawn::spawn_work(
             move || {
                 if let Some(w) = system_default() {
-                    follow_video(&w.path, speed);
+                    follow_video(&w.path, speed, turn);
                 }
             },
             |()| (),
@@ -252,5 +378,37 @@ mod tests {
         assert_eq!(video_for(&still), Some(dir.join("beach.mp4")));
         assert_eq!(video_for(&other), None);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The one definition of the player: systemd puts the video and the
+    /// speed in from the environment file, and the socket is the one the
+    /// battery service connects to.
+    #[test]
+    fn the_unit_plays_what_the_environment_file_names() {
+        let args = video_job(
+            Path::new("/usr/bin/mpvpaper"),
+            Path::new("/run/user/1/posture/wallpaper-video.env"),
+            Path::new("/run/user/1/posture/wallpaper-video.sock"),
+        )
+        .args();
+        assert!(args.contains(&"--unit=posture-wallpaper-video.service".to_string()));
+        assert!(args.contains(
+            &"--property=EnvironmentFile=/run/user/1/posture/wallpaper-video.env".to_string()
+        ));
+        let argv = args.iter().position(|a| a == "--").unwrap() + 1;
+        assert_eq!(
+            args[argv..],
+            [
+                "/usr/bin/mpvpaper",
+                "-p",
+                "-l",
+                "bottom",
+                "-o",
+                "no-audio loop speed=${SPEED} hwdec=auto-safe panscan=1.0 profile=fast \
+                 input-ipc-server=/run/user/1/posture/wallpaper-video.sock",
+                "*",
+                "${VIDEO}",
+            ]
+        );
     }
 }

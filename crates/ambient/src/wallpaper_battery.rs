@@ -2,10 +2,10 @@
 //! playing, slow it to a stop, or fade it to black with the shell in dark
 //! mode. Every change is eased, both ways.
 //!
-//! The wallpaper video is mpvpaper's, a systemd user service this process
-//! does not own. The NixOS side starts it with mpv's JSON IPC on
-//! `$XDG_RUNTIME_DIR/mpvpaper.sock`, and this service moves its `speed`,
-//! `pause` and video track over it:
+//! The wallpaper video is mpvpaper's, in a user unit of its own that
+//! `posture_system::wallpaper` starts and stops with the pick, with mpv's JSON
+//! IPC on `video_socket()`. This service moves its `speed`, `pause` and video
+//! track over it:
 //!
 //! - **pause**: `speed` eases from the player's own speed (its base, read
 //!   from it, never assumed) down to mpv's floor of 0.01 over
@@ -70,7 +70,7 @@
 //! The socket runs on a worker thread, one connection per transition: the
 //! GTK thread sends it the wanted state and tells it when the curtain is
 //! up; the worker sends the curtain what to do. A missing socket is the
-//! normal state of a session without the animated wallpaper and is logged
+//! normal state with a still wallpaper, or without mpvpaper, and is logged
 //! at debug only; `black` then still turns the background black.
 //!
 //! The same worker gives the player `look.video_speed`, the Look pane's
@@ -78,7 +78,7 @@
 //! becomes the player's base (so a pause or black comes back to it), and is
 //! set on the player at once when it is meant to be playing. Held slowed,
 //! paused or black, only the base moves. The unit's environment file gets it
-//! too, for the player's next start (`settings::wallpaper`), which a new
+//! too, for the player's next start (`posture_system::wallpaper`), which a new
 //! speed alone never forces.
 
 use std::cell::Cell;
@@ -96,7 +96,6 @@ mod player;
 mod tests;
 mod worker;
 
-use background::runtime_dir;
 use plan::{FADE_SPAN, Target, wanted};
 use worker::{Msg, ToCurtain, Want, worker};
 
@@ -141,7 +140,7 @@ fn script() -> Option<Vec<(Target, f64)>> {
 pub fn follow(app: &gtk4::Application) {
     let script = script();
     let on_battery_matters = battery::start() || script.is_some();
-    let path = runtime_dir().join("mpvpaper.sock");
+    let path = posture_system::wallpaper::video_socket();
     let (tx, rx) = mpsc::channel::<Msg>();
     let (to_gtk, from_worker) = async_channel::unbounded::<ToCurtain>();
     let tell: Box<dyn Fn(ToCurtain) + Send> = Box::new(move |c| {

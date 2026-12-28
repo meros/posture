@@ -70,6 +70,20 @@ pub(super) fn on_battery_index(saved: OnBattery, video: bool) -> u32 {
         .unwrap_or(0) as u32
 }
 
+/// What the group says about the wallpaper on screen when it stands for a
+/// video that this computer has no player for.
+pub(super) const NO_PLAYER: &str =
+    "There is a video beside this picture. Install mpvpaper to play it.";
+
+/// A thumbnail's tooltip.
+pub(super) fn thumb_hint(name: &str, video: bool, player: bool) -> String {
+    match (video, player) {
+        (false, _) => name.to_string(),
+        (true, true) => format!("{name} — video wallpaper"),
+        (true, false) => format!("{name} — video wallpaper, needs mpvpaper"),
+    }
+}
+
 /// A rung of `Look::VIDEO_SPEEDS` as the dropdown shows it: `0.25×`, `1×`.
 pub(super) fn speed_label(speed: f64) -> String {
     format!("{speed}×")
