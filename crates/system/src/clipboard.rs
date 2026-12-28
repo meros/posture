@@ -32,8 +32,13 @@
 //! managers end up with passwords in a file that outlives the session. The
 //! ring lives in memory and dies with the panel.
 //!
-//! *Images.* Text mimes only. An image ring needs a memory cap and an
-//! eviction policy of its own, and a preview that is not a string.
+//! # Pictures
+//!
+//! Kept as they were offered, in one encoded type, and put back byte for
+//! byte. They are large where text is not, so they have a limit of their own
+//! ([`PICTURE_BUDGET`]): past it the oldest pictures go, and no text goes
+//! for a picture's sake. An offer that has text too is text: a copied
+//! spreadsheet cell comes with a picture of itself.
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -68,6 +73,14 @@ pub const VISIBLE_ENTRIES: usize = 10;
 /// for as long as it runs.
 const MAX_BYTES: usize = 1024 * 1024;
 
+/// The largest picture kept. A screenshot of a 4K screen full of photographs
+/// is about 20 MB as PNG.
+const MAX_PICTURE_BYTES: usize = 32 * 1024 * 1024;
+
+/// What all pictures together may hold. At least [`MAX_PICTURE_BYTES`], so
+/// the newest one always fits.
+const PICTURE_BUDGET: usize = 64 * 1024 * 1024;
+
 /// Single-line preview length, matching what the section rendered before.
 const PREVIEW_LEN: usize = 60;
 
@@ -80,6 +93,18 @@ const TEXT_MIMES: &[&str] = &[
     "text/plain",
     "STRING",
     "TEXT",
+];
+
+/// Picture types in descending order of preference, with the name a person
+/// knows them by. PNG first: it is what nearly every program offers, and it
+/// loses nothing. No SVG: it is a document, which a program draws.
+const PICTURE_MIMES: &[(&str, &str)] = &[
+    ("image/png", "PNG"),
+    ("image/jpeg", "JPEG"),
+    ("image/webp", "WebP"),
+    ("image/gif", "GIF"),
+    ("image/tiff", "TIFF"),
+    ("image/bmp", "BMP"),
 ];
 
 /// The cross-desktop marker password managers put on a secret so clipboard
@@ -96,13 +121,19 @@ struct Entry {
     mime: String,
     bytes: Arc<Vec<u8>>,
     preview: String,
+    /// The picture's type ("PNG"); `None` for text.
+    picture: Option<&'static str>,
 }
 
-/// What the panel needs to draw a row. The bytes stay behind the service.
+/// What the panel needs to draw a row. A text's bytes stay behind the
+/// service.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntryView {
     pub id: u64,
+    /// One line: the start of a text, or what kind of picture it is.
     pub preview: String,
+    /// An encoded picture, for its thumbnail; `None` for text.
+    pub picture: Option<Arc<Vec<u8>>>,
 }
 
 /// The payload a restored entry serves, attached to the source object as its
@@ -237,6 +268,7 @@ impl ClipboardService {
             .map(|e| EntryView {
                 id: e.id,
                 preview: e.preview.clone(),
+                picture: e.picture.map(|_| e.bytes.clone()),
             })
             .collect()
     }
@@ -302,35 +334,42 @@ impl Watcher {
             // The hint's own value says whether this is a secret. Reading it
             // is one extra pipe; guessing from the mime's presence alone
             // would drop ordinary copies made from a password manager.
-            let hint = read_mime(&self.shared.conn, offer, PASSWORD_HINT_MIME);
+            let hint = read_mime(&self.shared.conn, offer, PASSWORD_HINT_MIME, MAX_BYTES);
             if hint.as_deref().map(|b| b.trim_ascii()) == Some(b"secret") {
                 log::debug!("clipboard: skipping a password-manager secret");
                 return;
             }
         }
-        let Some(mime) = TEXT_MIMES
-            .iter()
-            .find(|want| mimes.iter().any(|m| m == *want))
-        else {
+        let Some((mime, picture)) = pick(&mimes) else {
             return;
         };
-        let Some(bytes) = read_mime(&self.shared.conn, offer, mime) else {
+        let max = if picture.is_some() {
+            MAX_PICTURE_BYTES
+        } else {
+            MAX_BYTES
+        };
+        let Some(bytes) = read_mime(&self.shared.conn, offer, mime, max) else {
             return;
         };
-        if bytes.is_empty() || bytes.len() > MAX_BYTES {
+        if bytes.is_empty() {
             return;
         }
-        let Ok(text) = std::str::from_utf8(&bytes) else {
-            return;
+        let preview = match picture {
+            Some(name) => {
+                let size = posture_base_core::fmt::bytes(bytes.len() as u64);
+                format!("{name} picture, {size}")
+            }
+            None => match std::str::from_utf8(&bytes) {
+                Ok(text) if !text.trim().is_empty() => preview(text),
+                _ => return,
+            },
         };
-        if text.trim().is_empty() {
-            return;
-        }
         self.file(Entry {
             id: self.shared.next_id.fetch_add(1, Ordering::Relaxed),
-            mime: (*mime).to_string(),
-            preview: preview(text),
+            mime: mime.to_string(),
+            preview,
             bytes: Arc::new(bytes),
+            picture,
         });
     }
 
@@ -346,10 +385,41 @@ impl Watcher {
             } else {
                 history.insert(0, entry);
                 history.truncate(MAX_ENTRIES);
+                trim_pictures(&mut history, PICTURE_BUDGET);
             }
         }
         let _ = self.tx.try_send(());
     }
+}
+
+/// Drop the oldest pictures until the rest hold at most `budget` bytes.
+/// Newest first, as the history is.
+fn trim_pictures(history: &mut Vec<Entry>, budget: usize) {
+    let mut held = 0;
+    let mut full = false;
+    history.retain(|e| {
+        if e.picture.is_none() {
+            return true;
+        }
+        held += e.bytes.len();
+        // Once one is out, so is every older one, small as it may be: what
+        // is left is the newest pictures without a gap.
+        full |= held > budget;
+        !full
+    });
+}
+
+/// The type to read from an offer of `mimes`, and the picture's name when
+/// it is one.
+fn pick(mimes: &[String]) -> Option<(&'static str, Option<&'static str>)> {
+    let offered = |want: &str| mimes.iter().any(|m| m == want);
+    let text = TEXT_MIMES.iter().find(|m| offered(m)).map(|m| (*m, None));
+    text.or_else(|| {
+        PICTURE_MIMES
+            .iter()
+            .find(|(m, _)| offered(m))
+            .map(|(m, name)| (*m, Some(*name)))
+    })
 }
 
 /// Ask for one mime and read the pipe to EOF.
@@ -357,7 +427,14 @@ impl Watcher {
 /// The flush matters: `receive` only reaches the owning client when the
 /// connection is written out, and without it this blocks on a pipe whose
 /// writer has not been told to write.
-fn read_mime(conn: &Connection, offer: &ExtDataControlOfferV1, mime: &str) -> Option<Vec<u8>> {
+///
+/// `None` as well for more than `max` bytes.
+fn read_mime(
+    conn: &Connection,
+    offer: &ExtDataControlOfferV1,
+    mime: &str,
+    max: usize,
+) -> Option<Vec<u8>> {
     let (read_fd, write_fd) = pipe()?;
     offer.receive(mime.to_string(), write_fd.as_fd());
     let _ = conn.flush();
@@ -367,8 +444,12 @@ fn read_mime(conn: &Connection, offer: &ExtDataControlOfferV1, mime: &str) -> Op
     let mut file = std::fs::File::from(read_fd);
     let mut buf = Vec::new();
     // take() caps a source that keeps writing; one extra byte distinguishes
-    // "exactly at the cap" from "over it", which the caller rejects.
-    match Read::take(&mut file, MAX_BYTES as u64 + 1).read_to_end(&mut buf) {
+    // "exactly at the cap" from "over it".
+    match Read::take(&mut file, max as u64 + 1).read_to_end(&mut buf) {
+        Ok(_) if buf.len() > max => {
+            log::debug!("clipboard: {mime} is over {max} bytes: not kept");
+            None
+        }
         Ok(_) => Some(buf),
         Err(e) => {
             log::debug!("clipboard: read {mime}: {e}");
@@ -571,14 +652,58 @@ mod tests {
         assert_eq!(cut.chars().count(), PREVIEW_LEN + 1);
     }
 
+    fn offer(mimes: &[&str]) -> Option<(&'static str, Option<&'static str>)> {
+        let mimes: Vec<String> = mimes.iter().map(|m| m.to_string()).collect();
+        pick(&mimes)
+    }
+
     #[test]
-    fn text_mimes_are_ordered_utf8_first() {
-        // The picker takes the first advertised in this order, so a source
-        // offering both must not hand us the unlabelled flavour.
-        let offered = ["text/plain", "text/plain;charset=utf-8"];
-        let picked = TEXT_MIMES
-            .iter()
-            .find(|want| offered.iter().any(|m| m == *want));
-        assert_eq!(picked, Some(&"text/plain;charset=utf-8"));
+    fn text_is_read_as_utf8_first() {
+        // A source offering both must not hand us the unlabelled flavour.
+        assert_eq!(
+            offer(&["text/plain", "text/plain;charset=utf-8"]),
+            Some(("text/plain;charset=utf-8", None))
+        );
+    }
+
+    #[test]
+    fn a_picture_is_read_when_there_is_no_text() {
+        // A browser's "Copy image", then a spreadsheet cell.
+        assert_eq!(
+            offer(&["text/html", "image/jpeg", "image/png"]),
+            Some(("image/png", Some("PNG")))
+        );
+        assert_eq!(
+            offer(&["image/png", "text/plain"]),
+            Some(("text/plain", None))
+        );
+        assert_eq!(offer(&["image/svg+xml", "text/html"]), None);
+    }
+
+    #[test]
+    fn the_oldest_pictures_go_first_and_text_stays() {
+        let entry = |id, size, picture| Entry {
+            id,
+            mime: String::new(),
+            bytes: Arc::new(vec![0; size]),
+            preview: String::new(),
+            picture,
+        };
+        let png = Some("PNG");
+        let mut history = vec![
+            entry(5, 40, png),
+            entry(4, 500, None),
+            entry(3, 60, png),
+            entry(2, 1, png),
+            entry(1, 500, None),
+        ];
+        let ids = |h: &[Entry]| h.iter().map(|e| e.id).collect::<Vec<_>>();
+        trim_pictures(&mut history, 101);
+        assert_eq!(ids(&history), [5, 4, 3, 2, 1], "all of them fit");
+        trim_pictures(&mut history, 100);
+        assert_eq!(ids(&history), [5, 4, 3, 1]);
+        trim_pictures(&mut history, 99);
+        assert_eq!(ids(&history), [5, 4, 1]);
+        const { assert!(MAX_PICTURE_BYTES <= PICTURE_BUDGET) };
     }
 }

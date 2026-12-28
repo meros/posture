@@ -22,7 +22,9 @@ use super::colour_group::ColourGroup;
 use super::motion_group::MotionGroup;
 use super::night_group::NightGroup;
 use super::swatches::{Swatch, wallpaper_swatch};
-use super::thumbs::{THUMB_H, THUMB_W, THUMBS_SHOWN, ThumbEntry, decode_thumb};
+use posture_ui::thumbnail::Thumbnail;
+
+use super::thumbs::{THUMB_H, THUMB_W, THUMBS_SHOWN, ThumbEntry};
 use super::wallpaper_group::WallpaperGroup;
 
 pub(super) struct State {
@@ -391,16 +393,12 @@ impl State {
             mark,
         });
 
-        // Decoded at thumbnail size on a worker: a 4K JPEG is 33 MB as a
-        // texture and a hundred milliseconds to decode, and there are
-        // several of them. `from_file_at_scale` lets the loader downsample
-        // as it decodes. A `Pixbuf` is not `Send`, so the worker hands back
-        // its pixels and the texture is built here.
+        // At twice the drawn size, for a 2x output.
         // Weak: settings may be closed and dropped before the decode is
         // done, and the thumbnail is not worth keeping for it.
         let picture = picture.downgrade();
         posture_base_core::spawn::spawn_work(
-            move || decode_thumb(&path),
+            move || Thumbnail::from_file(&path, THUMB_W * 2, THUMB_H * 2),
             move |thumb| {
                 if let (Some(thumb), Some(picture)) = (thumb, picture.upgrade()) {
                     picture.set_paintable(Some(&thumb.texture()));

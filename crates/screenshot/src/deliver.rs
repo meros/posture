@@ -168,10 +168,9 @@ fn thumbnail(full: &gdk_pixbuf::Pixbuf) -> ImageData {
 
 /// Put the capture on the clipboard as an image.
 ///
-/// GDK's clipboard rather than the shell's own history ring: the ring is
-/// text-only on purpose (`posture_system::clipboard`), and an image offer needs a live
-/// source to serve `image/png` on demand, which GTK already is. The panel
-/// outliving the shot is what makes that safe.
+/// GDK's clipboard, which encodes a type only when somebody asks for it. The
+/// history (`posture_system::clipboard`) asks for `image/png`, as for any
+/// program's copy.
 pub fn copy(image: &Image) {
     let Some(display) = gdk::Display::default() else {
         return;

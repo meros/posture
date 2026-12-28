@@ -13,5 +13,6 @@ pub mod preset;
 pub mod shell;
 pub mod teardown;
 pub mod theme;
+pub mod thumbnail;
 pub mod ui;
 pub mod window_view;

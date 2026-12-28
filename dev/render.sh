@@ -10,6 +10,7 @@
 #   dev/render.sh [--bin PATH] [--res WxH] [--out FILE] [--mode panel|polkit|preview:NAME] [--css FILE]
 #   PSTR_SEED_CLIPBOARD=1 dev/render.sh --mode preview:clipboard   # rows to draw
 #   PSTR_SEED_CLIPBOARD=1 POSTURE_PANEL_QUERY=:clip dev/render.sh # the Helm's Clipboard page
+#   PSTR_SEED_CLIPBOARD=shot.png POSTURE_PANEL_QUERY=:clip dev/render.sh # and a copied picture
 #   dev/render.sh --mode keybinds --res 1600x1000                  # the held-Super sheet
 #   PSTR_PEEK=24 dev/render.sh --mode windows --res 1280x800       # the bar's peek at workspace 24
 #   PSTR_PIN=24 dev/render.sh --mode windows --res 1280x800        # workspace 24 pinned, from 1
@@ -546,6 +547,8 @@ if [ "$MODE" = "panel" ]; then
   # (POSTURE_PANEL_QUERY=:clip): the app is up (the bar mapped), so its
   # watcher sees the copies before the Helm opens.
   if [ -n "${PSTR_SEED_CLIPBOARD:-}" ]; then
+    # A file: that picture is copied first (image/png).
+    [ -f "$PSTR_SEED_CLIPBOARD" ] && wl-copy -t image/png <"$PSTR_SEED_CLIPBOARD" && sleep 1
     for t in "first copied line" "andra raden med åäö" "third one"; do
       printf '%s' "$t" | wl-copy && sleep 0.5
     done
