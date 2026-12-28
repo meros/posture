@@ -30,6 +30,7 @@ mod motion_group;
 mod night_group;
 mod state;
 mod swatches;
+mod terminal_group;
 #[cfg(test)]
 mod tests;
 mod thumbs;
@@ -100,6 +101,7 @@ impl LookPane {
         root.append(&state.appearance.root);
         root.append(&state.night.root);
         root.append(&state.colour.root);
+        root.append(&state.terminals.root);
         root.append(&state.motion.root);
         root.append(&daylight_group::build());
         root.append(&footer);
@@ -156,6 +158,19 @@ pub const SEARCH: &[Entry] = &[
     row("Night light", "Night light", "A warmer screen after dark", &["night", "night light", "nightlight", "night shift", "blue light", "warm", "gamma", "redshift", "gammastep", "evening"]).keys(&["night_light.enabled", "night_light.schedule"]).toggle("night_light.enabled"),
     row("Night light", "Night warmth", "How warm the night gets, in kelvin", &["colour temperature", "color temperature", "temperature", "kelvin", "warmth", "warm"]).keys(&["night_light.night_k"]).slider("night_light.night_k", 1700.0, 6500.0, 100.0, 0, " K"),
     row("Appearance", "Apps follow the shell's appearance", "Apps switch dark and light with the shell", &["dark mode apps", "light mode apps", "gtk theme", "color scheme", "portal", "libadwaita", "prefer dark"]).keys(&["look.apps_follow"]).toggle("look.apps_follow"),
+    row("Terminal colours", "Alacritty", "Takes the shell's colours, with one line in its config", TERMINAL).keys(&["look.colours_alacritty"]).toggle("look.colours_alacritty"),
+    row("Terminal colours", "foot", "Takes the shell's colours, with one line in its config", TERMINAL).keys(&["look.colours_foot"]).toggle("look.colours_foot"),
+    row("Terminal colours", "Ghostty", "Takes the shell's colours, with one line in its config", TERMINAL).keys(&["look.colours_ghostty"]).toggle("look.colours_ghostty"),
+    row("Terminal colours", "kitty", "Takes the shell's colours, with one line in its config", TERMINAL).keys(&["look.colours_kitty"]).toggle("look.colours_kitty"),
+];
+
+const TERMINAL: &[&str] = &[
+    "terminal colours",
+    "terminal colors",
+    "terminal theme",
+    "palette",
+    "ansi",
+    "color scheme",
 ];
 
 /// [`SEARCH`] without the rows `host` does not have.

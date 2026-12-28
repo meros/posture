@@ -13,8 +13,8 @@ within a list means nothing. Work in progress is in the
 
 **Everyday use**
 - An emoji and character picker that types into the focused window.
-- The full palette exported to terminals and other apps. They get dark or light, the nearest accent, high
-  contrast and reduced motion.
+- The full palette for apps other than terminals. They get dark or light, the nearest accent, high contrast
+  and reduced motion.
 
 **Installation**
 - Distributions other than NixOS.

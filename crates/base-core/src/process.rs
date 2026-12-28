@@ -111,6 +111,55 @@ pub fn is_alive(pid: u32) -> bool {
     unsafe { libc::kill(raw, 0) == 0 }
 }
 
+/// Send `signal` to every process of this user that runs `program` and
+/// expects that signal, and say how many there were. One that does not is
+/// left alone: most signals end such a process.
+pub fn signal_program(program: &str, signal: i32) -> usize {
+    use std::os::unix::fs::MetadataExt as _;
+    // SAFETY: `getuid` has no preconditions and cannot fail.
+    let me = unsafe { libc::getuid() };
+    let Ok(all) = std::fs::read_dir("/proc") else {
+        return 0;
+    };
+    all.flatten()
+        .filter(|entry| {
+            let dir = entry.path();
+            entry.metadata().is_ok_and(|m| m.uid() == me)
+                && std::fs::read_to_string(dir.join("comm"))
+                    .is_ok_and(|comm| program_name(&comm) == program)
+                && std::fs::read_to_string(dir.join("status"))
+                    .is_ok_and(|status| expects(&status, signal))
+        })
+        .filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok())
+        // SAFETY: `kill` takes any pid; a process that is gone is an error.
+        .filter(|pid| unsafe { libc::kill(*pid, signal) } == 0)
+        .count()
+}
+
+/// The program a `/proc/<pid>/comm` names. A Nix wrapper's is
+/// `.kitty-wrapped`, cut at 15 characters.
+fn program_name(comm: &str) -> &str {
+    let name = comm.trim();
+    match name.strip_prefix('.') {
+        Some(wrapped) => wrapped.split("-wrap").next().unwrap_or(wrapped),
+        None => name,
+    }
+}
+
+/// Whether a `/proc/<pid>/status` says that `signal` does not end the
+/// process: it has a handler (`SigCgt`), or holds the signal back to read it
+/// from a file descriptor (`SigBlk`), as kitty does.
+fn expects(status: &str, signal: i32) -> bool {
+    status
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix("SigCgt:")
+                .or_else(|| line.strip_prefix("SigBlk:"))
+        })
+        .filter_map(|mask| u64::from_str_radix(mask.trim(), 16).ok())
+        .any(|mask| mask >> (signal - 1) & 1 == 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,5 +181,37 @@ mod tests {
         assert!(!is_in(&path, "folder"));
         assert!(!is_in(&path, "missing"));
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_program_is_known_in_its_nix_wrapper() {
+        assert_eq!(program_name("kitty\n"), "kitty");
+        assert_eq!(program_name(".kitty-wrapped\n"), "kitty");
+        assert_eq!(program_name(".ghostty-wrappe\n"), "ghostty");
+    }
+
+    #[test]
+    fn a_signal_goes_only_to_a_process_that_expects_it() {
+        assert!(expects("Name:\tx\nSigCgt:\t0000000000000200\n", 10));
+        assert!(!expects("SigCgt:\t0000000000000200\n", 12));
+        assert!(expects(
+            "SigBlk:\t0000000000000200\nSigCgt:\t0000000000000000\n",
+            10
+        ));
+        assert!(!expects("Name:\tx\n", 10));
+
+        // `sleep` does not expect it, so the signal would end it.
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let comm = format!("/proc/{}/comm", child.id());
+        while std::fs::read_to_string(&comm).unwrap().trim() != "sleep" {
+            std::thread::yield_now();
+        }
+        assert_eq!(signal_program("sleep", libc::SIGUSR1), 0);
+        assert!(child.try_wait().unwrap().is_none());
+        child.kill().unwrap();
+        child.wait().unwrap();
     }
 }

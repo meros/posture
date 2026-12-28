@@ -24,6 +24,7 @@ use super::night_group::NightGroup;
 use super::swatches::{Swatch, wallpaper_swatch};
 use posture_ui::thumbnail::Thumbnail;
 
+use super::terminal_group::TerminalGroup;
 use super::thumbs::{THUMB_H, THUMB_W, THUMBS_SHOWN, ThumbEntry};
 use super::wallpaper_group::WallpaperGroup;
 
@@ -32,6 +33,7 @@ pub(super) struct State {
     pub(super) appearance: AppearanceGroup,
     pub(super) night: NightGroup,
     pub(super) colour: ColourGroup,
+    pub(super) terminals: TerminalGroup,
     pub(super) motion: MotionGroup,
     pub(super) status: gtk4::Label,
     /// One thumbnail per path the grid shows, in grid order.
@@ -60,6 +62,7 @@ impl State {
             appearance: AppearanceGroup::build(),
             night: NightGroup::build(),
             colour: ColourGroup::build(),
+            terminals: TerminalGroup::build(),
             motion: MotionGroup::build(),
             status,
             thumbs: RefCell::default(),
@@ -74,6 +77,7 @@ impl State {
         state.appearance.connect(&state);
         state.night.connect(&state);
         state.colour.connect(&state);
+        state.terminals.connect(&state);
         state.motion.connect(&state);
         state
     }
@@ -167,6 +171,7 @@ impl State {
             || settings.daylight.is_some();
         let look = settings.look();
         self.appearance.show(&look);
+        self.terminals.show(&look);
         self.motion.show(&look);
         self.sync_video_rows();
         self.night.show(settings.night_light());

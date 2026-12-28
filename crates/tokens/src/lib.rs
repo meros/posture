@@ -16,6 +16,7 @@
 //! | `tint.rs` | [`Tint`], the wallpaper's hues as an input (§2.2) |
 //! | `scales.rs` | [`scales`]: neutral and accent, 12 steps each (§3.1) |
 //! | `semantic.rs` | [`status`], [`categorical`], [`levels`] (§3.2, §3.3) |
+//! | `terminal.rs` | [`terminal`]: a terminal's ground, text and 16 ANSI colours |
 //! | `backdrop.rs` | [`Backdrop`], [`on_wallpaper`]: ink and halo for text on bare wallpaper; the lock's dimmed backdrop |
 //! | `material.rs` | [`material`] per mode and `glass_body` (§4) |
 //! | `apca.rs` | [`apca`], and the §5 contrast tests |
@@ -33,6 +34,7 @@ pub mod material;
 pub mod motion;
 mod scales;
 mod semantic;
+mod terminal;
 pub mod tint;
 
 pub use apca::apca;
@@ -49,4 +51,5 @@ pub use inputs::{Accent, Contrast, Inputs, Mode, Neutral};
 pub use material::{material, material_at};
 pub use scales::scales;
 pub use semantic::{ON_STATUS, Status, categorical, levels, status};
+pub use terminal::{Terminal, terminal};
 pub use tint::{Palette, Tint};

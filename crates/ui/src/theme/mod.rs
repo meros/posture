@@ -29,6 +29,7 @@
 //! | `paint.rs` | [`Paint`]: the token colours for Cairo |
 //! | `sway.rs` | sway's window borders from the tokens |
 //! | `apps.rs` | the appearance, published to apps through GSettings |
+//! | `terminals.rs` | the colours, written for terminals to include |
 //!
 //! It sits below `crate::glass`: the material is sent through the
 //! callback [`watch`] is given, not by a call up.
@@ -242,6 +243,7 @@ mod paint;
 mod parts;
 pub mod sun;
 mod sway;
+pub mod terminals;
 pub mod wallpaper;
 
 pub use crossfade::ThemeWindow;
