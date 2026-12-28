@@ -5,7 +5,7 @@ use posture_model::store::Look;
 
 use super::choices::{
     on_battery_choices, on_battery_hint, on_battery_index, on_battery_label, speed_index,
-    speed_label,
+    speed_label, thumb_hint,
 };
 
 /// A still offers only what does something to it: no change, or black;
@@ -41,4 +41,16 @@ fn the_speed_ladder_reads_as_multiples_and_finds_the_nearest_rung() {
     assert_eq!(speed_index(4.0), 5);
     assert_eq!(speed_index(1.2), 3);
     assert_eq!(speed_index(1.3), 4);
+}
+
+/// Without mpvpaper a video is never offered as if it would play.
+#[test]
+fn a_video_without_a_player_says_what_is_missing() {
+    use posture_host::Host;
+    assert_eq!(thumb_hint("a.jpg", false, false), "a.jpg");
+    assert_eq!(thumb_hint("a.jpg", true, true), "a.jpg — video wallpaper");
+    assert!(thumb_hint("a.jpg", true, false).contains("needs mpvpaper"));
+    let speed = |host| super::search(host).iter().any(|e| e.title == "Video speed");
+    assert!(speed(Host::FULL));
+    assert!(!speed(Host::BARE));
 }

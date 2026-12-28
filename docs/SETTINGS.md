@@ -48,8 +48,14 @@ to night.
 one in your compositor's config. Reloading that config puts its own picture back; to keep yours, add
 `exec_always posture settings apply` to it.
 
-A picture with a video of the same name beside it (`beach.jpg` and `beach.mp4`) stands for that
-video. Playing it takes a user service named `wallpaper-video.service`, which Posture does not ship.
+The page offers the pictures in `~/Pictures/wallpapers`, a folder you make yourself, and "Browse…"
+takes one from anywhere.
+
+A picture with a video of the same name beside it (`beach.jpg` and `beach.mp4`, `.webm` or `.mkv`)
+stands for that video. Posture plays it with [mpvpaper](https://github.com/GhostNaN/mpvpaper), which
+you install yourself, on NixOS with `environment.systemPackages = [ pkgs.mpvpaper ];`. Pick the
+picture again if it was already chosen. Without mpvpaper the picture shows, and the page says what is
+missing. A video always fills the screen and has no sound.
 
 | Name | Default | Values |
 |---|---|---|

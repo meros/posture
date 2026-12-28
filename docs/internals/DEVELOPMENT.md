@@ -81,6 +81,8 @@ draws on the GPU, and the tools that time frames or count GPU buffers do that by
 - `dev/render-all.sh capture DIR` renders every surface in dark and light over two backdrops, and
   `dev/render-all.sh compare BEFORE AFTER` shows what moved between two such runs.
 - `dev/filmstrip.sh` lays every frame of one transition out as a contact sheet.
+- `dev/video-wallpaper.sh` plays a video wallpaper with the real mpvpaper, under a systemd user manager
+  of its own, and checks what is on the screen through a restart, a crash and a time on battery.
 - `dev/readme-shots.sh` makes the pictures in the README, from invented data.
 
 **To measure something**

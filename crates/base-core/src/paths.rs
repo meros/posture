@@ -9,7 +9,7 @@
 //!
 //! The directories are the bases, without `posture` under them, because
 //! not every caller's file is under that name (the elephant
-//! socket, mpvpaper's socket).
+//! socket).
 //!
 //! A test program gets a home of its own in the temporary folder, whatever
 //! the environment says ([`in_test`]): a test that changes the live settings

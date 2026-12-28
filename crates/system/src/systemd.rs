@@ -257,6 +257,12 @@ impl Transient {
         self
     }
 
+    /// A line of the unit, `Name=value`, for what has no method here.
+    pub fn property(mut self, line: impl Into<String>) -> Self {
+        self.properties.push(line.into());
+        self
+    }
+
     /// The unit's standard output into `path`. Standard error follows it
     /// (systemd's `StandardError=inherit` default).
     pub fn output(mut self, path: &std::path::Path, how: Output) -> Self {
@@ -333,14 +339,14 @@ mod tests {
 
     #[test]
     fn a_verb_names_the_unit_and_queues_only_when_asked() {
-        let u = Unit::user("wallpaper-video.service");
+        let u = Unit::user("posture-wallpaper-video.service");
         assert_eq!(
             u.verb_args(Verb::Restart, true),
-            ["restart", "--no-block", "wallpaper-video.service"]
+            ["restart", "--no-block", "posture-wallpaper-video.service"]
         );
         assert_eq!(
             u.verb_args(Verb::Freeze, false),
-            ["freeze", "wallpaper-video.service"]
+            ["freeze", "posture-wallpaper-video.service"]
         );
         assert_eq!(Manager::User.flag(), Some("--user"));
         assert_eq!(Manager::System.flag(), None);

@@ -11,13 +11,18 @@ use posture_settings_kit::{
     form::{dropdown_row, section_box},
 };
 use posture_system::wallpaper::candidates_dir;
+use posture_ui::ui::Tone;
 
-use super::choices::{on_battery_choices, on_battery_hint, speed_label};
+use super::choices::{NO_PLAYER, on_battery_choices, on_battery_hint, speed_label};
 use super::state::State;
 
 pub(super) struct WallpaperGroup {
     pub(super) root: gtk4::Box,
     pub(super) grid: gtk4::FlowBox,
+    /// Shown while the folder of candidates has no picture in it.
+    pub(super) empty: gtk4::Label,
+    /// Shown over a video that nothing here can play.
+    pub(super) no_player: gtk4::Label,
     pub(super) show_all: gtk4::Button,
     browse: gtk4::Button,
     pub(super) mode: gtk4::DropDown,
@@ -49,14 +54,19 @@ impl WallpaperGroup {
         grid.add_css_class("settings-presets");
         group.append(&grid);
 
+        let folder = candidates_dir()
+            .map(|d| form::pretty_path(&d))
+            .unwrap_or_else(|| "~/Pictures/wallpapers".into());
+        let empty = form::note(&format!("Pictures in {folder} show up here."), Tone::Faint);
+        empty.set_visible(false);
+        group.append(&empty);
+        let no_player = form::note(NO_PLAYER, Tone::Muted);
+        no_player.set_visible(false);
+        group.append(&no_player);
+
         let browse = form::action_button(
             "Browse…",
-            &format!(
-                "Pick an image from anywhere. The grid shows {}.",
-                candidates_dir()
-                    .map(|d| form::pretty_path(&d))
-                    .unwrap_or_else(|| "~/Pictures/wallpapers".into())
-            ),
+            &format!("Pick an image from anywhere. The grid shows {folder}."),
         );
         let show_all_button = form::action_button(
             "Show all",
@@ -93,6 +103,8 @@ impl WallpaperGroup {
         Self {
             root: group,
             grid,
+            empty,
+            no_player,
             show_all: show_all_button,
             browse,
             mode,
@@ -171,7 +183,8 @@ fn browse(button: &gtk4::Button, state: &Rc<State>) {
         .modal(false)
         .filters(&filters)
         .build();
-    if let Some(dir) = candidates_dir() {
+    // Not made yet on a new computer: the dialog then opens where it likes.
+    if let Some(dir) = candidates_dir().filter(|d| d.is_dir()) {
         dialog.set_initial_folder(Some(&gio::File::for_path(dir)));
     }
     let state = state.clone();

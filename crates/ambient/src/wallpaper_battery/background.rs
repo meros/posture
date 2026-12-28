@@ -14,7 +14,7 @@ pub(super) fn black_marker() -> PathBuf {
 
 /// The runtime directory, or glib's answer without one (the cache
 /// directory), which is where these files have always gone.
-pub(super) fn runtime_dir() -> PathBuf {
+fn runtime_dir() -> PathBuf {
     posture_base_core::paths::runtime_dir()
         .or_else(posture_base_core::paths::cache_dir)
         .unwrap_or_else(glib::user_runtime_dir)
