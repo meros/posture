@@ -748,6 +748,7 @@ impl System {
                     .map(|effects| format!("layer_effects \"{ns}\" \"{effects}\""))
             })
             .chain(self.tab_strip(tuning))
+            .chain(self.part(tuning))
             .collect::<Vec<_>>()
             .join("; ")
     }
@@ -806,6 +807,32 @@ impl System {
             .map(|ns| format!("layer_effects \"{ns}\" \"liquid_glass {word}\""))
             .collect::<Vec<_>>()
             .join("; ")
+    }
+
+    /// The glass of the cards that Poise draws itself (`theme::parts`): a
+    /// card's, and like the tab strip's always with a fill of its own. No
+    /// config sets it up, so the push says all of it.
+    pub(crate) fn part(&self, tuning: &Tuning) -> Option<String> {
+        use crate::shell::Namespace;
+        // Beside the bar only, and never on the greeter.
+        self.surfaces.get(Namespace::Bar.as_str())?;
+        let mut card = tuning.clone();
+        // What a surface's own paint would be.
+        let (color, alpha) = posture_tokens::SURFACE_KEY;
+        if tuning.material.fill_rgb().is_none() {
+            card.material.fill_color = color.css();
+        }
+        if tuning.material.fill_alpha < 0.0 {
+            card.material.fill_alpha = alpha;
+        }
+        let bare = System {
+            whole: false,
+            ..self.clone()
+        };
+        let effects = bare.effects(Namespace::Notification.as_str(), &card)?;
+        let name = crate::theme::PART_MATERIAL;
+        let setup = System::setup(name);
+        Some(format!("layer_effects \"{name}\" \"{effects}{setup}\""))
     }
 
     /// Push `material` at the running compositor, stopping a fade in
@@ -936,8 +963,8 @@ fn replay(inputs: posture_tokens::Inputs, on_config: bool) {
     // config knows neither.
     let moved = saved.is_some() || system.clarity != 0.0 || system.frost_scale != 1.0;
     if config_already_shows(on_config && !system.whole, moved, inputs) {
-        // Nothing to send, but a later mode switch fades from it.
-        super::glass_fade::assume(for_mode(Tuning::system(&system), inputs));
+        // A later mode switch fades from it.
+        super::glass_fade::assume(&system, for_mode(Tuning::system(&system), inputs));
         return;
     }
     let tuning = saved.unwrap_or_else(|| Tuning::system(&system));
@@ -1149,7 +1176,7 @@ mod tests {
         assert_eq!(sys.drift(), Vec::<String>::new());
         let cmd = sys.command(&Tuning::system(&sys));
         let blocks: Vec<&str> = cmd.split("layer_effects ").skip(1).collect();
-        assert_eq!(blocks.len(), sys.surfaces.len() + 1);
+        assert_eq!(blocks.len(), sys.surfaces.len() + 2);
         for block in &blocks {
             for effect in [
                 "liquid_glass enable",
@@ -1167,11 +1194,15 @@ mod tests {
         assert!(of("posture-bar").contains("corner_radius 19"));
         assert!(of("session-lock").contains("corner_radius 33"));
         assert!(of("tab-strip").contains("liquid_glass_surface convex_squircle"));
-        assert!(!of("tab-strip").contains("fill_color none"));
+        for drawn_by_poise in ["tab-strip", "posture-part"] {
+            assert!(!of(drawn_by_poise).contains("fill_color none"));
+        }
 
-        let configured = system();
+        let configured = every_glass_surface();
         let cmd = configured.command(&Tuning::system(&configured));
-        assert!(!cmd.contains("fill_key") && !cmd.contains("liquid_glass enable"));
+        let (config_has, _) = cmd.split_once("layer_effects \"posture-part\"").unwrap();
+        assert!(!config_has.contains("fill_key"), "{config_has}");
+        assert!(!config_has.contains("liquid_glass enable"), "{config_has}");
     }
 
     /// The table as the code describes it: what `/etc/posture/glass.json`
@@ -1422,6 +1453,27 @@ mod tests {
         let nix = Tuning::system(&sys).as_nix(&sys);
         assert!(nix.contains("samples = 8;"), "{nix}");
         assert!(nix.contains("surface = \"droplet\";"));
+    }
+
+    /// The glass of Poise's own cards says all of it, also where the config
+    /// sets up every other: that config does not know the name.
+    #[test]
+    fn poises_cards_have_the_glass_of_ours() {
+        let system = every_glass_surface();
+        let part = system.part(&Tuning::system(&system)).unwrap();
+        for effect in [
+            "liquid_glass enable",
+            "liquid_glass_fill_color #",
+            "liquid_glass_bezel",
+        ] {
+            assert!(part.contains(effect), "{effect} missing in {part}");
+        }
+        assert!(!part.contains("fill_alpha -"), "{part}");
+        let greeter = System {
+            surfaces: BTreeMap::new(),
+            ..system
+        };
+        assert!(greeter.part(&Tuning::system(&greeter)).is_none());
     }
 
     /// The lock card's glass follows the mode like every other card.

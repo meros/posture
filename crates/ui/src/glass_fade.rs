@@ -57,6 +57,8 @@ impl Walk {
 }
 
 enum Msg {
+    /// The glass of Poise's own cards alone.
+    Part(Box<(System, Tuning)>),
     /// Turn the glass on, then send the material.
     On(Box<System>),
     /// Turn it off after this long.
@@ -121,7 +123,8 @@ fn serve(rx: &Receiver<Msg>) {
                 Err(RecvTimeoutError::Timeout) => say(&off.0.switch_command(false)),
                 Err(RecvTimeoutError::Disconnected) => return,
             },
-            Msg::Now(push) => run(&push.0, &push.1),
+            Msg::Part(glass) => say(&glass.0.part(&glass.1).unwrap_or_default()),
+            Msg::Now(glass) => run(&glass.0, &glass.1),
             Msg::Fade(walk) => loop {
                 let now = Instant::now();
                 run(&walk.system, &walk.at(now));
@@ -145,9 +148,11 @@ fn serve(rx: &Receiver<Msg>) {
 }
 
 /// The compositor already has `tuning` (the sway config put it there), so a
-/// later fade can start from it without anything being sent.
-pub fn assume(tuning: Tuning) {
-    LAST.with(|l| *l.borrow_mut() = Some(tuning));
+/// later fade can start from it. Only the glass of the cards that Poise draws
+/// is sent: no config knows of it.
+pub fn assume(system: &System, tuning: Tuning) {
+    LAST.with(|l| *l.borrow_mut() = Some(tuning.clone()));
+    let _ = worker().send(Msg::Part(Box::new((system.clone(), tuning))));
 }
 
 /// Turn the glass off, once the cards in front of it are opaque: they fade

@@ -239,12 +239,14 @@ mod fade;
 mod inputs;
 mod locked;
 mod paint;
+mod parts;
 pub mod sun;
 mod sway;
 pub mod wallpaper;
 
 pub use crossfade::ThemeWindow;
 pub use inputs::{Saver, inputs, own_mode, set_solid, theme_file};
+pub use parts::MATERIAL as PART_MATERIAL;
 
 /// Put what the battery saver changes over the Look settings, or take it
 /// away; the shell fades to it the way it fades to a mode chosen in the pane
@@ -385,8 +387,8 @@ pub fn observe_reloads_forever(cb: impl Fn() + 'static) {
 }
 
 /// Follow the inputs for as long as this process lives, and keep what the
-/// compositor draws from them in step: sway's window borders here, and the
-/// glass material through `on_material`, called with the inputs now on
+/// compositor draws from them in step: sway's window borders and the parts
+/// Poise draws itself here, and the glass material through `on_material`, called with the inputs now on
 /// screen whenever the material they make has changed (§4). The caller owns
 /// what "send the material" means (`settings::glass`, which sits above the
 /// theme), so the theme does not reach up into the settings to do it.
@@ -403,7 +405,9 @@ pub fn watch(on_material: impl Fn(posture_tokens::Inputs) + 'static) {
     // The borders are the compositor's and outlive this process, so they are
     // put up at start as well as on every change: a fresh session has the
     // sway config's on them.
-    sway::apply_borders(LOADED.with(|l| *l.borrow()).unwrap_or_else(inputs));
+    let now = LOADED.with(|l| *l.borrow()).unwrap_or_else(inputs);
+    sway::apply_borders(now);
+    parts::apply(now);
     ON_MATERIAL.with(|m| *m.borrow_mut() = Some(Box::new(on_material)));
     locked::on_change(changed);
     posture_model::store::observe_forever(changed);
@@ -414,10 +418,11 @@ pub fn watch(on_material: impl Fn(posture_tokens::Inputs) + 'static) {
     changed();
 }
 
-/// Put the borders back after a `swaymsg reload`, which puts the config's on.
-/// The owner process only, as [`watch`].
+/// Put the borders and the styles of Poise's parts back after a `swaymsg
+/// reload`, which puts the config's on. The owner process only, as [`watch`].
 pub fn reapply_borders() {
     sway::apply_borders(shown());
+    parts::meet();
 }
 
 /// A sender of the glass material, as [`watch`] takes it.
@@ -450,6 +455,7 @@ pub fn changed() {
     }
     if ON_MATERIAL.with(|m| m.borrow().is_some()) {
         sway::apply_borders(now);
+        parts::apply(now);
     }
     // In the same step as the stylesheet, so a sun switch that waited for
     // nobody to be looking moves the apps with the shell. Deferred while
