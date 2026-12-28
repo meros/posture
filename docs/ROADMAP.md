@@ -29,6 +29,8 @@ within a list means nothing. Work in progress is in the
 - **Plugins.** One program can keep its parts consistent because it knows all of them.
 - **Compositors without sway's IPC.** Hyprland and niri have good shells already.
 - **A clipboard history on disk.** Copied passwords would end up in a file.
+- **An overview and a workspace switcher.** Poise has both, made of the real windows. A shell could only
+  draw copies.
 - **Weather, calendar and agenda.** They need regular network access, which Posture avoids.
 - **A count of unread notifications, or a row of quick settings, on the bar.** It counts unread messages
   only for chat apps, shows state that needs you, and is otherwise still. [Its rules](internals/BAR.md) explain why.

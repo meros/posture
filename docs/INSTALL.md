@@ -17,7 +17,7 @@ session in the login screen until you trust the new one.
 | Intel graphics | The reference platform |
 | AMD and NVIDIA graphics | Unverified |
 | Poise | Everything, including glass and transitions |
-| sway | Supported, without glass or transitions; cards are plain and opaque. Volume and brightness keys and screen sharing are unverified |
+| sway | Supported, without glass, transitions or the `Super+Tab` switcher; cards are plain and opaque. Volume and brightness keys and screen sharing are unverified |
 | SwayFX and others with sway's IPC | Unverified. No glass; cards are plain and opaque |
 | niri, Hyprland, GNOME, KDE | Not supported |
 
@@ -122,14 +122,15 @@ swayidle those are the events `lock` and `before-sleep`, and both can run `postu
 | Key | What it does |
 |---|---|
 | `Super+Space`, `Super+D` | Open the [launcher](LAUNCHER.md) |
-| `Super+Tab` | Go to the workspace you came from. Hold `Super` and press `Tab` again to go further back |
+| `Super+Tab` | On Poise: go to the workspace you came from. Hold `Super` and press `Tab` again to go further back |
 | Volume, mute and brightness keys | Change volume and brightness, also on the lock screen |
 | `Print` | Take a screenshot: drag a region, or press `Enter` for the whole screen |
 | `Super+Ctrl+L` | Lock |
 | `Super+Shift+E` | Log out, after a question |
 | `Super+F1` | Show or hide the list of keys |
 
-The module writes them to `/etc/sway/config.d/posture.conf` and `/etc/poise/config.d/posture.conf`.
+The module writes them to `/etc/sway/config.d/posture.conf` and `/etc/poise/config.d/posture.conf`. The
+keys for what only Poise has, such as `Super+Tab`, come from a second file, `posture-poise.conf`.
 [COMMANDS.md](COMMANDS.md) has what else you can bind.
 
 ## Check the lock before you need it
@@ -225,4 +226,5 @@ distribution's PAM.
 To package Posture for one, build it with Cargo and copy `posture` and `posture-idle` from
 `target/release` to `PREFIX/bin`. Then run `dist/install.sh PREFIX`, which adds the user services, the keys and the short commands. The system has to provide a PAM service named
 `posture-lock`, polkit, and the fonts Ubuntu Sans Nerd Font, Ubuntu Sans and JetBrains Mono. Include
-`PREFIX/share/posture/sway/posture.conf` in the compositor's config for the keys.
+`PREFIX/share/posture/sway/posture.conf` in the compositor's config for the keys, and on Poise also
+`posture-poise.conf` beside it.

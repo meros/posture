@@ -111,7 +111,7 @@ cost nothing.
 | Compositor | What you get |
 | --- | --- |
 | [Poise](https://github.com/meros/poise) | Everything |
-| sway | Everything but glass, compositor-drawn transitions, private windows and the wallpaper behind the lock screen. Volume and brightness keys and screen sharing are [unverified](docs/INSTALL.md#what-you-need) |
+| sway | Everything but glass, compositor-drawn transitions, the `Super+Tab` switcher, private windows and the wallpaper behind the lock screen. Volume and brightness keys and screen sharing are [unverified](docs/INSTALL.md#what-you-need) |
 | SwayFX and others with sway's IPC | As sway, where the needed protocols exist. [Unverified](docs/INSTALL.md#what-you-need) |
 | Hyprland, niri, GNOME, KDE | Not supported |
 
@@ -138,7 +138,7 @@ service exists. It does not test your password.
 | Key | What it does |
 | --- | --- |
 | `Super+Space`, `Super+D` | Launcher |
-| `Super+Tab` | Back through your workspaces |
+| `Super+Tab` | Back through your workspaces, on Poise |
 | `Super+F1` | Every key that works |
 | `Print` | Screenshot |
 | `Super+Ctrl+L` | Lock |

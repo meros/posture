@@ -504,7 +504,7 @@ settings address a surface by it. A new surface adds a variant and states its gl
 | thin | `Bar`, `Osd`, `FaceCue`, `Label` |
 | lock | `SessionLock`: the lock's surfaces, which have no layer namespace |
 | the greeter compositor's own | `Greeter` |
-| none | `Jump`, `Screenshot`, `PinSpot`, `LockWarm`, `MotionProbe`, `WallpaperCurtain`, `HelmVeil` |
+| none | `Screenshot`, `PinSpot`, `LockWarm`, `MotionProbe`, `WallpaperCurtain`, `HelmVeil` |
 
 The strings are in `crates/ui/src/shell/namespace.rs`; most are `posture-` and the name.
 

@@ -1,8 +1,8 @@
 # Live pictures
 
 Pins, the bar's peek, the Helm's window results, the Displays page and the share chooser show windows
-and screens live. This page explains where the pictures come from and how they stay cheap. Super+Tab
-is not part of it: there the compositor draws the real windows.
+and screens live. This page explains where the pictures come from and how they stay cheap. `Super+Tab` is
+not part of it: that is Poise's own switcher, which draws the real windows.
 
 There are two ways to get a picture. Under Poise, the compositor draws the window inside our surface.
 Everywhere else Posture captures it.

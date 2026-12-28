@@ -80,7 +80,7 @@ bindsym Mod4+1 workspace number 1
 bindsym Mod4+2 workspace number 2
 bindsym Mod4+3 workspace number 3
 bindsym Mod4+space nop posture toggle
-bindsym --no-repeat Mod4+Tab exec posture jump step
+bindsym --no-repeat Mod4+Tab poise_workspace_switcher next
 bindsym Print exec posture screenshot region
 KEYS
 export PSTR_KEYBINDS_FROM="$W/keys"
@@ -90,8 +90,6 @@ for t in dark light; do
 done
 # On the GPU: in software the page has no live picture of the screen.
 shot displays panel dark POSTURE_PANEL_QUERY=:monitor POSTURE_PANEL_ACTIVATE=900 PSTR_SETTLE=2 PSTR_GPU=1
-# Under SwayFX: an offscreen Poise shows no live pictures of windows.
-shot switcher jump dark PSTR_COMPOSITOR=sway PSTR_BEFORE= PSTR_JUMP_APP="alacritty -e $W/left"
 shot keybinds keybinds dark
 shot notifications notifications dark
 shot calc panel dark POSTURE_PANEL_QUERY="=(1920/16)*9"
@@ -102,7 +100,7 @@ shot power preview:power light POSTURE_PREVIEW_POWER=charging
 shot polkit preview:polkit light POSTURE_PREVIEW_POLKIT_STATE=fp,prompt
 wait
 
-for n in displays switcher keybinds; do crop $n $n 2880x1800+0+0 1600; done
+for n in displays keybinds; do crop $n $n 2880x1800+0+0 1600; done
 crop notifications notifications 1200x915+1680+0 800
 crop calc calc 1120x840+880+560 700
 crop osd osd 1400x746+740+1054 700

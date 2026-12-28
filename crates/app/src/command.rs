@@ -18,7 +18,6 @@ pub enum PanelCommand {
     /// process started). The same as [`PanelCommand::Activate`], named.
     Toggle,
     Launcher,
-    Jump(JumpAction),
     /// `label …`: the rest of the words, for `posture_label`.
     Label(Vec<String>),
     Pin(PinAction),
@@ -41,17 +40,6 @@ pub enum PanelCommand {
     BadOsd(Vec<String>),
     /// A word the panel does not know. It activates, as no word does.
     Unknown(String),
-}
-
-/// `jump …`: Super+Tab and the keys of sway's `posture-jump` mode.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum JumpAction {
-    Step,
-    StepBack,
-    /// From the mode, which holds `Super+Escape` and `Super+p` while the
-    /// card is up.
-    Cancel,
-    Pin,
 }
 
 /// `pin …`.
@@ -87,12 +75,6 @@ impl PanelCommand {
         };
         match word {
             "launcher" => PanelCommand::Launcher,
-            "jump" => PanelCommand::Jump(match arg(1) {
-                Some("step-back") => JumpAction::StepBack,
-                Some("cancel") => JumpAction::Cancel,
-                Some("pin") => JumpAction::Pin,
-                _ => JumpAction::Step,
-            }),
             "label" => PanelCommand::Label(words[1..].to_vec()),
             "pin" => PanelCommand::Pin(match arg(1) {
                 Some("region") => arg(2)
@@ -149,14 +131,6 @@ mod tests {
         assert_eq!(parse(""), PanelCommand::Activate);
         assert_eq!(parse("toggle"), PanelCommand::Toggle);
         assert_eq!(parse("launcher"), PanelCommand::Launcher);
-        assert_eq!(parse("jump"), PanelCommand::Jump(JumpAction::Step));
-        assert_eq!(
-            parse("jump step-back"),
-            PanelCommand::Jump(JumpAction::StepBack)
-        );
-        assert_eq!(parse("jump cancel"), PanelCommand::Jump(JumpAction::Cancel));
-        assert_eq!(parse("jump pin"), PanelCommand::Jump(JumpAction::Pin));
-        assert_eq!(parse("jump what"), PanelCommand::Jump(JumpAction::Step));
         assert_eq!(
             parse("label show 3"),
             PanelCommand::Label(vec!["show".into(), "3".into()])

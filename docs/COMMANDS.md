@@ -26,7 +26,6 @@ These go to the shell that is already running.
 | `posture toggle` | Open or close the launcher |
 | `posture launcher` | Open the [launcher](LAUNCHER.md) |
 | `posture page :bt` | Open a page of the panel or the settings by its [prefix](LAUNCHER.md#pages) |
-| `posture jump [step\|step-back]` | The `Super+Tab` switcher, one workspace back or forward |
 | `posture keybinds [show\|hide]` | The list of keys. Without a word, show or hide it |
 | `posture screenshot [region\|window\|screen]` | Take a screenshot. `region` is the default |
 | `posture screenshot pick` | Pick a colour from the screen |

@@ -88,8 +88,7 @@ pub const GRID: usize = 4;
 
 /// Where text stands on the wallpaper with no card behind it: the middle
 /// two rows and columns. The lock's clock, date and switch-user button are
-/// one centred column (`lock::ui`), and the switcher's caption sits under
-/// its middle workspace (`jump`); a single region keeps one tone for all of
+/// one centred column (`lock::ui`); a single region keeps one tone for all of
 /// them, and pooling the four cells counts the brightest part of it.
 pub const TEXT_ROWS: std::ops::RangeInclusive<usize> = 1..=2;
 pub const TEXT_COLS: std::ops::RangeInclusive<usize> = 1..=2;

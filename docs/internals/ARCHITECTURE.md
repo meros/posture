@@ -18,7 +18,7 @@ flowchart LR
   L["posture lock"]
   P["posture polkit-agent"]
   X["posture crash-report"]
-  K["posture osd, jump, page ..."]
+  K["posture osd, pin, page ..."]
   C <-->|"sway IPC, layer-shell"| S
   K -->|D-Bus| S
   C -->|"idle time"| I
@@ -30,14 +30,14 @@ flowchart LR
 
 | Process | Started by | Why it is separate |
 |---|---|---|
-| `posture` | `posture.service` | The shell: bar, panel, settings, notifications, volume card, Super+Tab |
+| `posture` | `posture.service` | The shell: bar, panel, settings, notifications, volume card |
 | `posture idle` | `posture-idle.service` | Dims, locks and suspends, whatever state the shell is in. It becomes `posture-idle`, a program without GTK, to stay small |
 | `posture lock` | the idle manager, or a key | Holds the session lock. A fault in the shell must not unlock the screen |
 | `posture polkit-agent` | `posture-polkit-agent.service` | Asks for your password when a program wants administrator rights |
 | `posture greet` | greetd | The login screen, before anybody has a session |
 | `posture crash-report` | `posture-crash-report.service`, when the shell fails | Saves a report on this computer |
 
-Most other commands (`posture osd`, `posture jump`, `posture page :bt`) start, hand their words to
+Most other commands (`posture osd`, `posture pin`, `posture page :bt`) start, hand their words to
 the running shell over D-Bus, and end. `dmenu` and `share` do the same over a socket, and draw a
 window themselves when no shell answers. [COMMANDS.md](../COMMANDS.md) lists them all.
 
@@ -79,7 +79,7 @@ dependency that points the other way (`crates/posture/tests/layering.rs`).
    screen is made of.
 2. **Services:** sound, network, screens, notifications. They know nothing of what is drawn. Only
    `ambient`, which fades the wallpaper on battery, uses GTK.
-3. **Features:** Super+Tab, screenshots, lock screen, idle, password card.
+3. **Features:** pins, live pictures, screenshots, lock screen, idle, password card.
 4. **Settings:** the launcher, and the settings window with its panes. No pane uses another.
 5. **Surfaces:** bar, panel, volume card, and `app`, which puts the shell together.
 

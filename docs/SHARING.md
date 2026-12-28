@@ -41,7 +41,7 @@ screen, a plain area takes its place, both in the chooser's picture and in the s
 
 While a window is private, Posture tells Poise which of its own surfaces never show a picture of a
 window. The bar is one of them and stays in the share. Surfaces that can show one, such as
-`Super+Tab`, pins, the bar's menus, notifications and the panel, are left out once Posture has such a
+Pins, the bar's menus, notifications and the panel, are left out once Posture has such a
 picture. To keep notifications out always, add this to Poise's config:
 
 ```

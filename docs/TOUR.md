@@ -22,13 +22,10 @@ shows a live picture of it. App tray icons, media, battery and the clock are on 
 
 <img src="screenshots/bar.webp" width="480" alt="The right end of the bar in dark and in light mode">
 
-## The workspace switcher
+## Pins
 
-`Super+Tab` goes back through the workspaces you came from. Hold `Super` and press `Tab` again to go
-further, then let go to land on the one in the middle. On Poise these are the workspaces themselves,
-moved and scaled by the compositor, so everything in them keeps running as you pass by.
-
-<img src="screenshots/switcher.webp" width="100%" alt="The workspace switcher: one workspace large in the middle, the next ones at the edges of the screen">
+Keep a workspace, or a part of a window, in sight as a small live picture in a corner of the screen:
+`posture pin` pins the workspace you are on, and `posture pin region` a part of a window.
 
 ## Notifications
 

@@ -1,8 +1,8 @@
 //! Text on bare wallpaper (docs/internals/design-system.md §3.3, "on wallpaper"): the
 //! ink and the halo, chosen from what the wallpaper is behind the text.
 //!
-//! The lock screen's switch-user button, the greeter's users and the
-//! switcher's caption stand on the wallpaper with no card behind them (the
+//! The lock screen's switch-user button and the greeter's users
+//! stand on the wallpaper with no card behind them (the
 //! lock's clock and date sit on a glass plate instead). White ink with
 //! a dark halo reads on a dark image and turns into white on white on a
 //! bright one, in either mode: the mode does not change the wallpaper. So
