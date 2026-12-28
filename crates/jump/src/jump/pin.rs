@@ -205,7 +205,7 @@ fn publish(names: Vec<String>) {
 pub fn go(workspace: &str) {
     posture_base_core::sway::ipc::run_command(&format!(
         "workspace {}",
-        poise_pins::quoted(workspace)
+        posture_base_core::sway::workspace::quoted(workspace)
     ));
 }
 

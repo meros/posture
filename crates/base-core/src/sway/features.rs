@@ -24,6 +24,11 @@ impl Features {
         self.0.as_ref().is_some_and(|names| names.contains(name))
     }
 
+    /// There is a list: this is a Poise, and not sway.
+    pub fn listed(&self) -> bool {
+        self.0.is_some()
+    }
+
     /// There is a list and `name` is not in it. Without a list nobody knows.
     pub fn denies(&self, name: &str) -> bool {
         self.0.as_ref().is_some_and(|names| !names.contains(name))
@@ -88,5 +93,12 @@ mod tests {
 
         let sway = Features::from_version(&serde_json::json!({"human_readable": "1.12"}));
         assert!(!sway.has("liquid_glass") && !sway.denies("liquid_glass"));
+    }
+
+    #[test]
+    fn only_a_list_says_that_this_is_poise() {
+        let from = |v| Features::from_version(&v).listed();
+        assert!(from(serde_json::json!({ "poise_features": [] })));
+        assert!(!from(serde_json::json!({ "human_readable": "1.11" })));
     }
 }

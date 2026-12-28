@@ -121,9 +121,13 @@ pub fn switch_command(num: i32, name: &str) -> String {
     if num >= 0 {
         format!("workspace number {num}")
     } else {
-        let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
-        format!("workspace \"{escaped}\"")
+        format!("workspace {}", quoted(name))
     }
+}
+
+/// `text` as one word of a command, whatever is in it.
+pub fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 #[cfg(test)]
@@ -183,6 +187,11 @@ mod tests {
             switch_command(-1, "we\"ird\\ws"),
             "workspace \"we\\\"ird\\\\ws\""
         );
+    }
+
+    #[test]
+    fn a_quoted_text_is_one_word() {
+        assert_eq!(quoted("3: a \"b\" \\c"), r#""3: a \"b\" \\c""#);
     }
 
     #[test]

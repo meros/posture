@@ -425,6 +425,7 @@ mod tests {
 
     fn ws(num: i32, name: &str) -> WorkspaceInfo {
         WorkspaceInfo {
+            id: 0,
             num,
             name: name.into(),
             output: "eDP-1".into(),
