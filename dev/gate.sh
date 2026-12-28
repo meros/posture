@@ -19,11 +19,20 @@
 # the frame times, also the one that is installed. The frame times are here
 # because a stutter once reached the session with every test green.
 #
+#   dev/gate.sh --here   the same without the leak soak, for a commit of main
+#                        whose Main run passed: that ran it on the package
+#
 # Everything runs in nested headless sways, never in the session. About five
 # minutes. Exit 1 when a measurement failed. One that cannot be taken here
 # (no GPU) is named, and is not a pass: exit 2.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 2
+here=""
+case "${1:-}" in
+  "") ;;
+  --here) here=1 ;;
+  *) echo "usage: dev/gate.sh [--here]" >&2; exit 2 ;;
+esac
 
 # Measured outside the dev shell, as the installed program runs. Another
 # project's shell may have left its libraries.
@@ -71,7 +80,16 @@ calm() {
   done
 }
 # nix develop for notify-send; the session's sway stays on PATH.
-if timeout 600 nix develop -c dev/leak-soak.sh --bin "$bin" --reps 10 --split 2>&1 | tail -n 30; then
+if [ -n "$here" ]; then
+  # Asked of GitHub, not believed: a changed tree or another commit is no pass.
+  sha="$(git rev-parse HEAD)"
+  if [ -z "$(git status --porcelain)" ] && [ -n "$(gh run list --workflow main.yml --branch main \
+    --commit "$sha" --status success --limit 1 --json url --jq '.[].url')" ]; then
+    echo "gate: leak soak: passed on GitHub"
+  else
+    echo "gate: leak soak: no Main run passed on $sha; run without --here"; failed=1
+  fi
+elif timeout 600 nix develop -c dev/leak-soak.sh --bin "$bin" --reps 10 --split 2>&1 | tail -n 30; then
   echo "gate: leak soak: good"
 else
   echo "gate: leak soak: FAILED"; failed=1

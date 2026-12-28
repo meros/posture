@@ -1,10 +1,7 @@
 # What takes longer than a pull request should wait: the Nix package, the
-# leak soak against it (docs/internals/LEAKS.md), and a computer that installs Posture
-# as docs/INSTALL.md says. Runs on main, and by hand on any branch.
-#
-# On the owner's own computer, which has Nix and keeps what it built. Never
-# add `pull_request` here: this repository is public, and a stranger's code
-# must not run there. That computer also refuses such a job by itself.
+# leak soak against it (docs/internals/LEAKS.md), and computers that install Posture
+# as docs/INSTALL.md says, alone and with Poise. Beside each other, so the slowest one
+# is the wait. Runs on main, and by hand on any branch.
 name: Main
 
 on:
@@ -21,40 +18,150 @@ concurrency:
 
 jobs:
   package:
-    runs-on: [self-hosted, meros-server]
-    # It may first wait for Poise's job: that computer builds one at a time.
-    timeout-minutes: 210
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - &nix
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # Every crate is a derivation of its own, named by all that goes into it. So a
+      # crate from an earlier run is the same one, or it is not used.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/crates
+          key: crates-${{ hashFiles('flake.lock', 'Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            crates-${{ hashFiles('flake.lock', 'Cargo.lock') }}-
+            crates-
       - name: Package
-        run: nix build --print-build-logs .#posture
-      - name: Leak soak
-        run: nix build --print-build-logs .#checks.x86_64-linux.soak
-      # Both trials run their machine outside of Nix, to keep the pictures of
-      # a run that failed.
-      - name: Install test
-        if: ${{ !cancelled() }}
-        timeout-minutes: 60
         run: |
-          mkdir -p "$RUNNER_TEMP/trials/install"
-          TMPDIR="$(mktemp -d)"
-          export TMPDIR
-          # The machine's disk: this computer is not thrown away after the run.
-          trap 'rm -rf "$TMPDIR"' EXIT
+          dev/ci-store.sh load ~/crates/store
+          nix build --no-link --print-build-logs .#posture
+      - name: Pack it for the jobs below
+        run: nix build --no-link --print-out-paths .#posture | xargs dev/ci-store.sh save ~/package/store
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: ~/package
+          retention-days: 1
+          compression-level: 0
+      - name: Pack the crates for the next run
+        if: github.ref == 'refs/heads/main'
+        run: |
+          drv="$(nix eval --raw .#posture.drvPath)"
+          nix-store --query --requisites "$drv" | grep -E -- '-rust_[^/]*\.drv$' \
+            | xargs nix-store --query --outputs | while read -r out; do
+              [[ ! -e "$out" ]] || echo "$out"
+            done | xargs dev/ci-store.sh save ~/crates/store
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/crates
+          key: crates-${{ hashFiles('flake.lock', 'Cargo.lock') }}-${{ github.sha }}
+
+  soak:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *nix
+      - &fetch
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: ~/package
+      - &load
+        run: dev/ci-store.sh load ~/package/store
+      # All of the flake's checks, so that a new one is never left out.
+      - run: nix flake check --print-build-logs
+
+  # Both trials run their machine outside of Nix, to keep the pictures of
+  # a run that failed.
+  install:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *nix
+      - *fetch
+      - *load
+      - name: Install test
+        run: |
+          mkdir -p "$RUNNER_TEMP/trials"
           driver="$(nix build --no-link --print-out-paths --print-build-logs .#install-test.driver)"
-          "$driver/bin/nixos-test-driver" --output_directory "$RUNNER_TEMP/trials/install"
-      # With the newest Poise.
-      - name: Poise and Posture together
-        if: ${{ !cancelled() }}
-        timeout-minutes: 60
-        run: dev/pair-test.sh "$RUNNER_TEMP/trials/pair"
-      - name: Pictures of each step
+          "$driver/bin/nixos-test-driver" --output_directory "$RUNNER_TEMP/trials"
+      - &pictures
+        name: Pictures of each step
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: trials
+          name: trials-${{ github.job }}
           path: ${{ runner.temp }}/trials
           if-no-files-found: ignore
           retention-days: 7
+
+  # With the newest Poise, which is built beside our package.
+  poise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      flake: ${{ steps.poise.outputs.flake }}
+    steps:
+      - *checkout
+      - *nix
+      - id: poise
+        name: Which Poise
+        run: |
+          flake="$(nix flake metadata --json github:meros/poise | jq -r .url)"
+          drv="$(nix eval --raw "$flake#release-dependencies.drvPath")"
+          printf 'flake=%s\nkey=%s\n' "$flake" "$(basename "$drv" .drv)" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: kept
+        with:
+          path: ~/kept
+          key: poise-${{ steps.poise.outputs.key }}
+      - name: Package
+        env:
+          FLAKE: ${{ steps.poise.outputs.flake }}
+        run: |
+          dev/ci-store.sh load ~/kept/store
+          nix build --no-link --print-build-logs "$FLAKE#poise"
+          nix build --no-link --print-out-paths "$FLAKE#poise" | xargs dev/ci-store.sh save ~/package/store
+          [[ -d ~/kept ]] || nix build --no-link --print-out-paths "$FLAKE#release-dependencies" \
+            | xargs dev/ci-store.sh save ~/kept/store
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: poise
+          path: ~/package
+          retention-days: 1
+          compression-level: 0
+      - if: github.ref == 'refs/heads/main' && steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/kept
+          key: ${{ steps.kept.outputs.cache-primary-key }}
+
+  pair:
+    name: Poise and Posture together
+    needs: [package, poise]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - *checkout
+      - *nix
+      - *fetch
+      - *load
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: poise
+          path: ~/poise
+      - run: dev/ci-store.sh load ~/poise/store
+      - run: dev/pair-test.sh "$RUNNER_TEMP/trials"
+        env:
+          POISE_FLAKE: ${{ needs.poise.outputs.flake }}
+      - *pictures
