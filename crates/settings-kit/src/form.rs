@@ -83,6 +83,13 @@ pub fn text_line(widget: &impl IsA<gtk4::Widget>) {
     widget.add_css_class("settings-text-line");
 }
 
+/// Put `buttons`, the last thing in a group, on the text line, and as far
+/// from the group's foot as from its side.
+pub fn end_buttons(buttons: &gtk4::Box) {
+    text_line(buttons);
+    buttons.add_css_class("settings-end-buttons");
+}
+
 /// A sentence in a group: what an empty list says, a warning, what a state
 /// means. On the text line. `Faint` explains, `Muted` states.
 pub fn note(text: &str, tone: Tone) -> gtk4::Label {

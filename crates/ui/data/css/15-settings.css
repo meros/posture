@@ -23,7 +23,13 @@
     padding-right: var(--space-4);
 }
 
-.settings-search {
+/* In the card's corner, so a row tall like every fill there: a 40px capsule
+   at the card gutter is concentric with --radius-card, and its focus ring
+   with it (§3.6). Its text stays at body size, unlike a field-large's: the
+   pane is what this surface is for, not the search. The element is named
+   (a search entry's node is an `entry`) to outrank the field's own height. */
+entry.ui-entry.settings-search {
+    min-height: var(--row-height);
     margin-bottom: var(--space-2);
 }
 
@@ -46,9 +52,10 @@
 }
 
 /* The pane's name over it, where a tab strip used to be, on the text
-   line. */
+   line, and centred on the search field beside it. */
 .settings-title {
-    padding: 0 var(--space-4) var(--space-3);
+    min-height: var(--row-height);
+    padding: 0 var(--space-4);
 }
 
 /* A group's fills and controls sit --space-2 in from its edge: a 32px
@@ -192,8 +199,21 @@
     margin: var(--space-2) var(--space-3);
 }
 
+/* Buttons that end a group on the text line, --space-4 in from its side:
+   they keep --space-2 more from its foot, so they stand about as far from
+   both and not in the corner (§3.6). */
+.settings-end-buttons {
+    padding-bottom: var(--space-2);
+}
+
 .displays-chips {
     padding-top: var(--space-2);
+}
+
+/* The output's name and its Rename: a 24px button at the row's end, so it
+   stands where a switch does, --space-3 from the side and from the top. */
+.displays-head {
+    padding: var(--space-2) var(--space-2) 0 0;
 }
 
 /* ── Quality (crates/settings-quality/src/lib.rs) ──

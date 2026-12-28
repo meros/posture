@@ -250,7 +250,8 @@ Every pane sets its text on the same lines (`form.rs`, `crates/ui/data/css/15-se
 | Number beside a slider | caption, muted, mono | `value_label` |
 
 A pane sets no inset itself. Words placed straight into a group come from `form::note`, and anything
-else that starts where words do goes through `form::text_line`. The test
+else that starts where words do goes through `form::text_line`. Buttons on the text line that end a
+group go through `form::end_buttons`, which keeps them as far from its foot as from its side. The test
 `words_start_on_one_line_and_values_end_on_one` measures the lines.
 
 ## The Displays pane
