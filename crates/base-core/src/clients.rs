@@ -120,7 +120,7 @@ fn with_clients<R>(f: impl FnOnce(&[&'static Client]) -> R) -> R {
 /// settings, and an entry that stays the same is not made again.
 pub fn set(list: Vec<Client>) -> bool {
     let mut clients = CLIENTS.write().unwrap_or_else(|e| e.into_inner());
-    if clients.iter().map(|c| *c).eq(list.iter()) {
+    if clients.iter().copied().eq(list.iter()) {
         return false;
     }
     let next = list
