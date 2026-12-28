@@ -435,7 +435,7 @@ impl IdlePane {
         );
         let (footer, status) = form::reset_footer(
             &reset,
-            "The timers as the `idle` attrset of theme/settings.nix, for promoting a keeper into the Nix side by hand.",
+            "These settings as a NixOS option, to make them the defaults of this computer.",
             &["idle"],
         );
 

@@ -181,7 +181,7 @@ impl LauncherPane {
         );
         let (footer, status) = form::reset_footer(
             &reset,
-            "The launcher section as theme/settings.nix holds it.",
+            "The launcher settings as a NixOS option, to make them the defaults of this computer.",
             &["launcher"],
         );
 

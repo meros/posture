@@ -395,9 +395,11 @@ both:
 - **Frost** multiplies the mode's frost.
 - Profile, refraction, dispersion, highlight and bevel are one material in both modes.
 
-A compositor without glass gets `--neutral-4` cards with a `--border-strong` edge. A system can ship
-its own material and surface table in `/etc/posture/glass.json`; Posture then compares that table
-with its own on load and reports where they differ (`glass::System::drift`).
+A compositor without glass gets `--neutral-4` cards with a `--border-strong` edge. A system can change
+the shipped material in `/etc/posture/glass.json` (`programs.posture.glass`), and Posture still sets up
+the compositor. A file that also has the `surfaces` table says that the compositor's own config sets
+up the glass; Posture then compares that table with its own on load and reports where they differ
+(`glass::System::drift`).
 
 ## 5. Contrast
 

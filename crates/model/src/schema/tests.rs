@@ -116,7 +116,7 @@ fn the_input_section_sets_by_key_and_exports_a_nix_list() {
     .unwrap();
     s.set("input.touchpad_tap", Value::Bool(true)).unwrap();
     assert_eq!(s.input().touchpad_tap, Some(true));
-    let nix = s.section_as_nix("input").unwrap();
+    let nix = s.as_nix(&["input"]).unwrap();
     assert!(
         nix.contains(r#"  layouts = [ "se" "us(dvorak)" ];"#),
         "{nix}"
@@ -294,18 +294,40 @@ fn reset_drops_one_section_or_all() {
 }
 
 #[test]
-fn the_nix_export_is_the_section_as_settings_nix_holds_it() {
+fn the_nix_export_is_the_nixos_option() {
     let mut s = Settings::default();
     s.set("bar.clock_date", serde_json::json!(true)).unwrap();
-    let nix = s.section_as_nix("bar").unwrap();
-    assert!(nix.contains("bar = {\n"), "{nix}");
-    assert!(nix.contains("  clock_24h = true;\n"), "{nix}");
-    assert!(nix.contains("  clock_date = true;\n"), "{nix}");
-    assert!(nix.ends_with("};\n"));
-    let nix = s.section_as_nix("idle").unwrap();
-    assert!(nix.contains("  dim_after_s = 240;\n"), "{nix}");
-    assert!(s.section_as_nix("wallpaper").is_none());
-    assert_eq!(nix_literal(&serde_json::json!("a\"b")), "\"a\\\"b\"");
+    let nix = s.as_nix(&["keys"]).unwrap();
+    assert_eq!(
+        nix,
+        "programs.posture.settings = {\n  keys = {\n    brightness_step = 5;\n    \
+         volume_boost = true;\n    volume_step = 5;\n  };\n};\n"
+    );
+    // Several sections are one option, in the order asked for.
+    let nix = s.as_nix(&["bar", "idle"]).unwrap();
+    assert_eq!(nix.matches("programs.posture.settings").count(), 1);
+    assert!(nix.contains("\n    clock_date = true;\n"), "{nix}");
+    assert!(nix.contains("\n  };\n  idle = {\n"), "{nix}");
+    assert!(nix.contains("\n    dim_after_s = 240;\n"), "{nix}");
+    assert!(s.as_nix(&["wallpaper"]).is_none());
+    assert!(s.as_nix(&["bar", "no-such-section"]).is_none());
+}
+
+#[test]
+fn a_nix_value_is_one_nix_reads_back() {
+    use serde_json::json;
+    let nix = |v| nix_literal(&v, 0);
+    assert_eq!(nix(json!("a\"b")), r#""a\"b""#);
+    assert_eq!(nix(json!(r"a\${b}")), r#""a\\\${b}""#);
+    assert_eq!(nix(json!([])), "[ ]");
+    // `[ 0 -5 ]` is a syntax error in Nix.
+    assert_eq!(nix(json!([0, -5])), "[ 0 (-5) ]");
+    assert_eq!(nix(json!(-5)), "-5");
+    assert_eq!(
+        nix(json!([{"name": "desk", "outputs": [{"position": [0, -5]}]}])),
+        "[\n  {\n    name = \"desk\";\n    outputs = [\n      {\n        \
+         position = [ 0 (-5) ];\n      }\n    ];\n  }\n]"
+    );
 }
 
 /// 21:30–07:00, the shape the window is for: it wraps midnight, it is

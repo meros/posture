@@ -394,17 +394,16 @@ pub fn footer(buttons: &[&gtk4::Button]) -> (gtk4::Box, gtk4::Label) {
     (footer, status)
 }
 
-/// "Copy as Nix": `render` on click, into the clipboard, and `done` on the
-/// status line to say where to paste it. The place is a file of the
-/// nixos-config, so the button shows only on a machine that has one.
+/// "Copy as Nix": `render` on click, into the clipboard, and the status line
+/// says where to paste it. What it copies is an option of Posture's NixOS
+/// module, so the button shows on NixOS and nowhere else.
 pub fn copy_button(
     status: &gtk4::Label,
     hint: &str,
-    done: &'static str,
     render: impl Fn() -> Option<String> + 'static,
 ) -> gtk4::Button {
     let button = action_button("Copy as Nix", hint);
-    button.set_visible(posture_host::Host::here().nx);
+    button.set_visible(posture_host::Host::here().nixos);
     let status = status.clone();
     button.connect_clicked(move |_| {
         let Some(text) = render() else {
@@ -413,27 +412,12 @@ pub fn copy_button(
         match gtk4::gdk::Display::default() {
             Some(display) => {
                 display.clipboard().set_text(&text);
-                status.set_text(done);
+                status.set_text("Copied. Paste it into your NixOS configuration");
             }
             None => log::warn!("settings: no display, cannot reach the clipboard"),
         }
     });
     button
-}
-
-/// [`copy_button`] for a settings section, which pastes into
-/// `theme/settings.nix`.
-pub fn copy_nix_button(
-    status: &gtk4::Label,
-    hint: &str,
-    render: impl Fn() -> Option<String> + 'static,
-) -> gtk4::Button {
-    copy_button(
-        status,
-        hint,
-        "Copied — paste into theme/settings.nix",
-        render,
-    )
 }
 
 /// The footer every settings pane ends with: Reset and its Undo, "Copy as
@@ -445,26 +429,14 @@ pub fn reset_footer(
     sections: &'static [&'static str],
 ) -> (gtk4::Box, gtk4::Label) {
     let (footer, status) = footer(&[&reset.button, &reset.undo]);
-    let copy = copy_nix_button(&status, copy_hint, move || {
-        sections_as_nix(&posture_model::store::current(), sections)
+    let copy = copy_button(&status, copy_hint, move || {
+        posture_model::store::current().as_nix(sections)
     });
     // Beside Reset, in the row `footer` built.
     if let Some(row) = reset.button.parent().and_downcast::<gtk4::Box>() {
         row.append(&copy);
     }
     (footer, status)
-}
-
-/// `sections` of `settings` as `theme/settings.nix` holds them, one after
-/// the other; `None` if any of them is not a section that has a Nix side.
-pub fn sections_as_nix(
-    settings: &posture_model::store::Settings,
-    sections: &[&str],
-) -> Option<String> {
-    sections
-        .iter()
-        .map(|section| settings.section_as_nix(section))
-        .collect()
 }
 
 /// The guard a pane keeps while it writes its own controls from the
@@ -876,16 +848,6 @@ mod tests {
             }
             window.destroy();
         });
-    }
-
-    #[test]
-    fn the_copy_holds_every_section_in_order_or_nothing() {
-        let s = posture_model::store::Settings::default();
-        let bar = s.section_as_nix("bar").unwrap();
-        let pins = s.section_as_nix("pins").unwrap();
-        assert_eq!(sections_as_nix(&s, &["bar"]), Some(bar.clone()));
-        assert_eq!(sections_as_nix(&s, &["bar", "pins"]), Some(bar + &pins));
-        assert_eq!(sections_as_nix(&s, &["bar", "no-such-section"]), None);
     }
 
     #[test]

@@ -1,23 +1,26 @@
 //! The liquid-glass material, as something that can be read, edited and
 //! pushed at a running compositor.
 //!
-//! Nix owns the shipped material (`glass.nix`) and
-//! writes it, the four geometries and the namespace table to
-//! `/etc/posture/glass.json`. That file is the *system default*: the state a
-//! Reset returns to, and the baseline an override is an override of.
+//! Posture configures the compositor: where that promises `liquid_glass`
+//! (`sway::features`) it gets the shipped material and everything a sway
+//! config would have said ([`System::builtin`]); where it does not, cards
+//! are opaque ([`meet_compositor`]) and the pane has nothing to edit.
 //!
-//! Without that file nobody has configured the compositor, and Posture does
-//! it: where the compositor promises `liquid_glass` (`sway::features`) it
-//! gets the shipped material and everything the sway config would have said
-//! ([`System::builtin`]); where it does not, cards are opaque
-//! ([`meet_compositor`]) and the pane has nothing to edit.
+//! `/etc/posture/glass.json` is the *system default*, the state a Reset
+//! returns to and the baseline an override is an override of. It comes in
+//! two kinds, told apart by the `surfaces` table:
+//!
+//! - Without it (the NixOS option `programs.posture.glass`) the file says
+//!   only what differs from the shipped glass, and Posture still sets it up.
+//! - With it, the sway config has set up the glass itself (a system that
+//!   generates both from one table), and the file is all of what it said.
 //!
 //! An edit goes two places. It goes at the compositor immediately, over IPC,
 //! because a material you cannot see while you drag the slider is not being
 //! tuned; and it goes to `~/.config/posture/glass.json` as a [`Tuning`], which `apply_saved`
 //! replays when the panel starts so a session restart does not silently undo
-//! it. Nothing here writes to the Nix side — `Material::as_nix` renders the
-//! attrset for a keeper to be promoted into `glass.nix` by hand.
+//! it. Nothing here writes to the Nix side: [`Tuning::as_nix`] renders the
+//! option for a person to paste.
 //!
 //! ## What is deliberately not editable
 //!
@@ -42,7 +45,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-/// Where Nix leaves the shipped material. `POSTURE_GLASS_CONFIG` overrides
+/// Where Nix leaves the system's glass. `POSTURE_GLASS_CONFIG` overrides
 /// it, for the render harness and for trying a material without a rebuild.
 const SYSTEM_CONFIG: &str = "/etc/posture/glass.json";
 
@@ -253,8 +256,8 @@ impl Tuning {
             material: system.material.clone(),
             bezel_scale: 1.0,
             thickness_ratio: 0.0,
-            clarity: 0.0,
-            frost_scale: 1.0,
+            clarity: system.clarity,
+            frost_scale: system.frost_scale,
         }
     }
 
@@ -407,7 +410,7 @@ pub fn active_tuning(system: &System) -> Tuning {
 
 /// One class's bevel. A system config written while `crest_radius` was still
 /// in it loads too: the field is ignored, like any other unknown one.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct Geometry {
     pub bezel: f64,
     pub thickness: f64,
@@ -430,10 +433,54 @@ pub struct System {
     /// the sway config's `layer_effects` blocks are, so a live edit reaches
     /// exactly the surfaces the config configures.
     pub surfaces: BTreeMap<String, String>,
+    /// The system's own [`Tuning::clarity`] and [`Tuning::frost_scale`].
+    #[serde(default)]
+    pub clarity: f64,
+    #[serde(default = "unit")]
+    pub frost_scale: f64,
     /// No sway config sets up these surfaces, so a push says all of it: that
     /// there is glass, which paint is only the mask, and the corners.
     #[serde(skip)]
     pub whole: bool,
+}
+
+/// What a system file without `surfaces` may say: the differences from the
+/// glass Posture ships.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Changes {
+    /// Fields of [`Material`].
+    material: serde_json::Map<String, serde_json::Value>,
+    geometries: BTreeMap<String, Geometry>,
+    clarity: Option<f64>,
+    frost_scale: Option<f64>,
+}
+
+/// What `/etc/posture/glass.json` is (the module header).
+enum Config {
+    Missing,
+    /// Posture sets up the glass, with these differences.
+    Changes(serde_json::Value),
+    /// The compositor's own config sets up the glass, and this is what it
+    /// said. Also a file that is no JSON: whoever wrote it meant something.
+    Compositor(Vec<u8>),
+}
+
+impl Config {
+    fn read() -> Config {
+        match std::fs::read(system_config()) {
+            Ok(raw) => Config::parse(raw),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::Missing,
+            Err(_) => Config::Compositor(Vec::new()),
+        }
+    }
+
+    fn parse(raw: Vec<u8>) -> Config {
+        match serde_json::from_slice::<serde_json::Value>(&raw) {
+            Ok(value) if value.get("surfaces").is_none() => Config::Changes(value),
+            _ => Config::Compositor(raw),
+        }
+    }
 }
 
 /// Where the system's glass is configured, if it is.
@@ -441,8 +488,9 @@ fn system_config() -> String {
     std::env::var("POSTURE_GLASS_CONFIG").unwrap_or_else(|_| SYSTEM_CONFIG.to_string())
 }
 
+/// Whether the compositor's own config sets up the glass.
 fn configured() -> bool {
-    std::path::Path::new(&system_config()).exists()
+    matches!(Config::read(), Config::Compositor(_))
 }
 
 /// Learn whether the compositor draws glass, and set the cards to it. The
@@ -482,13 +530,23 @@ impl System {
     /// The shipped material and its surfaces, or `None` where there is no
     /// glass.
     pub fn load() -> Option<System> {
-        if !configured() {
-            return posture_base_core::sway::features::known()
-                .is_some_and(|f| f.has("liquid_glass"))
-                .then(System::builtin);
-        }
         let path = system_config();
-        let raw = std::fs::read(&path).ok()?;
+        let builtin = || {
+            posture_base_core::sway::features::known()
+                .is_some_and(|f| f.has("liquid_glass"))
+                .then(System::builtin)
+        };
+        let raw = match Config::read() {
+            Config::Missing => return builtin(),
+            Config::Changes(changes) => {
+                let shipped = builtin()?;
+                return Some(shipped.clone().with(changes).unwrap_or_else(|e| {
+                    log::warn!("glass: {path}: {e}; using the glass Posture ships");
+                    shipped
+                }));
+            }
+            Config::Compositor(raw) => raw,
+        };
         match serde_json::from_slice::<System>(&raw) {
             Ok(system) => {
                 for line in system.drift() {
@@ -524,8 +582,32 @@ impl System {
                 .into_iter()
                 .filter_map(|ns| Some((ns.as_str().to_string(), ns.glass()?.to_string())))
                 .collect(),
+            clarity: 0.0,
+            frost_scale: 1.0,
             whole: true,
         }
+    }
+
+    /// This glass with the differences a system file states.
+    fn with(mut self, changes: serde_json::Value) -> Result<System, String> {
+        let changes: Changes = serde_json::from_value(changes).map_err(|e| e.to_string())?;
+        let mut material = serde_json::to_value(&self.material).map_err(|e| e.to_string())?;
+        for (name, value) in changes.material {
+            match material.get_mut(&name) {
+                Some(field) => *field = value,
+                None => return Err(format!("the material has no `{name}`")),
+            }
+        }
+        self.material = serde_json::from_value(material).map_err(|e| format!("material: {e}"))?;
+        for (class, geometry) in changes.geometries {
+            match self.geometries.get_mut(&class) {
+                Some(shipped) => *shipped = geometry,
+                None => return Err(format!("no surface has the geometry `{class}`")),
+            }
+        }
+        self.clarity = changes.clarity.unwrap_or(self.clarity);
+        self.frost_scale = changes.frost_scale.unwrap_or(self.frost_scale);
+        Ok(self)
     }
 
     /// What a sway config would have said about `namespace` besides the
@@ -832,7 +914,10 @@ fn replay(inputs: posture_tokens::Inputs, on_config: bool) {
     };
     let preview = LIVE_PREVIEW.with(|p| p.borrow().clone());
     let saved = preview.or_else(load_override);
-    if config_already_shows(on_config && !system.whole, saved.is_some(), inputs) {
+    // The system's clarity and frost move the material too, and the sway
+    // config knows neither.
+    let moved = saved.is_some() || system.clarity != 0.0 || system.frost_scale != 1.0;
+    if config_already_shows(on_config && !system.whole, moved, inputs) {
         // Nothing to send, but a later mode switch fades from it.
         super::glass_fade::assume(for_mode(Tuning::system(&system), inputs));
         return;
@@ -901,25 +986,6 @@ fn mode_material(tuning: &Tuning, inputs: posture_tokens::Inputs) -> Material {
 // ── Export ──────────────────────────────────────────────────────────────
 
 impl Material {
-    /// The material as the `glass.nix` attrset body, for promoting a keeper
-    /// into the Nix side by hand.
-    ///
-    /// Deliberately not a whole file: `glass.nix` is mostly the argument for
-    /// each number, and a generator that overwrote it would throw that away.
-    /// This is what goes *inside* `material = { … }`, comments and all left
-    /// where they are.
-    pub fn as_nix(&self) -> String {
-        let mut out = String::from(
-            "# posture settings pane, live values.\n# Into material = { \u{2026} }:\n",
-        );
-        for (name, value) in self.numbers() {
-            let _ = writeln!(out, "{name} = {};", trim_float(value));
-        }
-        let _ = writeln!(out, "surface = \"{}\";", self.surface.as_str());
-        let _ = writeln!(out, "fill_color = \"{}\";", self.fill_color);
-        out
-    }
-
     /// Every numeric field, in the order the export prints them.
     pub fn numbers(&self) -> [(&'static str, f64); 16] {
         [
@@ -944,45 +1010,48 @@ impl Material {
 }
 
 impl Tuning {
-    /// The whole tuning as `glass.nix` would hold it: the material body, and —
-    /// only when the geometry was actually scaled — the four class attrsets
-    /// that sit beside it at the file's top level rather than inside
-    /// `material`. Untouched geometry prints nothing, so the usual export
-    /// stays one pasteable block.
+    /// The tuning as the NixOS option that makes it this computer's default,
+    /// `programs.posture.glass` (nix/modules/nixos.nix). The material is
+    /// there whole; clarity, frost and the geometry of the classes only when
+    /// they differ from what Posture ships, so the usual copy is one block.
     pub fn as_nix(&self, system: &System) -> String {
-        let mut out = self.material.as_nix();
-        if self.clarity != 0.0 || self.frost_scale != 1.0 {
-            let _ = write!(
-                out,
-                "\n# Clarity {} and frost \u{d7}{} are moves on the mode's own values, \
-                 which glass.nix does not carry; tokens/material.rs owns those.\n",
-                trim_float(self.clarity),
-                trim_float(self.frost_scale)
-            );
+        let mut out = String::from("programs.posture.glass = {\n");
+        for (name, value, shipped) in [
+            ("clarity", self.clarity, 0.0),
+            ("frost_scale", self.frost_scale, 1.0),
+        ] {
+            if value != shipped {
+                let _ = writeln!(out, "  {name} = {};", trim_float(value));
+            }
         }
-        if self.bezel_scale == 1.0 && self.thickness_ratio == 0.0 {
-            return out;
+        out.push_str("  material = {\n");
+        for (name, value) in self.material.numbers() {
+            let _ = writeln!(out, "    {name} = {};", trim_float(value));
         }
-        let ratio = if self.thickness_ratio > 0.0 {
-            format!("ratio {}", trim_float(self.thickness_ratio))
-        } else {
-            "each class's own ratio kept".to_string()
-        };
-        let _ = write!(
-            out,
-            "\n# Geometry, at bezel scale {} ({ratio}). Top level, beside `material`:\n",
-            trim_float(self.bezel_scale)
-        );
-        // Sorted, so two exports of the same tuning are the same text.
-        for (class, shipped) in &system.geometries {
-            let g = self.geometry(*shipped);
-            let _ = writeln!(
-                out,
-                "{class} = {{ bezel = {}; thickness = {}; }};",
-                trim_float(g.bezel),
-                trim_float(g.thickness)
-            );
+        let _ = writeln!(out, "    surface = \"{}\";", self.material.surface.as_str());
+        let _ = writeln!(out, "    fill_color = \"{}\";", self.material.fill_color);
+        out.push_str("  };\n");
+        let shipped = System::builtin().geometries;
+        // Sorted, so two copies of the same tuning are the same text.
+        let moved: Vec<(&String, Geometry)> = system
+            .geometries
+            .iter()
+            .map(|(class, g)| (class, self.geometry(*g)))
+            .filter(|(class, g)| shipped.get(*class).is_some_and(|s| s != g))
+            .collect();
+        if !moved.is_empty() {
+            out.push_str("  geometries = {\n");
+            for (class, g) in moved {
+                let _ = writeln!(
+                    out,
+                    "    {class} = {{ bezel = {}; thickness = {}; }};",
+                    trim_float(g.bezel),
+                    trim_float(g.thickness)
+                );
+            }
+            out.push_str("  };\n");
         }
+        out.push_str("};\n");
         out
     }
 }
@@ -1048,6 +1117,8 @@ mod tests {
                 (Namespace::Bar.as_str().into(), "thin".into()),
                 (Namespace::Panel.as_str().into(), "panel".into()),
             ]),
+            clarity: 0.0,
+            frost_scale: 1.0,
             whole: false,
         }
     }
@@ -1233,22 +1304,66 @@ mod tests {
     }
 
     #[test]
-    fn the_export_only_prints_geometry_that_moved() {
-        let sys = system();
-        let untouched = Tuning::system(&sys);
-        assert!(!untouched.as_nix(&sys).contains("Geometry"));
+    fn the_export_prints_what_differs_from_the_shipped_glass() {
+        let sys = System::builtin();
+        let nix = Tuning::system(&sys).as_nix(&sys);
+        assert!(nix.starts_with("programs.posture.glass = {\n  material = {\n"));
+        assert!(nix.ends_with("\n  };\n};\n"), "{nix}");
+        for unmoved in ["geometries", "clarity", "frost_scale"] {
+            assert!(!nix.contains(unmoved), "{nix}");
+        }
 
-        let scaled = Tuning {
+        let moved = Tuning {
             bezel_scale: 1.5,
+            clarity: -0.25,
             ..Tuning::system(&sys)
         };
-        let nix = scaled.as_nix(&sys);
-        assert!(nix.contains("Geometry, at bezel scale 1.5"), "{nix}");
-        // thin ships 10/39, so 1.5x is 15/58.5 and the ratio is untouched.
+        let nix = moved.as_nix(&sys);
+        assert!(nix.contains("\n  clarity = -0.25;\n"), "{nix}");
+        // thin ships 18/84, and one scale moves both.
         assert!(
-            nix.contains("thin = { bezel = 15; thickness = 58.5; };"),
+            nix.contains("\n    thin = { bezel = 27; thickness = 126; };\n"),
             "{nix}"
         );
+    }
+
+    /// The NixOS option says what differs, and Posture still sets up the
+    /// glass; only a file with the table of surfaces is the compositor's.
+    #[test]
+    fn a_system_file_without_surfaces_changes_the_shipped_glass() {
+        let changes = |json: serde_json::Value| match Config::parse(json.to_string().into_bytes()) {
+            Config::Changes(changes) => System::builtin().with(changes),
+            _ => panic!("not read as changes"),
+        };
+        let sys = changes(serde_json::json!({
+            "material": {"refraction": 1.2, "samples": 4, "surface": "convex_squircle"},
+            "geometries": {"thin": {"bezel": 9, "thickness": 40}},
+            "frost_scale": 2,
+        }))
+        .unwrap();
+        assert!(sys.whole);
+        assert_eq!(sys.surfaces, System::builtin().surfaces);
+        let tuning = Tuning::system(&sys);
+        assert_eq!(tuning.material.refraction, 1.2);
+        assert_eq!(tuning.material.samples, 4.0);
+        assert_eq!(tuning.material.surface, SurfaceKind::ConvexSquircle);
+        assert_eq!(tuning.material.shine, preset::plain().shine);
+        assert_eq!((tuning.clarity, tuning.frost_scale), (0.0, 2.0));
+        assert_eq!(sys.geometries["thin"].bezel, 9.0);
+        assert_eq!(sys.geometries["panel"].bezel, 30.0);
+
+        for wrong in [
+            serde_json::json!({"material": {"refractoin": 1.2}}),
+            serde_json::json!({"material": {"refraction": "much"}}),
+            serde_json::json!({"geometries": {"thick": {"bezel": 9, "thickness": 40}}}),
+            serde_json::json!({"mask_threshold": 0.1}),
+        ] {
+            assert!(changes(wrong.clone()).is_err(), "{wrong}");
+        }
+        for compositor in [r#"{"surfaces": {}}"#, "not json"] {
+            let config = Config::parse(compositor.into());
+            assert!(matches!(config, Config::Compositor(_)), "{compositor}");
+        }
     }
 
     #[test]
@@ -1271,7 +1386,8 @@ mod tests {
 
     #[test]
     fn the_nix_export_does_not_print_integers_as_floats() {
-        let nix = preset::plain().as_nix();
+        let sys = System::builtin();
+        let nix = Tuning::system(&sys).as_nix(&sys);
         assert!(nix.contains("samples = 8;"), "{nix}");
         assert!(nix.contains("surface = \"droplet\";"));
     }

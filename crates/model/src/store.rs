@@ -26,9 +26,9 @@
 //! systemd or sway.
 //!
 //! Glass is deliberately not in this file. `glass.json` is an override of a
-//! *system* material that Nix ships and the pane exports back to Nix; the
-//! values here have no Nix side and no export. Two files with two meanings
-//! read better than one file with a footnote.
+//! *system* material as a whole and has a NixOS option of its own
+//! (`programs.posture.glass`), and the compositor is told it. Two files with
+//! two meanings read better than one file with a footnote.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -80,7 +80,7 @@ fn read(path: &Path, layer: Layer) -> Result<Settings, String> {
         match layer {
             Layer::System => log::error!(
                 "settings: {} has `{key}`, which this build does not know — ignored; \
-                 theme/settings.nix and crates/model/data/settings-defaults.json disagree",
+                 the names are those of crates/model/data/settings-defaults.json",
                 path.display()
             ),
             Layer::User => log::warn!(

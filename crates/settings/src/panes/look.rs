@@ -51,7 +51,7 @@ impl LookPane {
         );
         let (footer, status) = form::reset_footer(
             &reset,
-            "The look, day and night, and night light sections as theme/settings.nix holds them.",
+            "The look, day and night, and the night light as a NixOS option, to make them the defaults of this computer.",
             &["look", "daylight", "night_light"],
         );
 
