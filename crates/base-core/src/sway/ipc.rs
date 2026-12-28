@@ -50,6 +50,9 @@ use worker::{Snapshot, run};
 /// One sway workspace, reduced to what the bar needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceInfo {
+    /// The compositor's own id: a rename keeps it, and a workspace that
+    /// went and came back has another one.
+    pub id: i64,
     /// Leading number, or -1 for purely named workspaces.
     pub num: i32,
     pub name: String,

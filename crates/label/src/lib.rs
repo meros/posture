@@ -19,11 +19,15 @@
 //!   off for good (`posture label mode hidden`, or the toggle in the
 //!   editor).
 //!
+//! **In Poise.** Its overview and its switcher call a workspace what the bar
+//! calls it (`titles.rs`).
+//!
 //! The CLI is a request to this process: `posture label` opens the editor
 //! for the focused workspace, `posture label mode <hidden|auto|next>`,
 //! `posture label clear`.
 
 mod store;
+mod titles;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -159,6 +163,7 @@ impl Labels {
             });
         }
         labels.on_sway();
+        titles::tell(&sway);
         labels
     }
 
