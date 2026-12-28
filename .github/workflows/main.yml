@@ -12,9 +12,12 @@ on:
 permissions:
   contents: read
 
-# Only the newest commit on main: an older one still waiting is dropped.
+# Two at a time, by the last digit of the run's number: each more takes GitHub's computers from the
+# pull requests. In each lane only the newest commit waits, so after quick merges some have no answer.
 concurrency:
-  group: main-${{ github.ref }}
+  group: >-
+    main-${{ github.ref }}-${{ endsWith(github.run_number, '0') || endsWith(github.run_number, '2')
+    || endsWith(github.run_number, '4') || endsWith(github.run_number, '6') || endsWith(github.run_number, '8') }}
 
 jobs:
   package:
@@ -41,7 +44,8 @@ jobs:
           dev/ci-store.sh load ~/crates/store
           nix build --no-link --print-build-logs .#posture
       - name: Pack it for the jobs below
-        run: nix build --no-link --print-out-paths .#posture | xargs dev/ci-store.sh save ~/package/store
+        # Both outputs: without the second one `nix flake check` compiles every crate again.
+        run: nix build --no-link --print-out-paths '.#posture^*' | xargs dev/ci-store.sh save ~/package/store
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package
@@ -118,13 +122,17 @@ jobs:
         name: Which Poise
         run: |
           flake="$(nix flake metadata --json github:meros/poise | jq -r .url)"
-          drv="$(nix eval --raw "$flake#release-dependencies.drvPath")"
-          printf 'flake=%s\nkey=%s\n' "$flake" "$(basename "$drv" .drv)" | tee -a "$GITHUB_OUTPUT"
+          dependencies="$(nix eval --raw "$flake#release-dependencies.drvPath")"
+          package="$(nix eval --raw "$flake#poise.drvPath")"
+          printf 'flake=%s\ndependencies=%s\npackage=%s\n' "$flake" "$(basename "$dependencies" .drv)" \
+            "$(basename "$package" .drv)" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: kept
         with:
           path: ~/kept
-          key: poise-${{ steps.poise.outputs.key }}
+          key: poise-${{ steps.poise.outputs.dependencies }}-${{ steps.poise.outputs.package }}
+          # Of another Poise, the dependencies are still the same.
+          restore-keys: poise-${{ steps.poise.outputs.dependencies }}-
       - name: Package
         env:
           FLAKE: ${{ steps.poise.outputs.flake }}
@@ -132,7 +140,7 @@ jobs:
           dev/ci-store.sh load ~/kept/store
           nix build --no-link --print-build-logs "$FLAKE#poise"
           nix build --no-link --print-out-paths "$FLAKE#poise" | xargs dev/ci-store.sh save ~/package/store
-          [[ -d ~/kept ]] || nix build --no-link --print-out-paths "$FLAKE#release-dependencies" \
+          nix build --no-link --print-out-paths "$FLAKE#poise" "$FLAKE#release-dependencies" \
             | xargs dev/ci-store.sh save ~/kept/store
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

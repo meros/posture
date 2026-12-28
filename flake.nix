@@ -222,7 +222,7 @@
                 install -m755 ${./dev/leak-soak.sh} soak.sh
                 install -m644 ${./dev/private-session.sh} private-session.sh
                 patchShebangs soak.sh
-                ./soak.sh --bin posture --reps 10
+                ./soak.sh --bin posture --reps 10 --split
                 touch $out
               '';
         }
