@@ -31,6 +31,9 @@ pub const RAISE: &str = "󰁝";
 /// Move down one place in an ordered list.
 pub const LOWER: &str = "󰁅";
 
+/// Put a value back to what it was made as.
+pub const RESET: &str = "\u{f099b}";
+
 // Media controls
 pub const MEDIA_PREV: &str = "󰒮";
 pub const MEDIA_PLAY: &str = "󰐊";

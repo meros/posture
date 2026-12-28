@@ -82,10 +82,13 @@ pub struct SettingsSection {
     title: gtk4::Label,
     /// What a Helm page among the search hits opens: the Helm, on it.
     on_page: OnPage,
-    /// Every row that edits the settings file, with its keys and its name,
-    /// marked while the file changes it from the system's
+    /// Every row that edits the settings file, with its keys and the way
+    /// back it shows while the file changes it from the system's
     /// (`mark_changed`).
     marks: RefCell<Vec<Mark>>,
+    /// The line at the foot of each pane that says what the mark is, by the
+    /// pane's stack name.
+    legends: RefCell<Vec<(&'static str, gtk4::Label)>>,
     /// Itself, for the handlers a pane gets when it is built.
     me: std::rc::Weak<SettingsSection>,
     // Each pane is built the first time it is shown: all ten at once were
@@ -182,6 +185,7 @@ impl SettingsSection {
             title,
             on_page: OnPage::default(),
             marks: RefCell::default(),
+            legends: RefCell::default(),
             me: me.clone(),
             built: RefCell::default(),
         });

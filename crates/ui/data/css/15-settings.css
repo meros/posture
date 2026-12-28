@@ -120,6 +120,15 @@ entry.ui-entry.settings-search {
     min-width: 104px;
 }
 
+/* A name with a mark after it (form::after_name): the gutter is the line's,
+   and the name is as wide as its words, so the mark stands right after. */
+.settings-name-line {
+    min-width: 104px;
+}
+.settings-name-line > .settings-row-label {
+    min-width: 0;
+}
+
 /* A row with a rail: its name (and the subtitle under it) in one gutter,
    wide enough for a short subtitle, so every rail starts at one x
    (form::rail_label). */

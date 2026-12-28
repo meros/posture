@@ -218,9 +218,12 @@ Every pane applies live, except Displays. Each ends with the same footer (`form:
 drops the pane's sections, and Undo puts back exactly those sections until something else changes. A
 reset offers a way back instead of asking first. Displays does ask, because saved profiles go.
 
-A row whose keys differ from the system's has its name in the accent, and a right-click puts the
-system's value back. The rows know their keys from the search table. The comparison is between
-effective values, so a file that repeats the system's value marks nothing.
+A row whose keys differ from the system's has a quiet arrow after its name (`ui::reset_button`,
+`form::after_name`). It is the mark and the way back in one: a press, or a right-click on the row, puts
+the system's value back, and a line at the foot of the page says so while any row has it. It moves
+nothing in the row (`a_marked_row_stands_as_an_unmarked_one`). The rows know their keys from the search
+table. The comparison is between effective values, so a file that repeats the system's value marks
+nothing.
 
 A pane that depends on the machine asks `posture_host::Host` what is there. A part that is missing has
 no row, no search entry and no prefix. Its keys stay valid in the file.
