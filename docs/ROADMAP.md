@@ -14,7 +14,6 @@ within a list means nothing. Work in progress is in the
 **Everyday use**
 - An emoji and character picker that types into the focused window.
 - Pictures in the clipboard history, which holds text only.
-- Notification history that survives a restart of the shell.
 - The full palette exported to terminals and other apps. They get dark or light, the nearest accent, high
   contrast and reduced motion.
 

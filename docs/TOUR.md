@@ -33,6 +33,9 @@ Notifications are grouped by app, and an urgent one stands out. Posture holds th
 your screen or run an app in full screen, and one card tells you afterwards what arrived. Urgent
 notifications show anyway, except from web browsers, which mark ordinary messages as urgent.
 
+The list in the panel survives a restart of Posture. It is kept in memory, never on disk, and is gone
+when you log out.
+
 <img src="screenshots/notifications.webp" width="480" alt="Notifications grouped by app, one of them urgent">
 
 ## Volume, brightness and Caps Lock

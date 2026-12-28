@@ -3,6 +3,7 @@ use std::rc::Rc;
 use posture_base_core::service::{Pending, Slots, Subscription};
 
 use super::context::Context;
+use super::saved::Saved;
 use super::{CloseReason, Notification, Urgency};
 
 type NotifyCb = dyn Fn(&Notification);
@@ -373,6 +374,56 @@ impl NotificationStore {
         pending
     }
 
+    // ── Across a restart (`saved.rs`) ────────────────────────────────────
+
+    /// What a restart must not lose.
+    pub(crate) fn to_save(&self) -> Saved<'_> {
+        Saved {
+            next_id: self.next_id,
+            notifications: self.notifications.as_slice().into(),
+        }
+    }
+
+    /// Take over the history of the shell before this one. Observers hear
+    /// nothing: these notifications have been shown. An action the old
+    /// process itself would have answered goes, since nobody answers it now.
+    pub(crate) fn restore(&mut self, saved: Saved<'_>) {
+        self.notifications = saved.notifications.into_owned();
+        for n in &mut self.notifications {
+            if n.bus_name.is_none() {
+                n.actions.clear();
+            }
+        }
+        self.open_ids = self.notifications.iter().map(|n| n.id).collect();
+        let past = self.open_ids.iter().max().map_or(1, |id| id + 1);
+        self.next_id = saved.next_id.max(past);
+    }
+
+    /// The bus names of the senders whose notifications offer an action.
+    pub(crate) fn action_senders(&self) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .notifications
+            .iter()
+            .filter(|n| !n.actions.is_empty())
+            .filter_map(|n| n.bus_name.clone())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// These senders have left the bus: their actions would reach nobody.
+    fn senders_gone(&mut self, gone: &[String]) -> PendingCallbacks {
+        for n in &mut self.notifications {
+            if n.bus_name.as_ref().is_some_and(|name| gone.contains(name)) {
+                n.actions.clear();
+            }
+        }
+        let mut pending = PendingCallbacks::new();
+        self.collect_change(&mut pending);
+        pending
+    }
+
     /// Notify observers (e.g. the D-Bus layer) that an action was invoked.
     /// Does not mutate notification state.
     pub fn action_invoked(&self, id: u32, key: &str, token: Option<&str>) -> PendingCallbacks {
@@ -469,6 +520,11 @@ pub fn store_action_invoked(store: &StoreRef, id: u32, key: &str, token: Option<
 
 pub fn store_reply(store: &StoreRef, id: u32, text: &str) {
     let pending = store.borrow().reply(id, text);
+    pending.fire();
+}
+
+pub(crate) fn store_senders_gone(store: &StoreRef, gone: &[String]) {
+    let pending = store.borrow_mut().senders_gone(gone);
     pending.fire();
 }
 

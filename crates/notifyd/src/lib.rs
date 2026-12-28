@@ -2,10 +2,13 @@ pub mod context;
 pub mod dbus;
 pub mod group;
 pub mod quiet;
+pub mod saved;
 pub mod store;
 
+use serde::{Deserialize, Serialize};
+
 /// Urgency levels per the Desktop Notifications spec.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Urgency {
     Low = 0,
     #[default]
@@ -34,7 +37,7 @@ pub enum CloseReason {
 /// Raw pixels handed over in an `image-data` hint, in the spec's
 /// `(iiibiiay)` layout. Carried as plain data rather than a `GdkPixbuf`
 /// because it crosses from the D-Bus thread to the GTK thread.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImageData {
     pub width: i32,
     pub height: i32,
@@ -46,7 +49,7 @@ pub struct ImageData {
 
 /// Where a card's picture comes from. Names and paths are resolved by GTK at
 /// render time; raw data arrives inline over D-Bus.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ImageSource {
     /// A themed icon name, or a desktop-entry basename to look one up from.
     Named(String),
@@ -59,7 +62,10 @@ pub enum ImageSource {
 /// `Default` exists so that call sites and fixtures name only the fields they
 /// care about: the struct grew a tail of optional hint-derived fields, and
 /// spelling all of them out at every construction hid the interesting ones.
-#[derive(Debug, Clone)]
+///
+/// Serialized for the history that survives a restart ([`saved`]).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Notification {
     pub id: u32,
     pub app_name: String,
@@ -78,6 +84,9 @@ pub struct Notification {
     /// The process the notification is about, from its `sender-pid` hint.
     /// Absent → normal rules.
     pub sender_pid: Option<i32>,
+    /// The sender's own name on the session bus (`:1.42`), which no other
+    /// connection gets later. `None` for a notification of this process.
+    pub bus_name: Option<String>,
     /// Task 1–4 the session belongs to, resolved once at add time; the
     /// popup renders it as a hue-carrying "T<N>" attribution.
     pub task: Option<u8>,
@@ -93,6 +102,7 @@ pub struct Notification {
     pub icon: Option<ImageSource>,
     /// The notification's own picture, from `image-data` / `image-path`.
     /// Content, and it outranks `icon` when the card has room for one.
+    #[serde(skip)]
     pub image: Option<ImageSource>,
     /// `category` hint (e.g. `device.added`, `im.received`), which is what
     /// routes a notification to a card template.
@@ -130,6 +140,7 @@ impl Default for Notification {
             progress: None,
             replaces_id: 0,
             sender_pid: None,
+            bus_name: None,
             task: None,
             suppressed: false,
             held: false,
