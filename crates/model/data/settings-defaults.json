@@ -45,6 +45,9 @@
     "nx_update": true,
     "look_mode": true
   },
+  "messages": {
+    "apps": []
+  },
   "pins": {
     "size": "medium",
     "corner": "bottom_right"

@@ -387,7 +387,7 @@ pub const SEARCH: &[Entry] = &[
     row("Segments", "", "What the bar shows at its right end", &["bar", "status bar", "taskbar", "panel"]),
     row("Segments", "Media mark", "What is playing, on the bar", &["music", "now playing", "player", "mpris", "song"]).keys(&["bar.media"]).toggle("bar.media"),
     row("Segments", "Tray", "Status icons from applications", &["system tray", "systray", "status icons", "appindicator", "tray icons"]).keys(&["bar.tray"]).toggle("bar.tray"),
-    row("Segments", "Messages", "Slack, Teams, Discord and Telegram on the bar, with unread counts", &["slack", "teams", "discord", "telegram", "chat", "unread", "messages", "messenger"]).keys(&["bar.messages"]).toggle("bar.messages"),
+    row("Segments", "Messages", "Slack, Teams, Discord and Telegram on the bar, with unread counts", &["slack", "teams", "discord", "telegram", "chat", "unread", "messages"]).keys(&["bar.messages"]).toggle("bar.messages"),
     row("Segments", "Battery", "The battery segment of the bar", &["power", "charge", "percentage"]).keys(&["bar.battery"]).toggle("bar.battery"),
     row("Segments", "Presence", "The presence sensor's mark", &["sensor", "proximity"]).keys(&["bar.presence"]).toggle("bar.presence"),
     row("Segments", "Backup", "The nightly backup's glyph", &["restic", "borg", "backup status"]).keys(&["bar.backup"]).toggle("bar.backup"),

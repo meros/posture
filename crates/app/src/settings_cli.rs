@@ -38,6 +38,7 @@ sections and fields (crates/model/data/settings-defaults.json has every default)
              suspend_after_s (0 is never), walk_away_lock, face_unlock
   bar        clock_24h, clock_date, osd_in_bar, media, tray, messages, battery, presence,
              backup, fyr, nx_update, look_mode
+  messages   apps (a JSON list of chat apps: docs/SETTINGS.md)
   daylight   fixed_times, day_from_h, day_from_m, night_from_h, night_from_m,
              latitude, longitude, sunrise_offset_m, sunset_offset_m
   pins       size (small|medium|large),

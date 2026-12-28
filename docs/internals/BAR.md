@@ -37,10 +37,10 @@ inside it behind a 200 ms Revealer, so the compositor's glass never has to appea
 
 ### Messages
 
-One mark per chat client in `posture_base_core::clients::CLIENTS`, shown while the client runs or has
-something waiting. The unread count stands beside it in a neutral badge, never red. The tray leaves
-these clients out while the cluster is on, and otherwise shows every StatusNotifierItem except the
-`Passive` ones.
+One mark per chat client, shown while the client runs or has something waiting. The clients are the
+built-in ones (`posture_base_core::clients::built_in`) and those of the setting `messages.apps`. The
+unread count stands beside the mark in a neutral badge, never red. The tray leaves these clients out
+while the cluster is on, and otherwise shows every StatusNotifierItem except the `Passive` ones.
 
 ### Hazard lane
 

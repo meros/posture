@@ -20,81 +20,127 @@
 //! desktop; the bar feeds it plain data.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::RwLock;
 
 /// One messaging application the cluster can show.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Client {
-    pub id: &'static str,
-    pub name: &'static str,
+    pub id: String,
+    pub name: String,
     /// Sway `app_id`, XWayland class or instance. Lowercase. An entry that
     /// ends in `-` is a prefix (Chrome names a PWA's `app_id` after its
     /// extension id and profile), any other entry is the whole name.
-    pub window_ids: &'static [&'static str],
+    pub window_ids: Vec<String>,
     /// StatusNotifier `Id` prefixes, lowercase.
-    pub sni_prefixes: &'static [&'static str],
+    pub sni_prefixes: Vec<String>,
     /// Substrings of a notification's `app_name` or `desktop-entry`, lowercase.
-    pub notify_names: &'static [&'static str],
-    /// The `.desktop` file that starts the client, without the suffix.
-    pub desktop_id: &'static str,
+    pub notify_names: Vec<String>,
+    /// The `.desktop` files that start the client, without the suffix, the
+    /// preferred one first. A trailing `-` makes a prefix, as above.
+    pub desktop_ids: Vec<String>,
 }
 
-/// The table. A client that is not installed is simply never drawn.
-pub const CLIENTS: &[Client] = &[
-    Client {
-        id: "slack",
-        name: "Slack",
-        window_ids: &["slack"],
-        sni_prefixes: &["slack"],
-        notify_names: &["slack"],
-        desktop_id: "slack",
-    },
-    Client {
-        id: "teams",
-        name: "Teams",
-        // The Chrome PWA on this desktop (`cifhbcnohmdccbgoicgdjpfamggdegmo`),
-        // and the Electron wrapper for anyone who runs that instead.
-        window_ids: &[
-            "chrome-cifhbcnohmdccbgoicgdjpfamggdegmo-",
-            "teams-for-linux",
-        ],
-        sni_prefixes: &["teams"],
-        notify_names: &["teams", "cifhbcnohmdccbgoicgdjpfamggdegmo"],
-        desktop_id: "chrome-cifhbcnohmdccbgoicgdjpfamggdegmo-Profile_1",
-    },
-    Client {
-        id: "discord",
-        name: "Discord",
-        window_ids: &["discord", "vesktop", "legcord"],
-        sni_prefixes: &["discord", "vesktop", "legcord"],
-        notify_names: &["discord", "vesktop", "legcord"],
-        desktop_id: "discord",
-    },
-    Client {
-        id: "telegram",
-        name: "Telegram",
-        window_ids: &["org.telegram.desktop", "telegramdesktop"],
-        sni_prefixes: &["telegram"],
-        notify_names: &["telegram"],
-        desktop_id: "org.telegram.desktop",
-    },
-    Client {
-        id: "messenger",
-        name: "Messenger",
-        // A Chrome app window on messenger.com. Chrome names its `app_id`
-        // after the address, `chrome-www.messenger.com__-Profile_1`; the
-        // desktop file is the user's own.
-        window_ids: &["chrome-www.messenger.com__-"],
-        sni_prefixes: &[],
-        notify_names: &["messenger"],
-        desktop_id: "messenger-pwa",
-    },
-];
+/// The applications Posture knows by itself. A person adds to them, or
+/// changes one, with the setting `messages.apps`
+/// (`posture_model::store::Messages`). A client that does not run is never
+/// drawn, so one that is not installed costs nothing here.
+pub fn built_in() -> Vec<Client> {
+    let list = |items: &[&str]| items.iter().map(|s| s.to_string()).collect();
+    let client = |id: &str,
+                  name: &str,
+                  windows: &[&str],
+                  tray: &[&str],
+                  notify: &[&str],
+                  desktop: &[&str]| Client {
+        id: id.to_string(),
+        name: name.to_string(),
+        window_ids: list(windows),
+        sni_prefixes: list(tray),
+        notify_names: list(notify),
+        desktop_ids: list(desktop),
+    };
+    // Teams as Chrome installs it from the web: the extension id is the
+    // app's own, the same on every computer, and the profile comes after it.
+    const TEAMS: &str = "cifhbcnohmdccbgoicgdjpfamggdegmo";
+    let teams = format!("chrome-{TEAMS}-");
+    let discords = ["discord", "vesktop", "legcord"];
+    let telegram = "org.telegram.desktop";
+    vec![
+        client(
+            "slack",
+            "Slack",
+            &["slack"],
+            &["slack"],
+            &["slack"],
+            &["slack"],
+        ),
+        client(
+            "teams",
+            "Teams",
+            &[&teams, "teams-for-linux"],
+            &["teams"],
+            &["teams", TEAMS],
+            &[&teams, "teams-for-linux"],
+        ),
+        client(
+            "discord", "Discord", &discords, &discords, &discords, &discords,
+        ),
+        client(
+            "telegram",
+            "Telegram",
+            &[telegram, "telegramdesktop"],
+            &["telegram"],
+            &["telegram"],
+            &[telegram],
+        ),
+    ]
+}
+
+/// The list in force: [`built_in`] until [`set`]. The matchers read it on the
+/// workers that follow the compositor and the tray.
+static CLIENTS: RwLock<Vec<&'static Client>> = RwLock::new(Vec::new());
+
+fn with_clients<R>(f: impl FnOnce(&[&'static Client]) -> R) -> R {
+    {
+        let clients = CLIENTS.read().unwrap_or_else(|e| e.into_inner());
+        if !clients.is_empty() {
+            return f(&clients);
+        }
+    }
+    set(built_in());
+    f(&CLIENTS.read().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Use `list` from now on, and say whether that changed anything. A window or
+/// a tray item seen before keeps the client it was given until it is read
+/// again (`SwayService::reread`, `TrayService::reread`).
+///
+/// A client lives for the rest of the process, so that everything above can
+/// hold a plain reference to it. The list changes when a person edits their
+/// settings, and an entry that stays the same is not made again.
+pub fn set(list: Vec<Client>) -> bool {
+    let mut clients = CLIENTS.write().unwrap_or_else(|e| e.into_inner());
+    if clients.iter().map(|c| *c).eq(list.iter()) {
+        return false;
+    }
+    let next = list
+        .into_iter()
+        .map(|new| match clients.iter().find(|c| ***c == new) {
+            Some(same) => *same,
+            None => &*Box::leak(Box::new(new)),
+        })
+        .collect();
+    *clients = next;
+    true
+}
 
 fn lower(s: &str) -> String {
     s.to_lowercase()
 }
 
-fn window_id_matches(pattern: &str, id: &str) -> bool {
+/// Whether `pattern` names `id`: the whole of it, or its start when the
+/// pattern ends in `-`.
+fn names(pattern: &str, id: &str) -> bool {
     if pattern.ends_with('-') {
         id.starts_with(pattern)
     } else {
@@ -102,31 +148,62 @@ fn window_id_matches(pattern: &str, id: &str) -> bool {
     }
 }
 
-/// The client a sway window belongs to. Wayland windows have an `app_id`;
-/// XWayland ones have a class and an instance instead.
+impl Client {
+    /// Whether a sway window is this client's. Wayland windows have an
+    /// `app_id`; XWayland ones have a class and an instance instead.
+    pub fn owns_window(
+        &self,
+        app_id: Option<&str>,
+        class: Option<&str>,
+        instance: Option<&str>,
+    ) -> bool {
+        [app_id, class, instance]
+            .into_iter()
+            .flatten()
+            .map(lower)
+            .any(|id| self.window_ids.iter().any(|p| names(p, &id)))
+    }
+
+    /// Whether a StatusNotifier item with this `Id` is this client's.
+    fn owns_item(&self, id: &str) -> bool {
+        let id = lower(id);
+        self.sni_prefixes.iter().any(|p| id.starts_with(p.as_str()))
+    }
+
+    /// Whether a notification is from this client, by what it says about
+    /// itself.
+    fn sent(&self, app_name: &str, desktop_entry: Option<&str>) -> bool {
+        let name = lower(app_name);
+        let entry = desktop_entry.map(lower).unwrap_or_default();
+        self.notify_names
+            .iter()
+            .any(|n| name.contains(n.as_str()) || entry.contains(n.as_str()))
+    }
+
+    /// The first of `installed` desktop files, named without the suffix,
+    /// that starts this client.
+    pub fn desktop_file<'a>(&self, installed: &[&'a str]) -> Option<&'a str> {
+        self.desktop_ids
+            .iter()
+            .find_map(|p| installed.iter().copied().find(|id| names(p, id)))
+    }
+}
+
+/// The client a sway window belongs to.
 pub fn client_for_window(
     app_id: Option<&str>,
     class: Option<&str>,
     instance: Option<&str>,
 ) -> Option<&'static Client> {
-    let ids: Vec<String> = [app_id, class, instance]
-        .into_iter()
-        .flatten()
-        .map(lower)
-        .collect();
-    CLIENTS.iter().find(|c| {
-        c.window_ids
-            .iter()
-            .any(|p| ids.iter().any(|id| window_id_matches(p, id)))
+    with_clients(|all| {
+        let mut all = all.iter().copied();
+        all.find(|c| c.owns_window(app_id, class, instance))
     })
 }
 
 /// The client a StatusNotifier item belongs to, by its `Id`.
 pub fn client_for_sni(id: &str) -> Option<&'static Client> {
-    let id = lower(id);
-    CLIENTS
-        .iter()
-        .find(|c| c.sni_prefixes.iter().any(|p| id.starts_with(p)))
+    with_clients(|all| all.iter().copied().find(|c| c.owns_item(id)))
 }
 
 /// The client a notification came from, by what it says about itself.
@@ -134,13 +211,16 @@ pub fn client_for_notification(
     app_name: &str,
     desktop_entry: Option<&str>,
 ) -> Option<&'static Client> {
-    let name = lower(app_name);
-    let entry = desktop_entry.map(lower).unwrap_or_default();
-    CLIENTS.iter().find(|c| {
-        c.notify_names
-            .iter()
-            .any(|n| name.contains(n) || entry.contains(n))
+    with_clients(|all| {
+        all.iter()
+            .copied()
+            .find(|c| c.sent(app_name, desktop_entry))
     })
+}
+
+/// The client with this id.
+pub fn client(id: &str) -> Option<&'static Client> {
+    with_clients(|all| all.iter().copied().find(|c| c.id == id))
 }
 
 // ── Reading the numbers ─────────────────────────────────────────────────
@@ -297,13 +377,14 @@ pub struct Chip {
     pub unread: Unread,
 }
 
-/// One chip per client that runs or has something waiting, in table order.
+/// One chip per client that runs or has something waiting, in the list's order.
 ///
 /// A focused window means the person is looking, so it shows no unread: the
 /// caller clears [`Missed`] for it in the same step.
 pub fn merge(sni: &[SniPresence], windows: &[ClientWindow], missed: &Missed) -> Vec<Chip> {
-    CLIENTS
-        .iter()
+    let clients = with_clients(<[_]>::to_vec);
+    clients
+        .into_iter()
         .filter_map(|client| {
             let mine_win: Vec<&ClientWindow> =
                 windows.iter().filter(|w| w.client == client.id).collect();
@@ -328,7 +409,7 @@ pub fn merge(sni: &[SniPresence], windows: &[ClientWindow], missed: &Missed) -> 
                 let numbered = item
                     .and_then(|s| tooltip_count(&s.tooltip))
                     .or_else(|| mine_win.iter().filter_map(|w| title_count(&w.title)).max())
-                    .or_else(|| Some(missed.count(client.id)).filter(|n| *n > 0));
+                    .or_else(|| Some(missed.count(&client.id)).filter(|n| *n > 0));
                 match numbered {
                     Some(n) if n > 0 => Unread::Count(n),
                     _ if mine_win.iter().any(|w| title_marker(&w.title)) => Unread::Dot,
@@ -432,17 +513,27 @@ mod tests {
     }
 
     #[test]
-    fn messenger_is_the_chrome_app_window_on_messenger_dot_com() {
-        // The `app_id` Chrome gives `--app=https://www.messenger.com/`.
-        let id = |app_id| client_for_window(Some(app_id), None, None).map(|c| c.id);
+    fn a_client_starts_from_the_first_desktop_file_that_is_there() {
+        let teams = client("teams").unwrap();
+        let pwa = "chrome-cifhbcnohmdccbgoicgdjpfamggdegmo-Default";
+        assert_eq!(teams.desktop_file(&["slack", pwa]), Some(pwa));
         assert_eq!(
-            id("chrome-www.messenger.com__-Profile_1"),
-            Some("messenger")
+            teams.desktop_file(&["teams-for-linux", pwa]),
+            Some(pwa),
+            "the order is the client's"
         );
-        assert_eq!(id("chrome-www.messenger.com__-Default"), Some("messenger"));
-        // A tab of the same site in a normal browser window is not the app.
-        assert_eq!(id("google-chrome"), None);
-        assert_eq!(id("chrome-www.facebook.com__-Profile_1"), None);
+        assert_eq!(teams.desktop_file(&["google-chrome"]), None);
+        // A name with no `-` at its end is the whole name.
+        assert_eq!(client("slack").unwrap().desktop_file(&["slack-beta"]), None);
+    }
+
+    #[test]
+    fn no_built_in_client_names_a_browser_profile() {
+        for client in built_in() {
+            for id in client.window_ids.iter().chain(&client.desktop_ids) {
+                assert!(!id.starts_with("chrome-") || id.ends_with('-'), "{id}");
+            }
+        }
     }
 
     #[test]

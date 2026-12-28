@@ -615,6 +615,8 @@ pub fn run() {
                 }
             })
         };
+        // The sway worker matches windows by this list from its first answer.
+        posture_bar::read_chat_apps();
         let sway = SwayService::start();
         let sway_model = sway.clone();
         // Once: the compositor keeps it over a reload.
