@@ -179,6 +179,25 @@ fn the_helper_decides_a_pkexec_password() {
         let outcome = run.outcome();
         assert!(matches!(outcome, AuthOutcome::Error(_)), "{outcome:?}");
         assert_eq!(lines(&runs), before + 1);
+
+        // A dismissed card for `sudo` hangs up, so the module stops counting
+        // on it and the terminal goes on alone.
+        let (link, mut peer) = race::Link::scripted(4);
+        let begin = race::Begin {
+            user: "tester".into(),
+            pid: 4242,
+            exe: "sudo".into(),
+            cmdline: "sudo true".into(),
+            fp: false,
+        };
+        // As the reader thread does: a clone that outlives the card.
+        let _reader = link.clone();
+        start_sudo(&state, begin, link, Elevate::default());
+        end_session(&state, AuthOutcome::Cancelled, "the test dismissed it");
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut said = String::new();
+        std::io::Read::read_to_string(&mut peer, &mut said).expect("it hangs up");
+        assert!(said.contains(r#""shown":true"#), "{said}");
     });
     let _ = std::fs::remove_dir_all(&dir);
 }

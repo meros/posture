@@ -72,6 +72,15 @@ fn prettify(word: &str) -> String {
     }
 }
 
+/// Control characters (not the whitespace, which is folded), and the ones
+/// that are invisible or change the direction of the text.
+fn misleads(c: char) -> bool {
+    (c.is_control() && !c.is_whitespace())
+        || matches!(c,
+            '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
 /// Shorten a command line for display, keeping both ends.
 pub(super) fn summarise(cmdline: &str, exe: &str) -> String {
     let raw = if cmdline.trim().is_empty() {
@@ -79,6 +88,12 @@ pub(super) fn summarise(cmdline: &str, exe: &str) -> String {
     } else {
         cmdline
     };
+    // A command line can hold characters that reorder or hide the others, and
+    // this text is what the user goes by when pressing Allow.
+    let raw: String = raw
+        .chars()
+        .map(|c| if misleads(c) { '\u{fffd}' } else { c })
+        .collect();
     let joined: Vec<String> = raw.split_whitespace().map(prettify).collect();
     let text = joined.join(" ");
     let text = text.trim();
@@ -125,7 +140,26 @@ fn matches_active(state: &Rc<RefCell<PolkitState>>, pid: u32) -> bool {
         .is_some_and(|p| p != 0 && p == pid)
 }
 
+/// Whether this session may answer for `target`, the user whose face the
+/// check is about: only for its own. The press says "I asked for this", which
+/// nobody can say for somebody else who happens to sit at the camera.
+fn may_answer_for(target: &str, me: Option<&str>) -> bool {
+    !target.is_empty() && me == Some(target)
+}
+
 fn announce(state: &Rc<RefCell<PolkitState>>, req: Request) {
+    let me = posture_base_core::user::current();
+    if !may_answer_for(&req.target_user, me.as_deref()) {
+        log::warn!("face: declining a confirm for another user's face");
+        face::reply(&req.id, false);
+        return;
+    }
+    // Asked by a module that was told not to, or by something else.
+    if !elevate_settings().face {
+        log::info!("face: declining a confirm, the camera is off for this (setting)");
+        face::reply(&req.id, false);
+        return;
+    }
     // A confirm already announced means faced started a second attempt with
     // the first unanswered. Refuse the old one rather than let it time out.
     {
@@ -349,7 +383,24 @@ pub(super) fn abandon(state: &Rc<RefCell<PolkitState>>) {
 
 #[cfg(test)]
 mod tests {
-    use super::summarise;
+    use super::{may_answer_for, summarise};
+
+    #[test]
+    fn a_press_answers_only_for_the_users_own_face() {
+        assert!(may_answer_for("robin", Some("robin")));
+        assert!(!may_answer_for("admin", Some("robin")));
+        assert!(!may_answer_for("", Some("robin")));
+        assert!(!may_answer_for("", None));
+    }
+
+    #[test]
+    fn a_command_cannot_hide_or_reorder_its_text() {
+        assert_eq!(
+            summarise("sudo rm \u{202e}cba\u{200b} \u{1b}[0m\tx", ""),
+            "sudo rm \u{fffd}cba\u{fffd} \u{fffd}[0m x"
+        );
+        assert_eq!(summarise("sudo cat räksmörgås", ""), "sudo cat räksmörgås");
+    }
 
     #[test]
     fn a_short_command_is_shown_whole() {

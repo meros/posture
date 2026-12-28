@@ -134,21 +134,22 @@ is ignored, because it was probably meant for the window that asked.
 
 ## How a request reaches the card
 
-`pkexec` arrives through polkit. `sudo` in a terminal arrives through pam_race, a PAM module that
-races the camera, the reader and the password, and reports to the agent on
-`$XDG_RUNTIME_DIR/pam-race.sock` (`crates/polkit/src/race.rs`). The camera belongs to faced, a
-separate service. Neither pam_race nor faced is part of Posture; without them `pkexec` has the card
-with a password field, and `sudo` stays in the terminal.
+`pkexec` arrives through polkit. `sudo` in a terminal arrives through a PAM module that races the
+camera, the reader and the password, and reports to the agent on a socket
+([protocol](../protocols/SUDO_CARD.md), `crates/polkit/src/race.rs`). The camera belongs to a face service
+([protocol](../protocols/FACE.md), `crates/base-core/src/face.rs`). Neither is part of Posture, and both
+are off until the system configuration [names them](../AUTH_PROVIDERS.md). Without them `pkexec` has the
+card with a password field, and `sudo` stays in the terminal.
 
-The three are joined on the process that runs pam_race: `sudo` itself, or the helper that polkit
+The three are joined on the process that runs the PAM module: `sudo` itself, or the helper that polkit
 uses. A message about a card that is already on screen attaches to it instead of drawing a second
 one.
 
 - **For `sudo`**, a password typed on the card goes back down the socket and is treated exactly like
-  one typed at the terminal. The terminal's prompt stays open, and either can finish. When pam_race
+  one typed at the terminal. The terminal's prompt stays open, and either can finish. When the module
   hangs up, the card ends.
 - **For `pkexec`**, the password goes to polkit's helper, and the helper's `SUCCESS` or `FAILURE` is
-  the verdict. pam_race hanging up only takes the reader and the camera off the card, because the
+  the verdict. The module hanging up only takes the reader and the camera off the card, because the
   helper closes PAM before it reports.
 
 When the camera gives up, the card stays: the caption says why and drops the camera from its
@@ -157,11 +158,11 @@ sentence, while the reader and the password go on.
 What each part is trusted with:
 
 - The password is verified by the PAM stack in every case, never by the card.
-- The agent accepts a pam_race connection only from root. pam_race reports which methods are live and
+- The agent accepts the module's connection only from root. The module reports which methods are live and
   carries a password, never a decision.
 - **A recognised face does not authorise anything.** It arms the Allow button, and the press stays
   explicit. A face is presented by walking into a room, so a match says who is there and not that
-  they asked for this. The confirmation goes through faced and not through PAM, because a PAM prompt
+  they asked for this. The confirmation goes through the face service and not through PAM, because a PAM prompt
   can be answered by a pipe.
 
 The camera, the card for `sudo`, the pill under the lens and whether typing ends the face check are

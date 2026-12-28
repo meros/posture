@@ -11,6 +11,7 @@ New here? Start with the [README](../README.md) and the [tour](TOUR.md), then [I
 | [Launcher](LAUNCHER.md) | What you can type, and how results are ordered |
 | [Settings](SETTINGS.md) | The settings window, the file behind it, scripts and display profiles |
 | [Screen sharing](SHARING.md) | Choosing what to share in a call |
+| [Face unlock and sudo](AUTH_PROVIDERS.md) | Turning on a camera service or the card for `sudo`, on a computer that has one |
 | [Commands](COMMANDS.md) | Every `posture` command, for keys and scripts |
 | [Problem and crash reports](QUALITY.md) | What is saved, where, and that nothing is sent |
 | [Release notes](RELEASE_NOTES.md) | What changed in each version, and what to do |
@@ -29,6 +30,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and [Architecture](internals/AR
 | [Settings store](internals/SETTINGS_STORE.md) | How a setting is saved and reaches its reader, and adding one |
 | [Bar](internals/BAR.md) | The rules for what the bar shows |
 | [Password card](internals/AUTH_CARD.md) | The card shared by the lock screen, login screen and password dialog |
+| [Face protocol](protocols/FACE.md), [sudo card protocol](protocols/SUDO_CARD.md) | Writing a face service, or a PAM module that uses the card |
 | [Lock transition](internals/LOCK_TRANSITION.md) | The cross-fade between desktop and lock screen |
 | [Live pictures](internals/LIVE_PICTURES.md) | Windows shown live, and what keeps them cheap |
 | [Leaks](internals/LEAKS.md) | Keeping a long-running GTK program from growing |

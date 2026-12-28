@@ -153,8 +153,9 @@ Some rows show up only on a computer that has the part:
 | `elevate.cue` | `true` | Show what the camera sees while it looks |
 | `elevate.typing_abandons_face` | `true` | Stop the camera when you start typing |
 
-Everything about faces needs a camera service that is not publicly available. Where it runs, `idle.face_unlock`
-lets your face open the lock screen without the password, so turn it off if you do not want that. For
+`idle.face_unlock` and the `elevate` settings need a service that the
+[system turns on](AUTH_PROVIDERS.md). Where there is one for faces, `idle.face_unlock` lets your face
+open the lock screen without the password, so turn it off if you do not want that. For
 `sudo` and `pkexec`, a recognised face still needs a press on Allow.
 
 ### Bar

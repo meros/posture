@@ -1,7 +1,7 @@
 //! The parts of the shell that belong to one kind of host: the nixos-config
-//! and its deploy tool `nx`, the Fyr daemon, the camera service for faces,
-//! the presence sensor, the sudo card and the backup jobs, and the optional
-//! mpvpaper. Most machines have none, and there the shell must not mention them: no bar segment, no
+//! and its deploy tool `nx`, the Fyr daemon, a face service, the presence
+//! sensor, the sudo card and the backup jobs, and the optional mpvpaper. Most
+//! machines have none, and there the shell must not mention them: no bar segment, no
 //! settings row, no search hit.
 //!
 //! [`Host`] says what this machine has. Everything that draws one of these
@@ -20,7 +20,7 @@ pub mod nx_prebuilt;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use posture_base_core::face;
+use posture_base_core::{auth_providers, face};
 use posture_system::{backup, presence::Presence, wallpaper};
 
 /// What this machine has. Reading it costs a few `stat` calls and the names
@@ -34,11 +34,11 @@ pub struct Host {
     pub nx: bool,
     /// It has the Fyr daemon's unit.
     pub fyr: bool,
-    /// It has faced, the camera service that knows faces.
+    /// The system configuration names a face service, and it is there.
     pub face: bool,
     /// It has a sensor that sees whether somebody is there.
     pub presence: bool,
-    /// Its `sudo` runs pam_race, which can ask on the elevation card.
+    /// The system configuration says that `sudo` asks on the elevation card.
     pub sudo_card: bool,
     /// Its backup jobs leave their results where the shell reads them.
     pub backup: bool,
@@ -70,7 +70,7 @@ impl Host {
         video_wallpaper: true,
     };
 
-    /// This machine. NixOS, nx and the sudo card are read once per process,
+    /// This machine. NixOS, nx and the login providers are read once per process,
     /// since a settings page and its search entries have to agree; the rest
     /// can come late and is looked up on every call.
     ///
@@ -79,16 +79,15 @@ impl Host {
     /// `backup` and `video-wallpaper`, or `none`.
     pub fn here() -> Host {
         static NAMED: OnceLock<Option<Host>> = OnceLock::new();
-        static FIXED: OnceLock<(bool, bool, bool)> = OnceLock::new();
+        static FIXED: OnceLock<(bool, bool)> = OnceLock::new();
         if let Some(host) =
             NAMED.get_or_init(|| std::env::var("POSTURE_HOST").ok().map(|s| Host::named(&s)))
         {
             return *host;
         }
-        let (nixos, nx, sudo_card) = *FIXED.get_or_init(|| {
+        let (nixos, nx) = *FIXED.get_or_init(|| {
             let nixos = Path::new("/etc/NIXOS").exists();
-            let sudo = std::fs::read_to_string("/etc/pam.d/sudo").unwrap_or_default();
-            (nixos, nixos && nx::is_set_up(), runs_pam_race(&sudo))
+            (nixos, nixos && nx::is_set_up())
         });
         Host {
             nixos,
@@ -96,7 +95,7 @@ impl Host {
             fyr: system_unit_exists(fyr::UNIT),
             face: face::exists(),
             presence: Presence::exists(),
-            sudo_card,
+            sudo_card: auth_providers::get().sudo_card.is_some(),
             backup: backup::exists(),
             video_wallpaper: wallpaper::video_player().is_some(),
         }
@@ -116,12 +115,6 @@ impl Host {
             video_wallpaper: has("video-wallpaper"),
         }
     }
-}
-
-/// Whether the PAM service `text` runs pam_race.
-fn runs_pam_race(text: &str) -> bool {
-    text.lines()
-        .any(|l| !l.trim_start().starts_with('#') && l.contains("pam_race.so"))
 }
 
 /// Where the system manager finds units (`systemctl show -p UnitPath`).
@@ -164,18 +157,6 @@ mod tests {
                 ..Host::BARE
             }
         );
-    }
-
-    #[test]
-    fn pam_race_counts_only_where_it_runs() {
-        let line = "auth sufficient /nix/store/x-pam-race/lib/security/pam_race.so face";
-        assert!(runs_pam_race(&format!(
-            "account required pam_unix.so\n{line}\n"
-        )));
-        assert!(!runs_pam_race(&format!(
-            "# {line}\nauth required pam_unix.so\n"
-        )));
-        assert!(!runs_pam_race(""));
     }
 
     #[test]

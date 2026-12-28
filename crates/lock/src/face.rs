@@ -411,7 +411,7 @@ fn attempt(tx: &async_channel::Sender<EngineEvent>, transient: &mut u32) -> Atte
                     after: AGAIN_AFTER_FAULT,
                 }
             } else {
-                Attempt::Fatal(format!("faced unreachable: {e}"))
+                Attempt::Fatal(format!("face service unreachable: {e}"))
             };
         }
     };

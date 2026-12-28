@@ -46,18 +46,13 @@
 //! only means that the reader and the camera are no longer being asked.
 
 use std::io::{Read, Write};
-use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_channel::Sender;
+use posture_base_core::auth_providers::peer_uid;
 use serde_json::Value;
-
-/// The socket's name under `$XDG_RUNTIME_DIR`. pam_race hardcodes the same
-/// path under `/run/user/<uid>`.
-const SOCKET_NAME: &str = "pam-race.sock";
 
 /// Frames larger than this are not from pam_race.
 const FRAME_MAX: usize = 16 * 1024;
@@ -182,36 +177,15 @@ impl std::fmt::Debug for Link {
     }
 }
 
-fn socket_path() -> Option<PathBuf> {
-    posture_base_core::paths::runtime_dir().map(|d| d.join(SOCKET_NAME))
-}
-
-/// The uid on the other end, or `None` when the kernel will not say.
-fn peer_uid(stream: &UnixStream) -> Option<u32> {
-    let mut cred = libc::ucred {
-        pid: 0,
-        uid: 0,
-        gid: 0,
-    };
-    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
-    let rc = unsafe {
-        libc::getsockopt(
-            stream.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_PEERCRED,
-            (&mut cred as *mut libc::ucred).cast(),
-            &mut len,
-        )
-    };
-    (rc == 0).then_some(cred.uid)
-}
-
 /// Listen for pam_race and forward its frames. Returns false when the socket
 /// could not be bound, in which case elevation behaves as it did without
 /// this module: the terminal keeps `sudo`, and `pkexec` keeps its card
 /// through the helper alone.
-pub fn listen(tx: Sender<Message>) -> bool {
-    let Some(path) = socket_path() else {
+///
+/// `name` is the socket's, under `$XDG_RUNTIME_DIR`, from the system
+/// configuration (`auth_providers`).
+pub fn listen(name: &str, tx: Sender<Message>) -> bool {
+    let Some(path) = posture_base_core::paths::runtime_dir().map(|d| d.join(name)) else {
         log::warn!("race: no XDG_RUNTIME_DIR, not listening for pam_race");
         return false;
     };

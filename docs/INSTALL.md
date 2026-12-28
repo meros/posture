@@ -213,8 +213,9 @@ computer stays as it is.
 
 ## Not turned on by the module
 
-- **Face unlock** needs a camera service that is not publicly available. Settings show it only where
-  that service runs.
+- **Face unlock and the card for `sudo` in a terminal** need services that Posture does not contain, and
+  none is published yet. [Face unlock and sudo](AUTH_PROVIDERS.md) says how to turn one on, and how to
+  write one.
 - **The login screen** (`posture greet`), fingerprints on it, and switching between users exist in the
   code, but nobody outside the project has reviewed them. The module leaves them off, and they are
   not supported.
