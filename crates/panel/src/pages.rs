@@ -273,7 +273,11 @@ pub(super) fn build_deck(
     Deck { pager, slab }
 }
 
-fn page_content(name: &str, sections: &Sections, prefix_list: &gtk4::Box) -> gtk4::Widget {
+pub(super) fn page_content(
+    name: &str,
+    sections: &Sections,
+    prefix_list: &gtk4::Box,
+) -> gtk4::Widget {
     match name {
         "wifi" => sections.network.widget().clone().upcast(),
         "bluetooth" => sections.bluetooth.widget().clone().upcast(),
@@ -286,7 +290,9 @@ fn page_content(name: &str, sections: &Sections, prefix_list: &gtk4::Box) -> gtk
             page.append(&power::build_session_enders());
             page.append(sections.power.widget());
             page.append(sections.users.widget());
-            page.append(sections.backup.widget());
+            if let Some(backup) = &sections.backup {
+                page.append(backup.widget());
+            }
             page.upcast()
         }
         "media" => sections.media.widget().clone().upcast(),

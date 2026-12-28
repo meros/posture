@@ -77,6 +77,22 @@ fn hint_str(hints: &HashMap<String, Value<'_>>, key: &str) -> Option<String> {
     }
 }
 
+/// The process a notification is about, for a sender that is not itself a
+/// window: a program in a terminal, or a script it runs (`notify-send
+/// -h int:sender-pid:$PPID`). `claude-pid` is the hint's old name, read until
+/// nothing sends it.
+fn sender_pid(hints: &HashMap<String, Value<'_>>) -> Option<i32> {
+    ["sender-pid", "claude-pid"].iter().find_map(|key| {
+        let pid = match hints.get(*key)? {
+            Value::I32(i) => Some(*i),
+            Value::U32(u) => i32::try_from(*u).ok(),
+            Value::I64(i) => i32::try_from(*i).ok(),
+            _ => None,
+        };
+        pid.filter(|pid| *pid > 0)
+    })
+}
+
 fn hint_bool(hints: &HashMap<String, Value<'_>>, key: &str) -> Option<bool> {
     match unwrap_variant(hints.get(key)?) {
         Value::Bool(b) => Some(*b),
@@ -255,12 +271,7 @@ fn notification_from(
         _ => None,
     });
 
-    // Claude stop-notification attribution: the user's
-    // hook sends `--hint=int:claude-pid:<PID>`; notify-send ints are I32.
-    let claude_pid = hints.get("claude-pid").and_then(|v| match v {
-        Value::I32(i) => Some(*i),
-        _ => None,
-    });
+    let sender_pid = sender_pid(hints);
 
     let category = hint_str(hints, "category");
     let desktop_entry = hint_str(hints, "desktop-entry");
@@ -319,7 +330,7 @@ fn notification_from(
         transient,
         progress,
         replaces_id,
-        claude_pid,
+        sender_pid,
         // Resolved by the store at add time (set_task_resolver).
         task: None,
         suppressed: false,
@@ -632,6 +643,27 @@ mod tests {
         let hints: HashMap<String, Value> =
             hints.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
         notification_from("app", 0, app_icon, "summary", "body", &actions, &hints, -1)
+    }
+
+    #[test]
+    fn a_sender_names_its_process_by_the_new_hint_or_the_old() {
+        let pid = |hints: Vec<(&str, Value<'static>)>| {
+            sender_pid(&hints.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+        };
+        assert_eq!(pid(vec![("sender-pid", Value::I32(42))]), Some(42));
+        assert_eq!(pid(vec![("sender-pid", Value::U32(42))]), Some(42));
+        assert_eq!(pid(vec![("sender-pid", Value::I64(42))]), Some(42));
+        assert_eq!(pid(vec![("claude-pid", Value::I32(7))]), Some(7));
+        let both = vec![
+            ("claude-pid", Value::I32(7)),
+            ("sender-pid", Value::I32(42)),
+        ];
+        assert_eq!(pid(both), Some(42));
+        // Not a process: normal rules.
+        assert_eq!(pid(vec![("sender-pid", Value::I32(0))]), None);
+        assert_eq!(pid(vec![("sender-pid", Value::I64(1 << 40))]), None);
+        assert_eq!(pid(vec![("sender-pid", Value::from("42"))]), None);
+        assert_eq!(pid(vec![]), None);
     }
 
     /// A 1×1 RGBA picture of `byte`, in the spec's `(iiibiiay)` struct.

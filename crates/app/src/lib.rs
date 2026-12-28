@@ -641,8 +641,8 @@ pub fn run() {
                 }
             });
         }
-        // Stop-notification policy: the store resolves a
-        // notification's claude-pid hint to task + visibility here,
+        // The store resolves a
+        // notification's sender-pid hint to task + visibility here,
         // where the sway model lives.
         {
             let sway = sway.clone();
