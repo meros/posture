@@ -12,14 +12,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use posture_base_core::sway::features;
+use posture_base_core::sway::features::{self, Features};
 use posture_base_core::sway::ipc::{OrderedQueue, SwayService, WorkspaceInfo};
 use posture_base_core::sway::workspace::{label_text, quoted};
 
 use crate::store;
-
-/// The name in Poise's list of features whose switcher shows the titles.
-const FEATURE: &str = "workspace_switcher";
 
 /// Workspace id → the title it has in Poise, empty for none.
 type Said = BTreeMap<i64, String>;
@@ -62,7 +59,9 @@ impl Titles {
         self.takes.set(false);
         let this = self.clone();
         features::ask(move |answer| {
-            this.takes.set(answer.is_some_and(|f| f.has(FEATURE)));
+            // Older than Poise's list of features, so not a name in it.
+            this.takes
+                .set(answer.as_ref().is_some_and(Features::listed));
             this.said.borrow_mut().clear();
             this.update();
         });
