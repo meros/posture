@@ -35,15 +35,16 @@ sources() {
 # libraries are hard links: cargo writes one once, under a name that holds
 # everything it was built from, and never again. All else is a real copy,
 # since a build here must not write into the saved one or another worktree's.
+# `deps` and `.fingerprint` are what cargo before 1.100 left; it reads neither now.
 copy() {
   local from=$1 to=$2
-  mkdir -p "$to/deps"
-  (cd "$from" && find deps -maxdepth 1 -type f -name 'lib*' ! -name 'libposture*' \
+  mkdir -p "$to"
+  (cd "$from" && find build -mindepth 4 -maxdepth 4 -path '*/out/*' -type f -name 'lib*' ! -name 'libposture*' \
     \( -name '*.rlib' -o -name '*.rmeta' -o -name '*.so' \) -print0) >"$to.libs"
-  (cd "$from" && xargs -0 -r cp -l -t "$to/deps" <"$to.libs") 2>/dev/null ||
-    (cd "$from" && xargs -0 -r cp -a -t "$to/deps" <"$to.libs")   # another file system
+  (cd "$from" && xargs -0 -r cp -l --parents -t "$to" <"$to.libs") 2>/dev/null ||
+    (cd "$from" && xargs -0 -r cp -a --parents -t "$to" <"$to.libs")   # another file system
   rm "$to.libs"
-  rsync -a --ignore-existing --exclude=/incremental --exclude=/examples "$from/" "$to/"
+  rsync -a --ignore-existing --exclude=/{incremental,examples,deps,.fingerprint} "$from/" "$to/"
 }
 
 # The commit on main that this branch starts from.
@@ -59,7 +60,7 @@ fi
 
 case "${1:-}" in
   save)
-    [ -d target/debug/deps ] || { echo "warm: nothing built here" >&2; exit 1; }
+    [ -d target/debug/build ] || { echo "warm: nothing built here" >&2; exit 1; }
     mkdir -p "$store"
     exec 9>"$store/lock"
     flock 9
