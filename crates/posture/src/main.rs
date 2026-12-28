@@ -38,7 +38,8 @@ fn main() {
         return;
     }
     // Before anything reads the environment.
-    if std::env::args().nth(1).as_deref() == Some("fp-verify") {
+    let fp_verify = std::env::args().nth(1).as_deref() == Some("fp-verify");
+    if fp_verify {
         posture_fp::verify::forget_the_caller();
     }
     // Allocator arenas and the Vulkan drivers to load, while the process is
@@ -56,7 +57,11 @@ fn main() {
         posture_base_core::logring::init();
     }
     // A panic note for the crash reporter (crates/base-core/src/panics.rs).
-    posture_base_core::panics::install_hook();
+    // Not from fp-verify: root without a home would write it under /tmp, where
+    // others can put a link in its way.
+    if !fp_verify {
+        posture_base_core::panics::install_hook();
+    }
     // Files saved as swaypplet, before anything reads them.
     posture_base_core::paths::adopt_former_name();
 
