@@ -563,9 +563,7 @@ pub fn read_profile() -> Profile {
         platform: quiet(PLATFORM_PROFILE),
         epp: quiet(CPU_EPP),
         governor: quiet(CPU_GOVERNOR),
-        owner: std::path::Path::new("/run/current-system/sw/bin/auto-cpufreq")
-            .exists()
-            .then_some("auto-cpufreq"),
+        owner: posture_base_core::process::on_path("auto-cpufreq").then_some("auto-cpufreq"),
     }
 }
 
