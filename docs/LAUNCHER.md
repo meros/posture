@@ -86,8 +86,9 @@ Posture finds most results without help from another program:
 The rest comes from [elephant](https://github.com/abenz1267/elephant), the search daemon behind the
 Walker launcher. It is optional. When it runs, it adds commands on your `PATH`, clipboard matches,
 app actions, web search, files, bookmarks, emoji, and unit and currency conversion. Without it those
-rows are absent, and "Search the web" opens DuckDuckGo in your browser. Clipboard history has its own
-page, `:clip`, which works without elephant.
+rows are absent, and "Search the web" opens DuckDuckGo in your browser. Posture's own clipboard
+history is the page `:clip`. It works without elephant and stays in memory, while elephant keeps a
+clipboard history of its own on disk.
 
 Settings > Launcher has a switch for each kind of result. Files, bookmarks and emoji are off by
 default.

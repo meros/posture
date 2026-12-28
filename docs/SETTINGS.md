@@ -100,7 +100,8 @@ half hour around each switch.
 
 Prefix: `:glass`. The material of Posture's cards: presets, how clear and frosted the glass is, how
 it bends light, and the shape of its edge. The settings card is made of the same glass, so you see
-each change on the card you are holding. Text stays readable at both ends of the Clarity slider.
+each change on the card you are holding. Light mode puts the look of the glass before
+the contrast of its text. Choose high contrast if you find it hard to read.
 
 Glass needs [Poise](https://github.com/meros/poise). On other compositors cards are plain and opaque.
 These settings have a file of their own, `~/.config/posture/glass.json`.
@@ -145,9 +146,9 @@ Some rows show up only on a computer that has the part:
 | `elevate.cue` | `true` | Show what the camera sees while it looks |
 | `elevate.typing_abandons_face` | `true` | Stop the camera when you start typing |
 
-Everything about faces needs a camera service that is not publicly available. Each of these switches
-can only remove a way in or add a reason to lock. None makes it easier to get in than the password
-alone does.
+Everything about faces needs a camera service that is not publicly available. Where it runs, `idle.face_unlock`
+lets your face open the lock screen without the password, so turn it off if you do not want that. For
+`sudo` and `pkexec`, a recognised face still needs a press on Allow.
 
 ### Bar
 
@@ -161,7 +162,7 @@ height are fixed.
 | `bar.clock_date` | `false` | Show weekday and date beside the time |
 | `bar.media` | `true` | Show what is playing |
 | `bar.tray` | `true` | Show app tray icons |
-| `bar.messages` | `true` | Show Slack, Teams, Discord and Telegram with unread counts |
+| `bar.messages` | `true` | Show Slack, Teams, Discord, Telegram and Messenger with unread counts |
 | `bar.battery` | `true` | Show the battery |
 | `bar.look_mode` | `true` | Show the light and dark switch |
 | `bar.osd_in_bar` | `false` | Show volume and brightness in the bar instead of on a card |
@@ -372,7 +373,8 @@ programs.posture.settings = {
 ```
 
 To move settings you have tried out into your configuration, run `posture settings nix <section>` and
-paste the result into `programs.posture.settings`. The wallpaper and device names have no default for
+paste the result into `programs.posture.settings`. Saved display profiles are the exception: write those
+in Nix by hand. The wallpaper and device names have no default for
 the whole computer.
 
 [Every setting with its default](../crates/model/data/settings-defaults.json) is in the source. How

@@ -9,7 +9,7 @@ There are two ways to bind a command in a sway or Poise config:
 
 ```
 bindsym Mod4+n nop posture page :notif
-bindsym Mod4+Shift+n exec posture settings set alerts.quiet true
+bindsym Mod4+Shift+n exec posture settings set look.mode dark
 ```
 
 `nop posture` works for everything the running shell does. The compositor tells the shell which key
@@ -47,7 +47,7 @@ These go to the shell that is already running.
 | `posture settings …` | Read and change settings ([SETTINGS.md](SETTINGS.md#from-the-command-line)) |
 | `posture lock` | Lock the screen |
 | `posture lock --check` | Check whether the PAM service `posture-lock` exists, without locking and without a display. Exit code 0 if it does, or 3 and the reason. It does not test your password or PAM setup |
-| `posture dmenu [--prompt TEXT]` | Pick a line from standard input and print it, as dmenu does. `Esc` prints nothing and exits with 1 |
+| `posture dmenu [--prompt TEXT]` | Pick a line from standard input and print it, as dmenu does. If no line matches, `Enter` prints what you typed. `Esc` prints nothing and exits with 1 |
 | `posture share` | The chooser for screen sharing, run by the desktop portal ([SHARING.md](SHARING.md)) |
 
 ## Run by systemd or the login screen

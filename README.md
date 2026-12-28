@@ -29,10 +29,13 @@ it should behave, and the compositor refracts the live desktop through it, video
 
 ![The Glass page of the settings with presets and sliders, half dark and half light](docs/screenshots/glass.webp)
 
-The same cooperation gives you live windows without a screen capture: pinned windows and previews are
-drawn in place by Poise, and cost Posture nothing while a video plays in them. Readability is
-not left to chance either. Tests compute the contrast of the text through the glass for every
-combination of mode, accent and contrast level. On sway, the cards are plain and opaque.
+The same cooperation gives you live windows without a screen capture: Poise draws pinned workspaces and
+the bar's previews in place, and they cost Posture nothing while a video plays in them. On sway, the
+cards are plain and opaque.
+
+Tests compute the contrast of text through the glass for every combination of mode, accent and contrast
+level. Light mode has a lower target at standard contrast, because light glass that shows the wallpaper
+cannot also hold dark text at full contrast. High contrast puts the text first in both.
 
 ## A lock screen that stands alone
 
@@ -46,22 +49,23 @@ you, instead of locking you out.
 ## Notifications that know when to wait
 
 Notifications are grouped by app. While you share your screen or run something fullscreen, Posture holds
-them back, then shows one card with what arrived. Urgent ones always get through.
+them back, then shows one card with what arrived. Urgent ones get through, except from web
+browsers, which mark ordinary messages as urgent.
 
 <img src="docs/screenshots/notifications.webp" alt="Three groups of notifications, one of them urgent" width="480">
 
 ## The rest of the desktop
 
 - **Bar** with workspaces, live previews on hover, tray, media, battery and clock.
-- **Pages** for network, Bluetooth, sound, displays, power, media and clipboard history. The history
-  holds text only and is never written to disk.
+- **Pages** for network, Bluetooth, sound, displays, power, media and clipboard history. Posture's
+  history holds text only and is never written to disk.
 - **Displays** arranged on live pictures of your screens, and saved as profiles that apply themselves
   when those screens connect.
-- **Screenshots and recording** of a region, window or screen, with mark-up and pixelation, and a
-  chooser with live pictures for [screen sharing](docs/SHARING.md).
+- **Screenshots** of a region, window or screen, with mark-up and pixelation, **recording** of a region or
+  screen, and a chooser with live pictures for [screen sharing](docs/SHARING.md).
 - **Dark, light and night light** that can follow the sun. Apps that follow the desktop's colour scheme
   change too.
-- **Scriptable settings**: `posture settings get` and `set` reach everything the settings window does.
+- **Scriptable settings**: `posture settings get` and `set` reach every setting except the glass.
 - **Problem reports** that [stay on your computer](docs/QUALITY.md).
 
 The [tour](docs/TOUR.md) has pictures of most of these.
@@ -70,7 +74,7 @@ The [tour](docs/TOUR.md) has pictures of most of these.
 
 ```mermaid
 flowchart LR
-    subgraph P ["Posture, one binary"]
+    subgraph P ["Posture"]
         direction TB
         S["<b>shell</b><br/>bar, launcher, pages,<br/>notifications, settings"]
         I["<b>idle</b><br/>dim, lock, suspend"]
@@ -81,7 +85,7 @@ flowchart LR
     P <-->|"layer-shell, session lock,<br/>sway IPC"| C["<b>Compositor</b><br/>Poise or sway"]
 ```
 
-One binary runs in several roles. What you see shares a process, and what must not fail with it runs
+One program runs in several roles, with a small separate one for the idle manager. What you see shares a process, and what must not fail with it runs
 separately. The shell asks the compositor for features by name, never by version, so it uses what is
 there and does without the rest.
 
@@ -95,7 +99,7 @@ rejects anything in the stylesheets that goes around them. The
 | If you want | Look at |
 | --- | --- |
 | To pick every part yourself, and script each one | [Waybar](https://github.com/Alexays/Waybar), mako, fuzzel, swaylock and friends |
-| A complete shell for niri, Hyprland and others, with plugins and themes | [DankMaterialShell](https://github.com/AvengeMedia/DankMaterialShell) or [Noctalia](https://github.com/noctalia-dev/noctalia) |
+| A complete shell for niri, Hyprland, sway and others, with plugins and themes | [DankMaterialShell](https://github.com/AvengeMedia/DankMaterialShell) or [Noctalia](https://github.com/noctalia-dev/noctalia) |
 | A complete desktop with its own apps | GNOME, KDE Plasma or COSMIC |
 | One consistent shell for a sway-style desktop, with a compositor made to match | Posture, with Poise |
 
@@ -105,7 +109,7 @@ that speak sway's IPC. In return it can lean on what the compositor does best.
 | Compositor | What you get |
 | --- | --- |
 | [Poise](https://github.com/meros/poise) | Everything |
-| sway | Everything but glass and compositor-drawn transitions |
+| sway | Everything but glass, compositor-drawn transitions, private windows and the wallpaper behind the lock screen |
 | SwayFX and others with sway's IPC | As sway, where the needed protocols exist. [Unverified](docs/INSTALL.md#what-you-need) |
 | Hyprland, niri, GNOME, KDE | Not supported |
 

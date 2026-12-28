@@ -35,7 +35,7 @@ moved and scaled by the compositor, so everything in them keeps running as you p
 
 Notifications are grouped by app, and an urgent one stands out. Posture holds them back while you share
 your screen or run an app in full screen, and one card tells you afterwards what arrived. Urgent
-notifications always show.
+notifications show anyway, except from web browsers, which mark ordinary messages as urgent.
 
 <img src="screenshots/notifications.webp" width="480" alt="Notifications grouped by app, one of them urgent">
 
@@ -69,8 +69,8 @@ firmware. You can change the power profile here if the system has a service that
 
 ## The lock screen
 
-The password and the fingerprint reader work side by side: use whichever is closer. The compositor
-draws your wallpaper behind the card.
+The password and the fingerprint reader work side by side: use whichever is closer. On Poise, the
+compositor draws your wallpaper behind the card.
 
 <img src="screenshots/lock.webp" width="100%" alt="The lock screen: a clock over the wallpaper and a glass password field">
 

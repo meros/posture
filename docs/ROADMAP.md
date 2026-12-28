@@ -16,7 +16,8 @@ within a list means nothing. Work in progress is in the
 - Pictures in the clipboard history, which holds text only.
 - Notification history that survives a restart of the shell.
 - A launcher that learns which result you pick for which words.
-- Colours exported to terminals and other apps, which follow only dark and light.
+- The full palette exported to terminals and other apps. They get dark or light, the nearest accent, high
+  contrast and reduced motion.
 
 **Installation**
 - Distributions other than NixOS.
@@ -28,9 +29,9 @@ within a list means nothing. Work in progress is in the
 
 - **Plugins.** One program can keep its parts consistent because it knows all of them.
 - **Compositors without sway's IPC.** Hyprland and niri have good shells already.
-- **A clipboard history on disk.** That is how clipboard managers leak passwords.
+- **A clipboard history on disk.** Passwords pass through the clipboard, and a file outlives them.
 - **Weather, calendar and agenda.** They poll the network for something you look at twice a day.
-- **An unread badge, or controls, on the bar.** The bar shows state that needs you and is otherwise
-  still. [Its rules](internals/BAR.md) explain why.
+- **A count of unread notifications, or a row of quick settings, on the bar.** It counts unread messages
+  only for chat apps, shows state that needs you, and is otherwise still. [Its rules](internals/BAR.md) explain why.
 - **Endless animation.** Nothing breathes, pulses or spins while the desktop is at rest.
 - **Reports sent anywhere.** Problem reports stay on your computer.

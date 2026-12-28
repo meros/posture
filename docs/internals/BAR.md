@@ -47,8 +47,7 @@ these clients out while the cluster is on, and otherwise shows every StatusNotif
 
 Conditions that are armed and easily forgotten: a session inhibitor (caffeine), a sway binding mode,
 a microphone in use, a wired adapter that has been blocked. The lane has no width while all is well.
-There is no mark for the camera or for screen sharing, because neither has a signal that a third
-program can read.
+There is no mark for the camera or for screen sharing.
 
 ### Battery
 

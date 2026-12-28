@@ -6,8 +6,9 @@ the crates are layered, and where to go for a given change. Building and checkin
 
 ## The processes
 
-Everything is one program, `posture`, and its first word decides what it runs as
-(`crates/posture/src/main.rs`).
+Almost everything is one program, `posture`, and its first word decides what it runs as
+(`crates/posture/src/main.rs`). The idle manager is a small program of its own, `posture-idle`, which
+`posture idle` starts.
 
 ```mermaid
 flowchart LR

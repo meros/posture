@@ -112,6 +112,10 @@ systemd.user.services.posture-idle.enable = false;          # dim, lock, suspend
 systemd.user.services.posture-polkit-agent.enable = false;  # the password dialog
 ```
 
+Without Posture's idle manager, `Super+Ctrl+L` and the launcher's Lock do nothing and the computer does
+not lock before it sleeps, unless your own idle manager answers logind's lock and sleep signals. In
+swayidle those are the events `lock` and `before-sleep`, and both can run `posture lock`.
+
 ## Keys
 
 `Super` is the key with the logo. `Super+F1` shows every key that works, including your own.
@@ -219,7 +223,7 @@ computer stays as it is.
 Other distributions are not supported: the lock screen from Nix does not work with another
 distribution's PAM.
 
-To package Posture for one, build it with Cargo and run `dist/install.sh PREFIX`, which installs the
-user services, the keys and the short commands. The system has to provide a PAM service named
+To package Posture for one, build it with Cargo and copy `posture` and `posture-idle` from
+`target/release` to `PREFIX/bin`. Then run `dist/install.sh PREFIX`, which adds the user services, the keys and the short commands. The system has to provide a PAM service named
 `posture-lock`, polkit, and the fonts Ubuntu Sans Nerd Font, Ubuntu Sans and JetBrains Mono. Include
 `PREFIX/share/posture/sway/posture.conf` in the compositor's config for the keys.

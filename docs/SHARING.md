@@ -10,7 +10,7 @@ item. `Esc` or a click outside shares nothing.
 ## What the chooser guarantees
 
 - **Nothing is shared unless you pick it.** Every other way out is a no: `Esc`, a click outside, a
-  filter that matches nothing, a selected window that closes, a chooser that crashes.
+  filter that matches nothing, a selected window that closes. If the chooser crashes, another one opens and asks again.
 - **A stray key does not answer.** `Enter` counts only when the card has been up for half a second, so
   a key meant for the page that asked cannot share anything.
 - **A locked session shares nothing.** A request during the lock is refused before anything opens, and
