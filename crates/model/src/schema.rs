@@ -17,6 +17,7 @@ use super::store::system;
 
 mod alerts;
 mod bar;
+mod battery;
 mod devices;
 mod displays;
 mod idle;
@@ -31,6 +32,7 @@ mod tests;
 
 pub use alerts::*;
 pub use bar::*;
+pub use battery::*;
 pub use devices::*;
 pub use displays::*;
 pub use idle::*;
@@ -77,6 +79,7 @@ pub fn migrate(value: &mut Value) {
     {
         root.remove("bar");
     }
+    migrate_wallpaper_on_battery(root);
     if let Some(profiles) = root
         .get_mut("displays")
         .and_then(|d| d.get_mut("profiles"))
@@ -85,6 +88,34 @@ pub fn migrate(value: &mut Value) {
         for profile in profiles.iter_mut().filter_map(Value::as_object_mut) {
             profile.remove("extra_screen");
         }
+    }
+}
+
+/// `look.wallpaper_on_battery` was a setting of its own, always in force,
+/// until the battery saver (2026-12-28). A choice made there becomes a
+/// battery saver that is on and does that and nothing else.
+fn migrate_wallpaper_on_battery(root: &mut serde_json::Map<String, Value>) {
+    let Some(look) = root.get_mut("look").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let Some(old) = look.remove("wallpaper_on_battery") else {
+        return;
+    };
+    if look.is_empty() {
+        root.remove("look");
+    }
+    if (old == "pause" || old == "black") && !root.contains_key("battery_saver") {
+        let saver = serde_json::json!({
+            "enabled": true,
+            "when": "battery",
+            "wallpaper": old,
+            "dark": old == "black",
+            "stop_motion": false,
+            "no_glass": false,
+            "brightness": 100,
+            "power_profile": false,
+        });
+        root.insert("battery_saver".into(), saver);
     }
 }
 
@@ -119,6 +150,8 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub daylight: Option<Daylight>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery_saver: Option<BatterySaver>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub displays: Option<Displays>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<Input>,
@@ -128,7 +161,7 @@ pub struct Settings {
 
 impl Settings {
     /// The section names, in the order the file and the pane list them.
-    pub const SECTIONS: [&'static str; 16] = [
+    pub const SECTIONS: [&'static str; 17] = [
         "wallpaper",
         "look",
         "idle",
@@ -142,6 +175,7 @@ impl Settings {
         "launcher",
         "night_light",
         "daylight",
+        "battery_saver",
         "displays",
         "input",
         "devices",
@@ -150,7 +184,7 @@ impl Settings {
     /// The sections with a system layer, which is every one but the
     /// wallpaper (its system default is the sway config's `bg` line) and the
     /// device names (a person's own).
-    pub const NIX_SECTIONS: [&'static str; 14] = [
+    pub const NIX_SECTIONS: [&'static str; 15] = [
         "look",
         "idle",
         "bar",
@@ -163,6 +197,7 @@ impl Settings {
         "launcher",
         "night_light",
         "daylight",
+        "battery_saver",
         "displays",
         "input",
     ];
@@ -213,6 +248,11 @@ impl Settings {
     pub fn daylight(&self) -> Daylight {
         self.daylight.or(system().daylight).unwrap_or_default()
     }
+    pub fn battery_saver(&self) -> BatterySaver {
+        self.battery_saver
+            .or(system().battery_saver)
+            .unwrap_or_default()
+    }
     pub fn displays(&self) -> Displays {
         self.displays
             .clone()
@@ -252,6 +292,7 @@ impl Settings {
             launcher: Some(self.launcher()),
             night_light: Some(self.night_light()),
             daylight: Some(self.daylight()),
+            battery_saver: Some(self.battery_saver()),
             displays: Some(self.displays()),
             input: Some(self.input()),
             devices: self.devices.clone(),
@@ -284,6 +325,7 @@ impl Settings {
             launcher: Some(Launcher::default()),
             night_light: Some(NightLight::default()),
             daylight: Some(Daylight::default()),
+            battery_saver: Some(BatterySaver::default()),
             displays: Some(Displays::default()),
             input: Some(Input::default()),
             devices: Some(Devices::default()),
@@ -301,6 +343,7 @@ impl Settings {
             alerts: self.alerts.map(Alerts::sanitized),
             night_light: self.night_light.map(NightLight::sanitized),
             daylight: self.daylight.map(Daylight::sanitized),
+            battery_saver: self.battery_saver.map(BatterySaver::sanitized),
             displays: self.displays.map(Displays::sanitized),
             input: self.input.map(Input::sanitized),
             devices: self.devices.map(Devices::sanitized),
@@ -489,6 +532,7 @@ section!(Elevate, elevate, elevate);
 section!(Launcher, launcher, launcher);
 section!(NightLight, night_light, night_light);
 section!(Daylight, daylight, daylight);
+section!(BatterySaver, battery_saver, battery_saver);
 section!(Displays, displays, displays);
 section!(Input, input, input);
 section!(Devices, devices, devices);

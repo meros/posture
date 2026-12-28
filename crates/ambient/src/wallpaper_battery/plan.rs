@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use posture_model::store::OnBattery;
+use posture_model::store::SaverWallpaper;
 
 /// mpv's lowest speed: it refuses anything under it.
 pub(super) const FLOOR: f64 = 0.01;
@@ -29,17 +29,12 @@ pub(super) enum Target {
     Black,
 }
 
-/// The setting, on battery; playing otherwise. "On battery" is no charger
-/// connected (`BatteryState::on_battery`), not the battery's charge state,
-/// which flips at a charge threshold while plugged in.
-pub(super) fn wanted(setting: OnBattery, on_battery: Option<bool>) -> Target {
-    if on_battery != Some(true) {
-        return Target::Play;
-    }
-    match setting {
-        OnBattery::Keep => Target::Play,
-        OnBattery::Pause => Target::Pause,
-        OnBattery::Black => Target::Black,
+/// What `saver::wallpaper` asks for, as a state of the player.
+pub(super) fn wanted(wallpaper: SaverWallpaper) -> Target {
+    match wallpaper {
+        SaverWallpaper::Keep => Target::Play,
+        SaverWallpaper::Pause => Target::Pause,
+        SaverWallpaper::Black => Target::Black,
     }
 }
 

@@ -34,6 +34,13 @@ pub fn set(pct: u32) {
         .spawn();
 }
 
+/// [`set`], and wait until it has, so a [`read`] after it sees the level.
+pub fn set_and_wait(pct: u32) {
+    let _ = Command::new("brightnessctl")
+        .args(["--class=backlight", "set", &format!("{pct}%")])
+        .output();
+}
+
 /// Move the backlight `step` percent up or down, and wait until it has,
 /// so a [`read`] after it sees the new level.
 pub fn adjust(step: u32, up: bool) {

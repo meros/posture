@@ -105,21 +105,13 @@ impl LookPane {
         root.append(&footer);
 
         // Ask the compositor what the config shipped, then build the grid
-        // once the answer is in so the system image gets a thumbnail too;
-        // and whether there is a battery for On battery to be about.
+        // once the answer is in so the system image gets a thumbnail too.
         {
             let state = state.clone();
-            posture_base_core::spawn::spawn_work(
-                || {
-                    let battery = posture_system::power::find_battery_path().is_some();
-                    (system_default(), battery)
-                },
-                move |(system, battery)| {
-                    *state.system.borrow_mut() = system;
-                    state.has_battery.set(battery);
-                    state.rescan();
-                },
-            );
+            posture_base_core::spawn::spawn_work(system_default, move |system| {
+                *state.system.borrow_mut() = system;
+                state.rescan();
+            });
         }
 
         LookPane { root, state }
@@ -146,7 +138,6 @@ pub const SEARCH: &[Entry] = &[
     row("Wallpaper", "More pictures", "Every picture in the folder, or any image", &["browse", "choose image", "custom wallpaper", "file", "my picture", "show all"]),
     row("Wallpaper", "Scaling", "How the image meets the screen", &["fill", "fit", "stretch", "crop", "center", "centre", "tile"]),
     row("Wallpaper", "Video speed", "How fast the video wallpaper plays", &["video speed", "playback speed", "slow motion", "faster", "slower", "video wallpaper", "live wallpaper", "animated", "mpvpaper", "speed"]).keys(&["look.video_speed"]).slider("look.video_speed", 0.25, 2.0, 0.25, 2, "×"),
-    row("Wallpaper", "On battery", "Keep the video wallpaper playing, slow it to a stop, or go black and dark", &["battery", "video wallpaper", "live wallpaper", "animated", "animation", "mpvpaper", "power saving", "pause", "black", "black background", "dark mode on battery", "stop"]).keys(&["look.wallpaper_on_battery"]).segmented("look.wallpaper_on_battery", &[Choice::new("Keep", "keep"), Choice::new("Pause", "pause"), Choice::new("Black", "black")]),
     row("Appearance", "Mode", "Dark, light, or by the sun", &["dark", "light", "dark mode", "light mode", "dark theme", "light theme", "theme", "night mode", "auto", "sunset"]).keys(&["look.mode"]).segmented("look.mode", &[Choice::new("Auto", "auto"), Choice::new("Dark", "dark"), Choice::new("Light", "light")]),
     row("Appearance", "Accent", "The colour of on, selected and primary", &["accent colour", "accent color", "colour", "color", "highlight colour", "highlight color"]).keys(&["look.accent"]).segmented("look.accent", &[Choice::new("Aqua", "aqua"), Choice::new("Ylw", "yellow"), Choice::new("Blue", "blue"), Choice::new("Prp", "purple"), Choice::new("Org", "orange"), Choice::new("Red", "red")]),
     row("Appearance", "Neutral", "The greys of the glass, the text and the lines", &["grey", "gray", "neutral colour", "palette"]).keys(&["look.neutral"]).segmented("look.neutral", &[Choice::new("Gruvbox", "gruvbox"), Choice::new("Slate", "slate"), Choice::new("Pure", "pure")]),

@@ -17,10 +17,7 @@ use posture_system::wallpaper::{apply, candidates, video_for};
 use posture_ui::theme::wallpaper::Sample;
 
 use super::appearance_group::AppearanceGroup;
-use super::choices::{
-    index_of, on_battery_choices, on_battery_hint, on_battery_index, on_battery_label, speed_index,
-    thumb_hint,
-};
+use super::choices::{index_of, speed_index, thumb_hint};
 use super::colour_group::ColourGroup;
 use super::motion_group::MotionGroup;
 use super::night_group::NightGroup;
@@ -42,12 +39,6 @@ pub(super) struct State {
     videos: RefCell<HashMap<PathBuf, bool>>,
     /// Every thumbnail, or the first row of them.
     pub(super) show_all: Cell<bool>,
-    /// Whether the On battery dropdown holds the choices for a video
-    /// (`Some(true)`) or a still; `None` before the first sync.
-    pub(super) on_battery_video: Cell<Option<bool>>,
-    /// This machine has a battery; the On battery row is hidden until the
-    /// worker that looks says so.
-    pub(super) has_battery: Cell<bool>,
     /// This machine has mpvpaper, as the last scan found it.
     player: Cell<bool>,
     /// The hues the swatches were built for, and each swatch with its dot.
@@ -72,8 +63,6 @@ impl State {
             thumbs: RefCell::default(),
             videos: RefCell::default(),
             show_all: Cell::new(false),
-            on_battery_video: Cell::new(None),
-            has_battery: Cell::new(false),
             player: Cell::new(false),
             colours: RefCell::default(),
             system: RefCell::new(None),
@@ -228,10 +217,8 @@ impl State {
     }
 
     /// The rows that depend on what the wallpaper is: the speed only for a
-    /// video that plays, a line on what is missing for one that cannot, On
-    /// battery only on a machine with a battery and with only the choices
-    /// that mean something for the wallpaper on screen. Called from
-    /// [`Self::sync`], when a scan lands and when the settings move.
+    /// video that plays, a line on what is missing for one that cannot.
+    /// Called from [`Self::sync`], when a scan lands and when the settings move.
     pub(super) fn sync_video_rows(&self) {
         let was = self.updating.replace(true);
         let stands = self.stands_for_video();
@@ -242,25 +229,6 @@ impl State {
         self.wallpaper
             .speed
             .set_selected(speed_index(look.video_speed) as u32);
-        self.wallpaper
-            .on_battery_row
-            .set_visible(self.has_battery.get());
-        if self.on_battery_video.get() != Some(video) {
-            let labels: Vec<&str> = on_battery_choices(video)
-                .iter()
-                .map(|o| on_battery_label(*o, video))
-                .collect();
-            self.wallpaper
-                .on_battery
-                .set_model(Some(&gtk4::StringList::new(&labels)));
-            self.wallpaper
-                .on_battery_row
-                .set_tooltip_text(Some(on_battery_hint(video)));
-            self.on_battery_video.set(Some(video));
-        }
-        self.wallpaper
-            .on_battery
-            .set_selected(on_battery_index(look.wallpaper_on_battery, video));
         self.updating.set(was);
     }
 

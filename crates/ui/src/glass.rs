@@ -29,10 +29,10 @@
 //! colour from, against the 0.50 every card paints the fill key at (see
 //! `glass.nix`). A slider is the wrong instrument for that.
 //!
-//! `liquid_glass enable|disable` is not written either, and neither are
-//! `blur_ignore_transparent` or `corner_radius`. The first belongs to
-//! `anim::set_layer_blur`, which counts a namespace's live surfaces and
-//! toggles the material at the population boundaries; the other two belong to
+//! `liquid_glass enable|disable` is not part of a tuning either, and neither
+//! are `blur_ignore_transparent` or `corner_radius`. The first says whether
+//! there is glass at all ([`System::switch_command`]), which the battery saver
+//! turns off (`glass_fade::off`); the other two belong to
 //! the sway config, where there is one for glass. All three survive a write from here because
 //! `layer_criteria_add` clones a namespace's existing effects before parsing
 //! the new list — which is also why this module may send a partial material
@@ -796,6 +796,18 @@ impl System {
         ))
     }
 
+    /// Turn the glass behind every surface on or off, and leave the material
+    /// as it is.
+    pub fn switch_command(&self, on: bool) -> String {
+        let word = if on { "enable" } else { "disable" };
+        // Not the tab strip: its titles stand on the glass itself.
+        self.surfaces
+            .keys()
+            .map(|ns| format!("layer_effects \"{ns}\" \"liquid_glass {word}\""))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
     /// Push `material` at the running compositor, stopping a fade in
     /// progress. Sway answers `CMD_SUCCESS` even when a criteria failed to
     /// parse (`cmd_layer_effects` ignores a NULL result), so there is no reply
@@ -912,6 +924,12 @@ fn replay(inputs: posture_tokens::Inputs, on_config: bool) {
     let Some(system) = System::load() else {
         return;
     };
+    if inputs.solid {
+        // Opaque cards: glass behind them is work nobody sees.
+        super::glass_fade::off(&system);
+        return;
+    }
+    super::glass_fade::on(&system, on_config);
     let preview = LIVE_PREVIEW.with(|p| p.borrow().clone());
     let saved = preview.or_else(load_override);
     // The system's clarity and frost move the material too, and the sway
@@ -1247,6 +1265,20 @@ mod tests {
         ] {
             assert!(!cmd.contains(owned), "pane must not send `{owned}`");
         }
+    }
+
+    /// Off and on again touch the switch alone, on every surface, so the
+    /// material is still there when the glass comes back.
+    #[test]
+    fn the_switch_names_every_surface_and_nothing_else() {
+        let sys = system();
+        let off = sys.switch_command(false);
+        assert_eq!(
+            off,
+            "layer_effects \"posture\" \"liquid_glass disable\"; \
+             layer_effects \"posture-bar\" \"liquid_glass disable\""
+        );
+        assert_eq!(sys.switch_command(true), off.replace("disable", "enable"));
     }
 
     #[test]

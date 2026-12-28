@@ -1,6 +1,5 @@
 //! What the dropdowns offer and what each choice is called.
 
-use posture_model::schema::OnBattery;
 use posture_model::store::{Look, NightLight, NightSchedule};
 use posture_tokens::{Contrast, Neutral};
 
@@ -33,41 +32,6 @@ pub(super) fn contrast_label(c: Contrast) -> &'static str {
         Contrast::Standard => "Standard",
         Contrast::High => "High",
     }
-}
-
-/// The On battery choices the wallpaper on screen gives a meaning to: all
-/// three for a video, and for a still only the two that do something to it
-/// or nothing at all. A still has nothing to slow down.
-pub(super) fn on_battery_choices(video: bool) -> &'static [OnBattery] {
-    const STILL: [OnBattery; 2] = [OnBattery::Keep, OnBattery::Black];
-    if video { &OnBattery::ALL } else { &STILL }
-}
-
-/// "Keep playing" says nothing over a still; there, it is no change.
-pub(super) fn on_battery_label(choice: OnBattery, video: bool) -> &'static str {
-    match (choice, video) {
-        (OnBattery::Keep, false) => "No change",
-        _ => choice.label(),
-    }
-}
-
-pub(super) fn on_battery_hint(video: bool) -> &'static str {
-    if video {
-        "What the animated wallpaper does while the machine runs on battery. Slow to a stop eases the video down to a held frame and starts it up again on mains. Black fades it out, turns the background black and the shell dark until mains is back."
-    } else {
-        "What the wallpaper does while the machine runs on battery. Black turns the background black and the shell dark until mains is back."
-    }
-}
-
-/// Where the saved choice sits among [`on_battery_choices`]. A slow to a
-/// stop saved while a still shows reads as no change, which is what the
-/// battery service makes of it with no video playing; the file keeps it for
-/// the next video.
-pub(super) fn on_battery_index(saved: OnBattery, video: bool) -> u32 {
-    on_battery_choices(video)
-        .iter()
-        .position(|o| *o == saved)
-        .unwrap_or(0) as u32
 }
 
 /// What the group says about the wallpaper on screen when it stands for a

@@ -148,14 +148,16 @@ pub fn accelerate(t: f64) -> f64 {
 }
 
 /// The session's animation duration multiplier: `0.0` when reduced motion or
-/// Look → Motion = Off is active, `1.0` at full speed, `0.5` at half length,
-/// or stretched by `POSTURE_ANIM_SCALE`. Read per call so a Look → Motion
+/// Look → Motion = Off is active or the battery saver stops the animations,
+/// `1.0` at full speed, `0.5` at half length, or stretched by `POSTURE_ANIM_SCALE`. Read per call so a Look → Motion
 /// change lands on the next animation.
 pub fn scale() -> f64 {
     if !animations_enabled() {
         return 0.0;
     }
-    let motion = posture_model::store::with(|s| s.look().motion.scale());
+    // The theme's inputs and not the setting: the stylesheet beside this is
+    // made from them, and only they know of the battery saver.
+    let motion = f64::from(crate::theme::shown().motion) / 100.0;
     if motion <= 0.0 {
         return 0.0;
     }

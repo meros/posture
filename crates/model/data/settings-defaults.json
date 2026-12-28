@@ -9,7 +9,6 @@
     "tint_colour": 0,
     "launch_zoom": false,
     "apps_follow": true,
-    "wallpaper_on_battery": "keep",
     "video_speed": 1.0
   },
   "idle": {
@@ -110,6 +109,16 @@
     "longitude": null,
     "sunrise_offset_m": 0,
     "sunset_offset_m": 0
+  },
+  "battery_saver": {
+    "enabled": false,
+    "when": "battery",
+    "wallpaper": "pause",
+    "dark": false,
+    "stop_motion": true,
+    "no_glass": true,
+    "brightness": 70,
+    "power_profile": true
   },
   "displays": {
     "profiles": []

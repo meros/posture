@@ -7,7 +7,8 @@ press Apply.
 - [Open the settings](#open-the-settings)
 - [Undo and reset](#undo-and-reset)
 - [The settings, page by page](#the-settings-page-by-page):
-  [Appearance](#appearance), [Glass](#glass), [Idle and lock](#idle-and-lock), [Bar](#bar),
+  [Appearance](#appearance), [Glass](#glass), [Idle and lock](#idle-and-lock),
+  [Battery](#battery), [Bar](#bar),
   [Input](#input), [Alerts](#alerts), [Launcher](#launcher), [Displays](#displays),
   [System and Quality](#system-and-quality)
 - [Names for devices](#names-for-devices)
@@ -61,7 +62,6 @@ missing. A video always fills the screen and has no sound.
 |---|---|---|
 | `wallpaper.path` | from the compositor's config | A picture file |
 | `wallpaper.mode` | from the compositor's config | `fill`, `fit`, `stretch`, `center`, `tile` |
-| `look.wallpaper_on_battery` | `keep` | `keep`, `pause` (stops a video), `black` (black background and a dark shell) |
 | `look.video_speed` | `1.0` | `0.1` to `4` |
 
 **Colours.** With a tint, the colours come from the wallpaper: `accents` changes the accent, and
@@ -157,6 +157,27 @@ Some rows show up only on a computer that has the part:
 [system turns on](AUTH_PROVIDERS.md). Where there is one for faces, `idle.face_unlock` lets your face
 open the lock screen without the password, so turn it off if you do not want that. For
 `sudo` and `pkexec`, a recognised face still needs a press on Allow.
+
+### Battery
+
+Prefixes: `:battery`, `:saver`. The battery saver: one switch, when it saves, and what it saves on. The
+switch is also on the Power page and in the search. While it saves, your other settings are not
+changed, only covered, and everything comes back when it ends. A computer without a battery does not
+have this page.
+
+| Name | Default | What it does |
+|---|---|---|
+| `battery_saver.enabled` | `false` | The switch. Off, nothing below happens |
+| `battery_saver.when` | `battery` | `battery` (no charger connected), `low` (no charger, and 20 % or less), `always` |
+| `battery_saver.wallpaper` | `pause` | `keep`, `pause` (stops a video), `black` |
+| `battery_saver.brightness` | `70` | The screen's brightness, `30` to `100` percent of what it was |
+| `battery_saver.dark` | `false` | Dark mode |
+| `battery_saver.stop_motion` | `true` | No animations |
+| `battery_saver.no_glass` | `true` | Opaque cards instead of glass |
+| `battery_saver.power_profile` | `true` | The power-saver profile, if power-profiles-daemon or a service like it runs |
+
+Dark mode and stopped animations reach other apps too while "Apps follow the shell's appearance" is
+on. A brightness or a power profile you choose yourself while it saves stays as you chose it.
 
 ### Bar
 

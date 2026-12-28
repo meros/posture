@@ -173,6 +173,7 @@ impl PowerSection {
                 rows.append(&r.root);
             }
             body.append(&rows);
+            body.append(&saver_row());
             Rc::new(BatteryView {
                 charge,
                 level,
@@ -261,6 +262,55 @@ impl PowerSection {
     pub fn widget(&self) -> &gtk4::Box {
         &self.section.root
     }
+}
+
+/// Whether the battery saver saves, and if not what it waits for. Main
+/// thread.
+fn battery_saver_status() -> String {
+    use posture_model::{store, store::SaverWhen};
+    let saver = store::with(|s| s.battery_saver());
+    match (saver.enabled, posture_ambient::saver::saving(), saver.when) {
+        (false, ..) => "Off",
+        (true, true, _) => "Saving now",
+        (true, false, SaverWhen::Low) => "Starts at 20 %",
+        (true, false, _) => "Starts on battery",
+    }
+    .to_string()
+}
+
+/// The battery saver's switch, and what it is doing. What it saves on is in
+/// the settings.
+fn saver_row() -> gtk4::Box {
+    use posture_model::{store, store::BatterySaver};
+    let (row, switch) = ui::switch_row("Battery saver", "");
+    row.icon.set_label("󰌪");
+    row.icon.set_visible(true);
+    switch.connect_active_notify(|s| {
+        let on = s.is_active();
+        // Writing what is there already changes nothing (`store::update`).
+        store::edit::<BatterySaver>(|b| b.enabled = on);
+    });
+    let show = {
+        let (switch, line) = (switch.downgrade(), row.subtitle.downgrade());
+        move || {
+            let (Some(switch), Some(line)) = (switch.upgrade(), line.upgrade()) else {
+                return;
+            };
+            let on = store::with(|s| s.battery_saver().enabled);
+            switch.set_active(on);
+            line.set_label(&if on {
+                battery_saver_status()
+            } else {
+                "Choose what it does in Settings, Battery".to_string()
+            });
+            line.set_visible(true);
+        }
+    };
+    show();
+    let on_saving = show.clone();
+    posture_ambient::saver::watch(&row.root, move |_| on_saving());
+    store::watch_section(&row.root, |s| s.battery_saver(), move |_, _| show());
+    row.root
 }
 
 fn load_profile(view: &Rc<ProfileView>) {

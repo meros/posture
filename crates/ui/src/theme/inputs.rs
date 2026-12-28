@@ -37,9 +37,12 @@ thread_local! {
     /// What this process last read from [`theme_file`], when it is not the
     /// owner: `shown` answers from it.
     static FOLLOWED: Cell<Option<Inputs>> = const { Cell::new(None) };
-    /// Dark forced over the Look mode while the wallpaper's battery choice
-    /// is black ([`set_battery_dark`]).
-    static BATTERY_DARK: Cell<bool> = const { Cell::new(false) };
+    /// What the battery saver holds over the Look settings ([`set_saver`]).
+    static SAVER: Cell<Saver> = const { Cell::new(Saver::OFF) };
+    /// The battery saver has the wallpaper black ([`set_blackout`]).
+    static BLACKOUT: Cell<bool> = const { Cell::new(false) };
+    /// Dark mode was forced at the last resolution ([`saver_dark`]).
+    static FORCED_DARK: Cell<bool> = const { Cell::new(false) };
     /// Set by [`set_solid`] in the owner.
     static SOLID: Cell<bool> = const { Cell::new(false) };
 }
@@ -51,22 +54,61 @@ pub fn set_solid(on: bool) {
     SOLID.with(|s| s.set(on));
 }
 
-/// Force dark mode over the Look setting, or stop forcing it: the
-/// wallpaper's `black` on battery (`posture_ambient::wallpaper_battery`). Layered
-/// over the setting rather than written to it, so plugging in brings back
-/// what the person chose. Whether it moved: the caller resolves again only
-/// then.
+/// What the battery saver (`posture_ambient::saver`) changes about the
+/// theme. Layered over the Look settings rather than written to them, so
+/// that plugging in brings back what the person chose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Saver {
+    /// It saves now. Off, the rest says nothing.
+    pub on: bool,
+    /// Dark mode.
+    pub dark: bool,
+    /// No animations.
+    pub still: bool,
+    /// Opaque cards, and no glass behind them.
+    pub solid: bool,
+}
+
+impl Saver {
+    pub const OFF: Saver = Saver {
+        on: false,
+        dark: false,
+        still: false,
+        solid: false,
+    };
+}
+
+/// Take what the battery saver asks for. Whether it moved: the caller
+/// resolves again only then.
+pub fn set_saver(saver: Saver) -> bool {
+    SAVER.with(|s| s.replace(saver)) != saver
+}
+
+/// Say that the battery saver has the wallpaper black, or that the picture
+/// is coming back (`posture_ambient::wallpaper_battery`). Whether it moved.
+pub fn set_blackout(on: bool) -> bool {
+    BLACKOUT.with(|b| b.replace(on)) != on
+}
+
+/// Whether the battery saver forces dark mode now. When it ends over a black
+/// wallpaper, dark stays until the picture comes back: a light shell over
+/// black would flash.
 ///
 /// Letting go counts as a choice made just now, so Auto shows the sun's
 /// mode at once rather than holding the forced dark until nobody is looking.
-pub fn set_battery_dark(on: bool) -> bool {
-    if BATTERY_DARK.with(|b| b.replace(on)) == on {
-        return false;
-    }
-    if !on {
+fn saver_dark() -> bool {
+    let saver = SAVER.with(Cell::get);
+    let was = FORCED_DARK.with(Cell::get);
+    let dark = if saver.on {
+        saver.dark
+    } else {
+        was && BLACKOUT.with(Cell::get)
+    };
+    FORCED_DARK.with(|f| f.set(dark));
+    if was && !dark {
         SETTING.with(|c| c.set(None));
     }
-    true
+    dark
 }
 
 /// Make this process the one that resolves the theme (the panel in a
@@ -142,15 +184,20 @@ pub(super) fn shown() -> Inputs {
 /// [`shown`] reuses the last resolution; both end here, so the two cannot
 /// map a Look setting differently.
 fn build(look: &Look, mode: Mode, tint: Tint, backdrop: Option<Backdrop>) -> Inputs {
+    let saver = SAVER.with(Cell::get);
     Inputs {
         mode,
         accent: look.accent,
         neutral: look.neutral,
         contrast: look.contrast,
-        motion: (look.motion.scale() * 100.0).round() as u8,
+        motion: if saver.on && saver.still {
+            0
+        } else {
+            (look.motion.scale() * 100.0).round() as u8
+        },
         tint,
         backdrop,
-        solid: SOLID.with(Cell::get),
+        solid: SOLID.with(Cell::get) || (saver.on && saver.solid),
     }
 }
 
@@ -247,27 +294,25 @@ pub fn inputs() -> Inputs {
 /// cache line.
 fn resolve() -> Inputs {
     let look = posture_model::store::with(|s| s.look());
+    let saver_dark = saver_dark().then_some(Mode::Dark);
     // Whether the mode setting moved since the last resolution: then the
     // person just chose it, and Auto shows the sun's answer at once.
     let chosen_now = SETTING.with(|c| c.replace(Some(look.mode))) != Some(look.mode);
-    let battery_dark = BATTERY_DARK.with(Cell::get).then_some(Mode::Dark);
-    let mode = forced()
-        .or(battery_dark)
-        .unwrap_or_else(|| match look.mode {
-            // A choice made in the pane applies at once: the person made it.
-            ThemeMode::Dark => Mode::Dark,
-            ThemeMode::Light => Mode::Light,
-            ThemeMode::Auto => auto_mode(sun_mode(), chosen_now),
-        });
+    let mode = forced().or(saver_dark).unwrap_or_else(|| match look.mode {
+        // A choice made in the pane applies at once: the person made it.
+        ThemeMode::Dark => Mode::Dark,
+        ThemeMode::Light => Mode::Light,
+        ThemeMode::Auto => auto_mode(sun_mode(), chosen_now),
+    });
     // One read of the one-line cache for both of the wallpaper's inputs.
-    // While battery-dark holds the wallpaper at solid black, text standing on
+    // While the battery saver holds the wallpaper at solid black, text standing on
     // bare wallpaper (the lock screen's switch-user button) sits on black
     // rather than on the cached image behind it.
     let (sample, backdrop) = match super::wallpaper::read() {
         Some((sample, backdrop)) => (sample, Some(backdrop)),
         None => (None, None),
     };
-    let backdrop = if battery_dark.is_some() {
+    let backdrop = if BLACKOUT.with(Cell::get) {
         Some(Backdrop {
             luminance: 0,
             spread: 0,
@@ -305,14 +350,48 @@ mod tests {
         assert!(PENDING.with(|p| p.borrow().is_none()));
     }
 
-    /// The battery's forced dark wins over Light, and letting go of it
-    /// brings Auto's sun answer back at once.
+    /// The battery saver's three changes go over the Look settings, and
+    /// leave with it.
     #[test]
-    fn battery_dark_layers_over_the_setting_and_lets_go_at_once() {
+    fn the_battery_saver_layers_over_the_settings() {
+        let look = Look::default();
+        let plain = build(&look, Mode::Light, Tint::Off, None);
+        assert_eq!((plain.motion, plain.solid), (100, false));
+        let saver = Saver {
+            on: true,
+            dark: true,
+            still: true,
+            solid: true,
+        };
+        assert!(set_saver(saver));
+        assert!(!set_saver(saver), "no change, no resolve");
+        assert!(saver_dark());
+        let saving = build(&look, Mode::Dark, Tint::Off, None);
+        assert_eq!((saving.motion, saving.solid), (0, true));
+        // Switched off in the settings while it saves: at once.
+        set_saver(Saver {
+            dark: false,
+            ..saver
+        });
+        set_blackout(true);
+        assert!(!saver_dark());
+        set_blackout(false);
+        assert!(set_saver(Saver::OFF));
+        assert_eq!(build(&look, Mode::Light, Tint::Off, None), plain);
+    }
+
+    /// The forced dark wins over Light and waits for the black wallpaper to
+    /// go. Letting go of it brings Auto's sun answer back at once.
+    #[test]
+    fn the_savers_dark_ends_with_the_black_wallpaper() {
         STARTED.with(|s| s.set(true));
-        assert!(set_battery_dark(true));
-        assert!(!set_battery_dark(true), "no change, no resolve");
-        assert!(BATTERY_DARK.with(Cell::get));
+        set_saver(Saver {
+            on: true,
+            dark: true,
+            ..Saver::OFF
+        });
+        assert!(set_blackout(true));
+        assert!(!set_blackout(true), "no change, no resolve");
         let resolved = resolve();
         assert_eq!(resolved.mode, Mode::Dark);
         assert_eq!(
@@ -322,7 +401,10 @@ mod tests {
                 spread: 0,
             })
         );
-        assert!(set_battery_dark(false));
+        set_saver(Saver::OFF);
+        assert!(saver_dark(), "still black behind it");
+        assert!(set_blackout(false));
+        assert!(!saver_dark());
         // The next resolution reads as a fresh choice of the setting.
         assert_eq!(SETTING.with(Cell::get), None);
     }

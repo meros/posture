@@ -27,6 +27,8 @@ Tested together with Poise 0.10.0.
   at first start. Use `posture` and `programs.posture` in your config.
 - **Builds from `main` in December 2026**: The TV cast, the VNC screen, the task board, the
   separate launcher window, and the command `posture bar` are gone. The bar is part of `posture`.
+- **`look.wallpaper_on_battery`**: Replaced by the [battery saver](SETTINGS.md#battery), which has a
+  switch. Posture moves an old value over by itself, with the same effect.
 - **`Super+Tab`**: The switcher is Poise's now, as `poise_workspace_switcher next`. The shipped keys
   for Poise have it. Take `posture-jump`, `posture jump` and the mode `posture-jump` out of a
   config of your own. On sway there is no switcher from Posture.

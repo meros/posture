@@ -47,7 +47,7 @@ fn every_pane_is_freed_with_settings() {
     posture_ui::gtk_test::run("settings panes freed", || {
         let slots = posture_model::store::slot_count();
         let mut failures = Vec::new();
-        for pane in &PANES {
+        for pane in PANES.iter().filter(|p| p.is_on(Host::here())) {
             let section = SettingsSection::new();
             section.show(pane.name);
             assert!(
@@ -108,9 +108,10 @@ fn every_prefix_is_claimed_by_one_pane() {
             assert!(seen.insert(*prefix), "{prefix} is claimed twice");
         }
     }
-    assert_eq!(prefixes().count(), PANES.len());
+    let here = || PANES.iter().filter(|p| p.is_on(Host::here()));
+    assert_eq!(prefixes().count(), here().count());
     let names: Vec<&str> = pane_prefixes().iter().map(|(_, name)| *name).collect();
-    let panes: Vec<&str> = PANES.iter().map(|p| p.name).collect();
+    let panes: Vec<&str> = here().map(|p| p.name).collect();
     assert_eq!(names, panes);
 }
 

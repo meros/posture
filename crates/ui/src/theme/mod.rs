@@ -244,14 +244,21 @@ mod sway;
 pub mod wallpaper;
 
 pub use crossfade::ThemeWindow;
-pub use inputs::{inputs, own_mode, set_solid, theme_file};
+pub use inputs::{Saver, inputs, own_mode, set_solid, theme_file};
 
-/// Force dark mode over the Look setting while `on`, or let go of it; the
-/// shell fades to it the way it fades to a mode chosen in the pane
-/// ([`changed`]). The owner process only: the panel's wallpaper-on-battery
-/// service.
-pub fn set_battery_dark(on: bool) {
-    if inputs::set_battery_dark(on) {
+/// Put what the battery saver changes over the Look settings, or take it
+/// away; the shell fades to it the way it fades to a mode chosen in the pane
+/// ([`changed`]). The owner process only.
+pub fn set_saver(saver: Saver) {
+    if inputs::set_saver(saver) {
+        changed();
+    }
+}
+
+/// Say that the battery saver has the wallpaper black. The owner process
+/// only.
+pub fn set_blackout(on: bool) {
+    if inputs::set_blackout(on) {
         changed();
     }
 }
@@ -432,7 +439,9 @@ pub fn changed() {
         return;
     }
     let now = LOADED.with(|l| *l.borrow()).unwrap_or_default();
-    if before.map(posture_tokens::material) != Some(posture_tokens::material(now)) {
+    // `solid` is part of it: opaque cards need no glass behind them.
+    let glass = |i: posture_tokens::Inputs| (posture_tokens::material(i), i.solid);
+    if before.map(glass) != Some(glass(now)) {
         ON_MATERIAL.with(|m| {
             if let Some(send) = m.borrow().as_ref() {
                 send(now);

@@ -12,6 +12,7 @@ posture-system.workspace = true
 gtk4.workspace = true
 gtk4-layer-shell.workspace = true
 glib.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 async-channel.workspace = true
 log.workspace = true

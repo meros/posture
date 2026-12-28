@@ -87,6 +87,7 @@ failing, so read what a worker needs before you start it.
 | `look` | Every process that draws | See [below](#look-and-tint) |
 | `wallpaper` | The compositor | One `output * bg` command. `wallpaper::apply_saved` repeats it when the shell starts, `posture settings apply` after a config reload |
 | `daylight` | `theme::sun` | See [below](#day-night-and-the-night-light) |
+| `battery_saver` | `ambient::saver` | See [below](#the-battery-saver) |
 | `night_light` | `crates/ambient` | Holds the gamma tables over `zwlr_gamma_control_v1` |
 | `alerts` | `crates/notifyd` | A popup reads its look when it is created and keeps it. See [below](#quiet) |
 | `capture` | `crates/screenshot` | Read at the moment of the shot |
@@ -122,6 +123,17 @@ time zone matters only for the times shown.
 The night light warms linearly in mired from +3° (6500 K, and no gamma control held) to −6°, the end
 of civil twilight (`night_k`). It asks once a minute and ramps over that minute, so twilight is one
 continuous slide.
+
+### The battery saver
+
+`crates/ambient/src/saver.rs` decides from the section and the battery whether it saves now, and tells
+the parts. It writes no other setting. Dark mode, stopped animations and opaque cards are a layer in
+the theme's inputs (`theme::set_saver`), so every process gets them with the theme. Opaque cards also
+turn the compositor's glass off (`glass_fade::off`). The wallpaper service observes `saver::saving`.
+
+The brightness and the power profile belong to the computer, so `saver/levels.rs` keeps what they were
+in a file under `$XDG_STATE_HOME/posture` until it has put them back. It puts back only what it set, and
+waits while the idle manager has the screen dim.
 
 ### Quiet
 

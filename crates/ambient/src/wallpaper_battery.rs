@@ -1,6 +1,6 @@
-//! The animated wallpaper on battery (`look.wallpaper_on_battery`): keep it
-//! playing, slow it to a stop, or fade it to black with the shell in dark
-//! mode. Every change is eased, both ways.
+//! The wallpaper while the battery saver saves (`battery_saver.wallpaper`,
+//! `crate::saver`): keep it as it is, slow a video to a stop, or fade to
+//! black. Every change is eased, both ways.
 //!
 //! The wallpaper video is mpvpaper's, in a user unit of its own that
 //! `posture_system::wallpaper` starts and stops with the pick, with mpv's JSON
@@ -19,10 +19,10 @@
 //!   curtain is up the player is paused, its video track dropped with
 //!   mpv told to draw black without one (so mpvpaper's own buffer, which the
 //!   lock screen shows, is black too), sway's background set to solid black,
-//!   and the curtain lifted off a picture that is black under it. The shell
-//!   goes dark in the same moment the curtain starts, through the theme's
-//!   own cross-fade (`theme::set_battery_dark`, an override over the Look
-//!   mode rather than a write to it). Back on mains the order reverses: the
+//!   and the curtain lifted off a picture that is black under it. The theme
+//!   hears of it in the same moment the curtain starts
+//!   (`theme::set_blackout`): text on the bare wallpaper is then on black, and
+//!   a dark mode the saver holds stays until the picture is back. Back on mains the order reverses: the
 //!   curtain goes up opaque over the black, the wallpaper pick goes back,
 //!   the video track comes back with the player still paused, and once mpv
 //!   shows a frame again the player resumes and the curtain fades away over
@@ -53,8 +53,8 @@
 //! `-p` while the screen is off, a person over IPC) stays paused, though its
 //! speed still goes back, since nothing else moves it.
 //!
-//! Three things re-assert the state: a battery change (`posture_system::battery`,
-//! UPower), a settings change, and a 30-second tick while the wallpaper is
+//! Three things re-assert the state: the saving starting or ending, a
+//! settings change, and a 30-second tick while the wallpaper is
 //! not meant to be playing, for a player that restarted (nothing announces
 //! it) or that something else resumed. Polling only then keeps a machine on
 //! mains free of the wake-up.
@@ -86,8 +86,7 @@ use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use crate::{wallpaper_curtain, wallpaper_curtain::Curtain};
-use posture_system::battery;
+use crate::{saver, wallpaper_curtain, wallpaper_curtain::Curtain};
 
 mod background;
 mod plan;
@@ -134,12 +133,12 @@ fn script() -> Option<Vec<(Target, f64)>> {
     steps
 }
 
-/// Start following, from the panel process. On a machine without a
+/// Start following, from the panel process, after `saver::follow`. On a machine without a
 /// battery, where no target but playing can ever be wanted, only the speed
 /// is followed.
 pub fn follow(app: &gtk4::Application) {
     let script = script();
-    let on_battery_matters = battery::start() || script.is_some();
+    let saver_matters = saver::available() || script.is_some();
     let path = posture_system::wallpaper::video_socket();
     let (tx, rx) = mpsc::channel::<Msg>();
     let (to_gtk, from_worker) = async_channel::unbounded::<ToCurtain>();
@@ -154,7 +153,7 @@ pub fn follow(app: &gtk4::Application) {
         return;
     }
     follow_speed(tx.clone());
-    if !on_battery_matters {
+    if !saver_matters {
         return;
     }
 
@@ -170,7 +169,7 @@ pub fn follow(app: &gtk4::Application) {
                 if cmd == wallpaper_curtain::Cmd::Out && !black_wanted.get() {
                     // The picture comes back as the curtain starts going:
                     // the mode goes with it.
-                    posture_ui::theme::set_battery_dark(false);
+                    posture_ui::theme::set_blackout(false);
                 }
                 let tx = tx.clone();
                 curtain.apply(cmd, move || {
@@ -181,11 +180,10 @@ pub fn follow(app: &gtk4::Application) {
     }
 
     let want_now = || {
-        let (setting, restore) =
-            posture_model::store::with(|s| (s.look().wallpaper_on_battery, s.wallpaper.clone()));
+        let restore = posture_model::store::with(|s| s.wallpaper.clone());
         let target = SCRIPTED
             .with(Cell::get)
-            .unwrap_or_else(|| wanted(setting, battery::current().map(|b| b.on_battery())));
+            .unwrap_or_else(|| wanted(saver::wallpaper()));
         Want { target, restore }
     };
     let tick: Rc<posture_base_core::spawn::Timeout> = Rc::default();
@@ -197,7 +195,7 @@ pub fn follow(app: &gtk4::Application) {
         // The shell darkens as the curtain starts, through the theme's own
         // cross-fade. It lightens when the worker lets the curtain go.
         if black {
-            posture_ui::theme::set_battery_dark(true);
+            posture_ui::theme::set_blackout(true);
         }
         let _ = tx.send(Msg::Want(want));
         match (still, tick.is_armed()) {
@@ -227,7 +225,7 @@ pub fn follow(app: &gtk4::Application) {
     apply();
     {
         let apply = apply.clone();
-        battery::observe_forever(move || apply());
+        saver::observe_forever(move || apply());
     }
     posture_model::store::observe_forever(move || apply());
 }
