@@ -28,8 +28,8 @@ settings.
 
 ## Undo and reset
 
-A setting you have changed shows its name in the accent colour. Right-click it to put the default
-back for that one setting.
+A setting you have changed has a small arrow (↺) after its name. Press it to put the default back for
+that one setting, or right-click the row.
 
 "Reset to system" at the foot of a page puts the whole page back to the default, and "Undo reset"
 appears beside it until you change something else. Glass has an Undo that steps back through your

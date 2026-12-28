@@ -72,6 +72,7 @@ fn every_block_is_freed_with_its_last_handle() {
         );
         assert_freed("dropdown", dropdown(&["a", "b"]));
         assert_freed("switch", switch());
+        assert_freed("reset_button", reset_button("Name", "Put it back"));
         let (Row { root, .. }, _) = switch_row("Title", "Sub");
         assert_freed("switch_row", root);
         let e = gtk4::Entry::new();

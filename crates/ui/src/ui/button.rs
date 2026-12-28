@@ -124,6 +124,26 @@ pub fn button_with(face: Face, kind: Kind, size: Size) -> gtk4::Button {
     b
 }
 
+/// A way back beside a name: a quiet glyph after the name of a value that is
+/// not the default, which puts the default back. It is the mark that the
+/// value was changed as well as the button, so it is never in the accent,
+/// which would say "on". `name` is what it acts on, for a screen reader.
+/// Hide it while there is nothing to put back.
+pub fn reset_button(name: &str, tooltip: &str) -> gtk4::Button {
+    let face = Face::Glyph {
+        glyph: super::icons::RESET,
+        tooltip,
+    };
+    let b = button_with(face, Kind::Flat, Size::Small);
+    b.add_css_class("quiet");
+    b.add_css_class("inline");
+    b.set_valign(gtk4::Align::Center);
+    b.update_property(&[gtk4::accessible::Property::Label(&format!(
+        "{name}: {tooltip}"
+    ))]);
+    b
+}
+
 /// A button that stays down: a tool in a toolbar. Checked, a flat one takes
 /// the accent.
 pub fn toggle_button(face: Face, kind: Kind, size: Size) -> gtk4::ToggleButton {

@@ -59,8 +59,8 @@ pub use bar::{
     set_category, set_danger, set_quiet, set_receded, set_selection,
 };
 pub use button::{
-    ARMED, Face, Kind, Size, arm, arm_watched, button, button_with, set_armed, set_button_kind,
-    toggle_button,
+    ARMED, Face, Kind, Size, arm, arm_watched, button, button_with, reset_button, set_armed,
+    set_button_kind, toggle_button,
 };
 pub use card::{Card, CardTint, group, set_card_tint, set_success, well};
 pub use chip::{
@@ -96,7 +96,7 @@ pub use spatial::{Pose, SpatialStage};
 pub use surface::{canvas, window};
 pub use text::{
     Text, Tone, Weight, glyph, heading, hero_date, live_caption, on_shade, on_wallpaper, overline,
-    set_changed, set_mono, set_numeric, set_text_style, set_tone, set_weight, text,
+    set_mono, set_numeric, set_text_style, set_tone, set_weight, text,
 };
 pub use tile::{
     SplitTile, body_name, in_unavailable_tile, name_detail, set_failed, set_loading,

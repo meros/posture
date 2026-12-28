@@ -453,7 +453,7 @@ API has three shapes:
 | `text` | `text(s, Text, Tone)`, `heading`, `overline` | `glyph::adopt`, `on_wallpaper::adopt`, `on_shade::adopt`, `set_text_style`, `set_tone`, `set_weight`, `set_numeric`, `set_mono` |
 | `layout` | `vbox(n)`, `hbox(n)`, `separator`, `pill_group`, `toolbar`, `pad(&w, n)` | |
 | `card` | `group(n)`, `well()` | `card::adopt(&w, Card)`: `Floating`, `Thin`, `FlushTop`, `Solid`; `set_card_tint`, `set_success` |
-| `button` | `button(label, Kind)`, `button_with(Face, Kind, Size)`, `toggle_button`, `arm(&b, question, act)` | `button::adopt`, `set_button_kind`, `set_armed` |
+| `button` | `button(label, Kind)`, `button_with(Face, Kind, Size)`, `toggle_button`, `reset_button(name, tooltip)`, `arm(&b, question, act)` | `button::adopt`, `set_button_kind`, `set_armed` |
 | `chip` | `chip(Face)`, `toggle_chip`, `badge`, `tag`, `key`, `status` | `set_status`, `set_handoff` |
 | `row` | `row(icon, title, subtitle)`, `row_button`, `list`, `list_row` | `set_selected`, `set_instant`, `set_busy` |
 | `expander` | `section(icon, title, summary)`, `disclosure` | `set_open`, `Section::show_as_page` |
@@ -468,10 +468,12 @@ API has three shapes:
 | `motion` | `revealer(transition, motion)`, `page_stack(transition, motion)` | `set_breathing`, `shake`, `highlight` |
 | `helm` | the cards of the panel's phases | |
 
-Three behaviours worth knowing:
+Four behaviours worth knowing:
 
 - **An action that throws something away asks first.** `ui::arm` turns the first press into the
   question. A second press within 3 s acts, and Esc takes the question back.
+- **A value that is not the default shows its way back**: `ui::reset_button` after its name, a glyph in
+  `--fg-muted`. Never a dot and never the accent, which both read as "on" (§1.2).
 - **A split tile's body toggles and its chevron opens the detail**, never the other way round.
 - **What GTK builds by itself** (windows, scroll bars, a popover menu's buttons) is styled in
   `components/gtk.css`, last in the cascade.

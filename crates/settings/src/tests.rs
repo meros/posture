@@ -359,3 +359,99 @@ fn what_stands_in_a_groups_corner_is_concentric_with_it() {
         assert!(faults.is_empty(), "{}", faults.join("\n"));
     });
 }
+
+/// The mark on a changed row moves nothing: with every row marked, each
+/// name, control and row is where it is with none.
+#[test]
+fn a_marked_row_stands_as_an_unmarked_one() {
+    posture_ui::gtk_test::run("settings marks move nothing", || {
+        posture_ui::theme::load_css();
+        let section = SettingsSection::new();
+        // A size of its own: the compositor resizes the window whenever
+        // another test's comes or goes, between the two measurements too.
+        section.widget().set_size_request(980, 900);
+        section.widget().set_halign(gtk4::Align::Start);
+        section.widget().set_valign(gtk4::Align::Start);
+        let window = gtk4::Window::builder()
+            .default_width(980)
+            .default_height(900)
+            .child(section.widget())
+            .build();
+        window.present();
+        let mut marked = 0;
+        for pane in PANES.iter().filter(|p| p.is_on(Host::here())) {
+            section.show(pane.name);
+            let page = section.stack.child_by_name(pane.name).unwrap();
+            posture_ui::gtk_test::wait_until("the pane is laid out", || {
+                page.is_mapped() && page.width() > 0
+            });
+            // What is seen in a row but the mark itself, which comes and
+            // goes. Not the boxes between: one that takes a row's slack may
+            // share it otherwise and move nothing.
+            let places = |changed: bool| {
+                section.show_marks(|_| changed);
+                posture_ui::gtk_test::settle_work(150);
+                let marks = section.marks.borrow();
+                reveal::descendants(&page)
+                    .into_iter()
+                    .filter(|w| w.has_css_class("settings-row") && w.is_mapped())
+                    .flat_map(|row| {
+                        let mut parts = reveal::descendants(&row);
+                        parts.retain(|w| {
+                            w.is_mapped()
+                                && (*w == row || !w.is::<gtk4::Box>())
+                                && !marks.iter().any(|m| w == &m.back || w.is_ancestor(&m.back))
+                        });
+                        parts
+                    })
+                    .map(|w| {
+                        let b = w.compute_bounds(&page).unwrap();
+                        let what = w.css_classes().join(".");
+                        (what, b.x(), b.y(), b.width(), b.height())
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let moved: Vec<_> = places(false)
+                .into_iter()
+                .zip(places(true))
+                .filter(|(before, after)| before != after)
+                .collect();
+            assert!(moved.is_empty(), "{}: {moved:?}", pane.title);
+            marked += section
+                .marks
+                .borrow()
+                .iter()
+                .filter(|m| m.back.is_mapped())
+                .count();
+        }
+        window.destroy();
+        assert!(marked > 10, "only {marked} marks were on screen");
+    });
+}
+
+/// A press puts the system's value back, and the mark, its line at the foot
+/// and the keyboard follow.
+#[test]
+fn a_marks_press_puts_the_systems_value_back() {
+    posture_ui::gtk_test::run("settings mark press", || {
+        const KEY: &str = "idle.dim_after_s";
+        let system = posture_model::store::Settings::default();
+        let section = SettingsSection::new();
+        section.show("idle");
+        let shown = || {
+            let marks = section.marks.borrow();
+            let mark = marks.iter().find(|m| m.keys.contains(&KEY)).unwrap();
+            let legends = section.legends.borrow();
+            let legend = legends.iter().find(|(tab, _)| *tab == "idle").unwrap();
+            (mark.back.clone(), legend.1.get_visible())
+        };
+        assert!(!shown().0.get_visible() && !shown().1);
+        posture_model::store::update(|s| s.set(KEY, serde_json::json!(4242)).unwrap());
+        posture_ui::gtk_test::wait_until("the mark shows", || shown().0.get_visible());
+        assert!(shown().1, "the line at the foot");
+        shown().0.emit_clicked();
+        posture_ui::gtk_test::wait_until("the mark goes", || !shown().0.get_visible());
+        assert!(!shown().1);
+        assert_eq!(posture_model::store::current().get(KEY), system.get(KEY));
+    });
+}

@@ -78,6 +78,10 @@ button.ui-btn.flat.quiet:hover {
     color: var(--fg);
 }
 
+button.ui-btn.flat.quiet:disabled {
+    color: var(--fg-disabled);
+}
+
 button.ui-btn.destructive {
     background-color: var(--danger-bg);
     color: var(--on-status);
@@ -126,6 +130,12 @@ button.ui-btn.small.icon {
     min-width: var(--control-height-small);
     padding: 0;
     font-size: var(--type-body);
+}
+
+/* A button on a line of words (ui::reset_button): it takes the line's
+   height, not its own, so the line is as tall without it. */
+button.ui-btn.small.inline {
+    margin: calc(-1 * var(--space-2)) 0;
 }
 
 /* ── Toggle button ──

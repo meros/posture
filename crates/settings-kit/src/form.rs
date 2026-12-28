@@ -149,6 +149,28 @@ pub fn subtitle(row: &gtk4::Box, text: &str) {
     column.append(&line);
 }
 
+/// Put `mark` on the line of a row's `name`, right after it. The name keeps
+/// its x and the row its height and its control, with the mark shown or
+/// not: the two stand in a box that takes the name's place, and its gutter
+/// when it had one.
+pub fn after_name(name: &gtk4::Label, mark: &impl IsA<gtk4::Widget>) {
+    let Some(parent) = name.parent().and_downcast::<gtk4::Box>() else {
+        return;
+    };
+    let line = ui::hbox(2);
+    line.add_css_class("settings-name-line");
+    line.set_hexpand(name.hexpands());
+    name.set_hexpand(false);
+    if name.has_css_class("settings-rail-label") {
+        name.remove_css_class("settings-rail-label");
+        line.add_css_class("settings-rail-label");
+    }
+    parent.insert_child_after(&line, Some(name));
+    parent.remove(name);
+    line.append(name);
+    line.append(mark);
+}
+
 /// The value beside a rail: fixed width, tabular, so the number does not
 /// shove the rail as it grows a digit.
 pub fn value_label() -> gtk4::Label {
