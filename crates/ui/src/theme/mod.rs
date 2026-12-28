@@ -241,6 +241,7 @@ mod inputs;
 mod locked;
 mod paint;
 mod parts;
+mod still;
 pub mod sun;
 mod sway;
 pub mod terminals;
@@ -410,6 +411,8 @@ pub fn watch(on_material: impl Fn(posture_tokens::Inputs) + 'static) {
     let now = LOADED.with(|l| *l.borrow()).unwrap_or_else(inputs);
     sway::apply_borders(now);
     parts::apply(now);
+    still::apply(now);
+    still::follow_gtk();
     ON_MATERIAL.with(|m| *m.borrow_mut() = Some(Box::new(on_material)));
     locked::on_change(changed);
     posture_model::store::observe_forever(changed);
@@ -420,11 +423,12 @@ pub fn watch(on_material: impl Fn(posture_tokens::Inputs) + 'static) {
     changed();
 }
 
-/// Put the borders and the styles of Poise's parts back after a `swaymsg
-/// reload`, which puts the config's on. The owner process only, as [`watch`].
+/// Put the borders, the styles of Poise's parts and its reduced motion back after
+/// a `swaymsg reload`, which puts the config's on. The owner process only, as [`watch`].
 pub fn reapply_borders() {
     sway::apply_borders(shown());
     parts::meet();
+    still::meet();
 }
 
 /// A sender of the glass material, as [`watch`] takes it.
@@ -458,6 +462,7 @@ pub fn changed() {
     if ON_MATERIAL.with(|m| m.borrow().is_some()) {
         sway::apply_borders(now);
         parts::apply(now);
+        still::apply(now);
     }
     // In the same step as the stylesheet, so a sun switch that waited for
     // nobody to be looking moves the apps with the shell. Deferred while

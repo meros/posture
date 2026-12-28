@@ -34,6 +34,11 @@ impl Features {
         self.0.as_ref().is_some_and(|names| !names.contains(name))
     }
 
+    /// The answer of a Poise that promises `names`, for tests.
+    pub fn listing(names: &[&str]) -> Features {
+        Features(Some(names.iter().map(|n| n.to_string()).collect()))
+    }
+
     fn from_version(version: &serde_json::Value) -> Features {
         Features(
             version

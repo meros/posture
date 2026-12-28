@@ -55,6 +55,8 @@ animations that may, and only in a repeating `@keyframes`.
   motion reach every animation.
 - **Reduced motion is one frame, not zero.** Removing a card, unmapping it and dropping its glass
   ride on the animation's tick, so that tick has to happen.
+- **No motion here is no motion in Poise.** When the shell stands still, `crates/ui/src/theme/still.rs`
+  sends `poise_reduced_motion on` to a Poise that has the feature `reduced_motion`, and `reset` after.
 - **A fade that cannot hold its frames gives up frames, never input.** When a step of the theme's
   token fade takes longer than 25 ms, the next frame gets no step.
 
