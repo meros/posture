@@ -222,7 +222,7 @@ pub struct Look {
     pub wallpaper_on_battery: OnBattery,
     /// How fast the animated wallpaper plays, as a multiple of the video's
     /// own speed: mpv's `speed`. The unit starts at it (`SPEED=` in its
-    /// environment file, `settings::wallpaper`) and a change reaches a
+    /// environment file, `posture_system::wallpaper`) and a change reaches a
     /// playing video over IPC (`posture_ambient::wallpaper_battery`).
     #[serde(default = "Look::default_video_speed")]
     pub video_speed: f64,

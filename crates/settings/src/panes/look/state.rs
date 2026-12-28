@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use gtk4::prelude::*;
 
+use posture_host::Host;
 use posture_model::{
     store,
     store::{Daylight, Look, NightLight, Tint, Wallpaper, WallpaperMode},
@@ -18,6 +19,7 @@ use posture_ui::theme::wallpaper::Sample;
 use super::appearance_group::AppearanceGroup;
 use super::choices::{
     index_of, on_battery_choices, on_battery_hint, on_battery_index, on_battery_label, speed_index,
+    thumb_hint,
 };
 use super::colour_group::ColourGroup;
 use super::motion_group::MotionGroup;
@@ -46,6 +48,8 @@ pub(super) struct State {
     /// This machine has a battery; the On battery row is hidden until the
     /// worker that looks says so.
     pub(super) has_battery: Cell<bool>,
+    /// This machine has mpvpaper, as the last scan found it.
+    player: Cell<bool>,
     /// The hues the swatches were built for, and each swatch with its dot.
     colours: RefCell<(Vec<u16>, Vec<Swatch>)>,
     /// Read once from the compositor; `None` until it answers, and still
@@ -70,6 +74,7 @@ impl State {
             show_all: Cell::new(false),
             on_battery_video: Cell::new(None),
             has_battery: Cell::new(false),
+            player: Cell::new(false),
             colours: RefCell::default(),
             system: RefCell::new(None),
             updating: Cell::new(false),
@@ -216,19 +221,22 @@ impl State {
     }
 
     /// The wallpaper on screen stands for a video, as far as the last scan
-    /// knows.
-    fn shows_video(&self) -> bool {
+    /// knows. Whether one plays takes [`Self::player`] too.
+    fn stands_for_video(&self) -> bool {
         self.shown()
             .is_some_and(|w| self.videos.borrow().get(&w.path).copied().unwrap_or(false))
     }
 
     /// The rows that depend on what the wallpaper is: the speed only for a
-    /// video, On battery only on a machine with a battery and with only the
-    /// choices that mean something for the wallpaper on screen. Called
-    /// from [`Self::sync`], when a scan lands and when the settings move.
+    /// video that plays, a line on what is missing for one that cannot, On
+    /// battery only on a machine with a battery and with only the choices
+    /// that mean something for the wallpaper on screen. Called from
+    /// [`Self::sync`], when a scan lands and when the settings move.
     pub(super) fn sync_video_rows(&self) {
         let was = self.updating.replace(true);
-        let video = self.shows_video();
+        let stands = self.stands_for_video();
+        let video = stands && self.player.get();
+        self.wallpaper.no_player.set_visible(stands && !video);
         let look = store::with(|s| s.look());
         self.wallpaper.speed_row.set_visible(video);
         self.wallpaper
@@ -310,6 +318,7 @@ impl State {
     /// decoding thumbnails for any path not already there.
     pub(super) fn rescan(self: &Rc<Self>) {
         let mut wanted = candidates();
+        self.wallpaper.empty.set_visible(wanted.is_empty());
         for extra in [
             store::current().wallpaper.map(|w| w.path),
             self.system.borrow().as_ref().map(|w| w.path.clone()),
@@ -342,16 +351,18 @@ impl State {
         let state = self.clone();
         posture_base_core::spawn::spawn_work(
             move || {
-                wanted
+                let videos = wanted
                     .into_iter()
                     .map(|p| {
                         let video = video_for(&p).is_some();
                         (p, video)
                     })
-                    .collect::<Vec<_>>()
+                    .collect::<HashMap<_, _>>();
+                (videos, Host::here().video_wallpaper)
             },
-            move |found| {
-                *state.videos.borrow_mut() = found.into_iter().collect();
+            move |(videos, player)| {
+                *state.videos.borrow_mut() = videos;
+                state.player.set(player);
                 state.sync_marks();
                 state.sync_video_rows();
             },
@@ -369,11 +380,8 @@ impl State {
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
-            thumb.button.set_tooltip_text(Some(&if video {
-                format!("{name} — video wallpaper")
-            } else {
-                name
-            }));
+            let hint = thumb_hint(&name, video, self.player.get());
+            thumb.button.set_tooltip_text(Some(&hint));
         }
     }
 

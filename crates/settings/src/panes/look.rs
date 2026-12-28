@@ -15,6 +15,7 @@ use std::rc::Rc;
 
 use gtk4::prelude::*;
 
+use posture_host::Host;
 use posture_model::store;
 use posture_settings_kit::form;
 use posture_settings_kit::search::{Choice, Entry, row};
@@ -165,3 +166,8 @@ pub const SEARCH: &[Entry] = &[
     row("Night light", "Night warmth", "How warm the night gets, in kelvin", &["colour temperature", "color temperature", "temperature", "kelvin", "warmth", "warm"]).keys(&["night_light.night_k"]).slider("night_light.night_k", 1700.0, 6500.0, 100.0, 0, " K"),
     row("Appearance", "Apps follow the shell's appearance", "Apps switch dark and light with the shell", &["dark mode apps", "light mode apps", "gtk theme", "color scheme", "portal", "libadwaita", "prefer dark"]).keys(&["look.apps_follow"]).toggle("look.apps_follow"),
 ];
+
+/// [`SEARCH`] without the rows `host` does not have.
+pub fn search(host: Host) -> &'static [Entry] {
+    posture_settings_kit::search::only(SEARCH, |e| host.video_wallpaper || e.title != "Video speed")
+}
