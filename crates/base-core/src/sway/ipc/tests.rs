@@ -172,6 +172,7 @@ fn fullscreen_flag_follows_the_focused_node_only() {
 
 fn ws(name: &str, output: &str, focused: bool, visible: bool) -> WorkspaceInfo {
     WorkspaceInfo {
+        id: 0,
         num: name.parse().unwrap_or(-1),
         name: name.into(),
         output: output.into(),
@@ -286,6 +287,7 @@ fn workspace_reply_maps_fields_through() {
         infos,
         vec![
             WorkspaceInfo {
+                id: 1,
                 num: 1,
                 name: "1".into(),
                 output: "eDP-1".into(),
@@ -294,6 +296,7 @@ fn workspace_reply_maps_fields_through() {
                 visible: true,
             },
             WorkspaceInfo {
+                id: 2,
                 num: -1,
                 name: "mail".into(),
                 output: "DP-3".into(),
