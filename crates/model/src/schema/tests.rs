@@ -300,8 +300,8 @@ fn the_nix_export_is_the_nixos_option() {
     let nix = s.as_nix(&["keys"]).unwrap();
     assert_eq!(
         nix,
-        "programs.posture.settings = {\n  keys = {\n    volume_step = 5;\n    \
-         brightness_step = 5;\n    volume_boost = true;\n  };\n};\n"
+        "programs.posture.settings = {\n  keys = {\n    brightness_step = 5;\n    \
+         volume_boost = true;\n    volume_step = 5;\n  };\n};\n"
     );
     // Several sections are one option, in the order asked for.
     let nix = s.as_nix(&["bar", "idle"]).unwrap();
