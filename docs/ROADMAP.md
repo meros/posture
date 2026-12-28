@@ -27,6 +27,8 @@ within a list means nothing. Work in progress is in the
 ## Left out on purpose
 
 - **Plugins.** One program can keep its parts consistent because it knows all of them.
+  [Modules](MODULES.md) are not plugins: they hold no code. A file says what to show and which command a
+  button runs, and Posture draws it.
 - **Compositors without sway's IPC.** Hyprland and niri have good shells already.
 - **A clipboard history on disk.** Copied passwords would end up in a file.
 - **An overview and a workspace switcher.** Poise has both, made of the real windows. A shell could only

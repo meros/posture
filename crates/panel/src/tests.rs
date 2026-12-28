@@ -22,6 +22,7 @@ fn a_dropped_helm_is_freed() {
             bluetooth: posture_devices::bluetooth::BluetoothService::fixture(Default::default()),
             mpris: posture_system::mpris::MprisService::fixture(None),
             backup: Some(posture_system::backup::BackupStatusService::start()),
+            modules: posture_modules::Modules::start(&[]),
         };
         let store = Rc::new(RefCell::new(NotificationStore::new()));
         let slots = |s: &HelmServices| {
@@ -395,6 +396,7 @@ fn the_power_page_speaks_of_backups_only_where_there_are_some() {
                 bluetooth: posture_devices::bluetooth::BluetoothService::fixture(Default::default()),
                 mpris: posture_system::mpris::MprisService::fixture(None),
                 backup: has.then(posture_system::backup::BackupStatusService::start),
+                modules: posture_modules::Modules::start(&[]),
             };
             let store = Rc::new(RefCell::new(NotificationStore::new()));
             let sections = Sections::start(&services, &store);
@@ -402,6 +404,30 @@ fn the_power_page_speaks_of_backups_only_where_there_are_some() {
             assert_eq!(says(&page, "Back up now"), has);
         }
     });
+}
+
+/// Posture's own prefixes win, whole or as the start of a module's.
+#[test]
+fn a_module_gets_the_prefixes_that_are_free() {
+    let module = |id: &str, prefixes: &[&str]| {
+        let text = serde_json::json!({
+            "version": 1, "id": id, "title": id, "prefixes": prefixes,
+            "state": { "file": "/nonexistent" }
+        });
+        posture_modules::parse(id, &text.to_string()).unwrap()
+    };
+    let modules = vec![
+        module("first", &[":wifi", ":setup", ":zebra"]),
+        module("second", &[":zebra", ":zebras", ":yak"]),
+    ];
+    let pages = super::pages::pages_of(modules.leak());
+    assert_eq!(pages[0].prefixes, [":zebra", ":first"]);
+    assert_eq!(pages[1].prefixes, [":yak", ":second"]);
+    assert!(
+        pages
+            .iter()
+            .all(|p| PAGES.iter().all(|own| own.name != p.name))
+    );
 }
 
 #[test]

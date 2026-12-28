@@ -94,6 +94,30 @@ in
         };
       };
     };
+
+    modules = lib.mkOption {
+      type = lib.types.attrsOf json.type;
+      default = { };
+      example = lib.literalExpression ''
+        {
+          my-server = {
+            title = "My server";
+            icon = "server";
+            always_visible = true;
+            state.unit = "my-server.service";
+            actions.stop = {
+              label = "Stop";
+              stop = "my-server.service";
+            };
+          };
+        }
+      '';
+      description = ''
+        What this computer adds to Posture: an icon in the bar and a page in
+        the panel for each, described and not programmed. The name becomes the
+        id. docs/MODULES.md has the format.
+      '';
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -115,29 +139,43 @@ in
 
     environment.systemPackages = [ cfg.package ];
 
-    environment.etc."posture/settings.json" = lib.mkIf (cfg.settings != { }) {
-      source = json.generate "posture-settings.json" cfg.settings;
-    };
+    environment.etc = {
+      "posture/settings.json" = lib.mkIf (cfg.settings != { }) {
+        source = json.generate "posture-settings.json" cfg.settings;
+      };
 
-    # Who may help with a login (docs/AUTH_PROVIDERS.md). No file: nobody.
-    environment.etc."posture/auth-providers.json" = lib.mkIf (providers != { }) {
-      source = json.generate "posture-auth-providers.json" providers;
-    };
+      # Who may help with a login (docs/AUTH_PROVIDERS.md). No file: nobody.
+      "posture/auth-providers.json" = lib.mkIf (providers != { }) {
+        source = json.generate "posture-auth-providers.json" providers;
+      };
 
-    environment.etc."posture/glass.json" = lib.mkIf (cfg.glass != { }) {
-      source = json.generate "posture-glass.json" cfg.glass;
-    };
+      "posture/glass.json" = lib.mkIf (cfg.glass != { }) {
+        source = json.generate "posture-glass.json" cfg.glass;
+      };
 
-    # The keys. Sway's own default config includes this folder, and Poise's
-    # built-in one its own; a config of the user's takes one line more.
-    environment.etc."sway/config.d/posture.conf".source = "${keys}/posture.conf";
-    environment.etc."poise/config.d/posture.conf".source = "${keys}/posture.conf";
-    # What sway does not have, such as the workspace switcher.
-    environment.etc."poise/config.d/posture-poise.conf".source = "${keys}/posture-poise.conf";
-    # Posture brings the bar. This hides the one in sway's default config.
-    environment.etc."sway/config.d/posture-bar.conf".text = ''
-      exec_always swaymsg -q bar bar-0 mode invisible
-    '';
+      # The keys. Sway's own default config includes this folder, and Poise's
+      # built-in one its own; a config of the user's takes one line more.
+      "sway/config.d/posture.conf".source = "${keys}/posture.conf";
+      "poise/config.d/posture.conf".source = "${keys}/posture.conf";
+      # What sway does not have, such as the workspace switcher.
+      "poise/config.d/posture-poise.conf".source = "${keys}/posture-poise.conf";
+      # Posture brings the bar. This hides the one in sway's default config.
+      "sway/config.d/posture-bar.conf".text = ''
+        exec_always swaymsg -q bar bar-0 mode invisible
+      '';
+    }
+    // lib.mapAttrs' (
+      id: module:
+      lib.nameValuePair "posture/modules/${id}.json" {
+        source = json.generate "posture-module-${id}.json" (
+          {
+            version = 1;
+            inherit id;
+          }
+          // module
+        );
+      }
+    ) cfg.modules;
 
     # The bar's icons are characters of a Nerd Font.
     fonts.packages = [

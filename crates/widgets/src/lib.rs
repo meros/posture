@@ -5,6 +5,7 @@ pub mod brightness;
 pub mod clipboard;
 pub mod display;
 pub mod media;
+pub mod module;
 pub mod network;
 pub mod notifications;
 pub mod power;

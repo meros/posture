@@ -52,7 +52,10 @@ pub fn run(component: &str) {
             let panel = Panel::new(
                 crate::panel_surface(app),
                 store.clone(),
-                &posture_panel::HelmServices::start(posture_audio::AudioService::start()),
+                &posture_panel::HelmServices::start(
+                    posture_audio::AudioService::start(),
+                    posture_modules::Modules::start(posture_modules::all()),
+                ),
                 // The harness shows the Helm alone; settings has its own
                 // component (`settings`).
                 Rc::new(|_| {}),

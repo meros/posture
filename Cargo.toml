@@ -34,6 +34,7 @@ posture-model = { path = "crates/model" }
 posture-ui = { path = "crates/ui" }
 posture-system = { path = "crates/system" }
 posture-host = { path = "crates/host" }
+posture-modules = { path = "crates/modules" }
 posture-audio = { path = "crates/audio" }
 posture-devices = { path = "crates/devices" }
 posture-notifyd = { path = "crates/notifyd" }

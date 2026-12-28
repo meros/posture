@@ -64,7 +64,10 @@ pub use pages::settings_route;
 
 use actions::quick_host;
 use keys::Keys;
-use pages::{Deck, Door, PAGES, Pager, ROUTED, build_deck, open_setting, resolve, settings_open};
+use pages::{
+    Deck, Door, PAGES, Pager, ROUTED, build_deck, module_pages, open_setting, resolve,
+    settings_open,
+};
 use sections::Sections;
 
 /// Opens settings' own surface; the app hides the Helm first.
@@ -79,10 +82,15 @@ pub struct HelmServices {
     pub mpris: Rc<posture_system::mpris::MprisService>,
     /// `None` on a machine without backup jobs that report here.
     pub backup: Option<Rc<posture_system::backup::BackupStatusService>>,
+    /// What this computer adds, a page each.
+    pub modules: Rc<posture_modules::Modules>,
 }
 
 impl HelmServices {
-    pub fn start(audio: Rc<posture_audio::AudioService>) -> Self {
+    pub fn start(
+        audio: Rc<posture_audio::AudioService>,
+        modules: Rc<posture_modules::Modules>,
+    ) -> Self {
         HelmServices {
             audio,
             bluetooth: posture_devices::bluetooth::BluetoothService::start(),
@@ -90,6 +98,7 @@ impl HelmServices {
             backup: posture_host::Host::here()
                 .backup
                 .then(posture_system::backup::BackupStatusService::start),
+            modules,
         }
     }
 }
@@ -109,18 +118,34 @@ pub struct Panel {
 /// Rest viewfinder placeholder.
 const FIELD_PLACEHOLDER: &str = "Search apps, windows, settings, =calc, >run, :page";
 
+/// Every page a search can find, settings' among them.
+fn launcher_pages() -> Vec<posture_launcher::Page> {
+    PAGES[..ROUTED]
+        .iter()
+        .chain(module_pages().iter().filter(|p| p.is_on()))
+        .map(|p| posture_launcher::Page::new(p.title, p.prefixes))
+        .chain(
+            posture_settings::prefixes()
+                .map(|(prefixes, title)| posture_launcher::Page::new(&title, prefixes)),
+        )
+        .collect()
+}
+
 /// The search engine and its field, which know the pages to offer.
 fn build_launcher() -> Rc<LauncherView> {
     let launcher = Rc::new(LauncherView::new());
-    launcher.set_pages(
-        PAGES[..ROUTED]
-            .iter()
-            .map(|p| posture_launcher::Page::new(p.title, p.prefixes))
-            .chain(
-                posture_settings::prefixes()
-                    .map(|(prefixes, title)| posture_launcher::Page::new(&title, prefixes)),
-            )
-            .collect(),
+    launcher.set_pages(launcher_pages());
+    // A module's page is there while the module is on. Weak: the field sits in
+    // what the launcher owns.
+    let weak = Rc::downgrade(&launcher);
+    posture_model::store::watch_section(
+        launcher.entry(),
+        |s| s.modules(),
+        move |_, _| {
+            if let Some(launcher) = weak.upgrade() {
+                launcher.set_pages(launcher_pages());
+            }
+        },
     );
     launcher
         .entry()

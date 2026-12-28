@@ -97,6 +97,10 @@ impl Unit {
         &self.name
     }
 
+    pub fn manager(&self) -> Manager {
+        self.manager
+    }
+
     /// Ask for `verb` and return once systemd has queued the job
     /// (`--no-block`): for a start or a stop nothing waits on, and for a
     /// `Type=oneshot` unit, whose start would otherwise wait minutes.

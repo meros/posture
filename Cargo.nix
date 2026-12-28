@@ -243,6 +243,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "posture-modules" = rec {
+      packageId = "posture-modules";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "posture-modules";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "posture-notifications" = rec {
       packageId = "posture-notifications";
       build = internal.buildRustCrateWithFeatures {
@@ -4631,6 +4641,10 @@ rec {
             packageId = "posture-model";
           }
           {
+            name = "posture-modules";
+            packageId = "posture-modules";
+          }
+          {
             name = "posture-notifications";
             packageId = "posture-notifications";
           }
@@ -4821,6 +4835,10 @@ rec {
           {
             name = "posture-model";
             packageId = "posture-model";
+          }
+          {
+            name = "posture-modules";
+            packageId = "posture-modules";
           }
           {
             name = "posture-notifyd";
@@ -5649,6 +5667,49 @@ rec {
         ];
 
       };
+      "posture-modules" = rec {
+        crateName = "posture-modules";
+        version = "0.1.0";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/modules; };
+        libName = "posture_modules";
+        dependencies = [
+          {
+            name = "gio";
+            packageId = "gio";
+          }
+          {
+            name = "glib";
+            packageId = "glib";
+          }
+          {
+            name = "log";
+            packageId = "log";
+          }
+          {
+            name = "posture-base-core";
+            packageId = "posture-base-core";
+          }
+          {
+            name = "posture-model";
+            packageId = "posture-model";
+          }
+          {
+            name = "posture-system";
+            packageId = "posture-system";
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+          }
+        ];
+
+      };
       "posture-notifications" = rec {
         crateName = "posture-notifications";
         version = "0.1.0";
@@ -5843,6 +5904,10 @@ rec {
           {
             name = "posture-model";
             packageId = "posture-model";
+          }
+          {
+            name = "posture-modules";
+            packageId = "posture-modules";
           }
           {
             name = "posture-notifyd";
@@ -6174,6 +6239,10 @@ rec {
           {
             name = "posture-model";
             packageId = "posture-model";
+          }
+          {
+            name = "posture-modules";
+            packageId = "posture-modules";
           }
           {
             name = "posture-quality";
@@ -6582,6 +6651,10 @@ rec {
             packageId = "posture-model";
           }
           {
+            name = "posture-modules";
+            packageId = "posture-modules";
+          }
+          {
             name = "posture-notifications";
             packageId = "posture-notifications";
           }
@@ -6604,6 +6677,12 @@ rec {
           {
             name = "posture-ui";
             packageId = "posture-ui";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "serde_json";
+            packageId = "serde_json";
           }
         ];
 

@@ -33,7 +33,7 @@ pub enum Route<'a> {
 }
 
 /// Whether `text` starts with the ASCII `prefix`, in any case.
-fn starts_with(text: &str, prefix: &str) -> bool {
+pub fn starts_with(text: &str, prefix: &str) -> bool {
     text.get(..prefix.len())
         .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
 }

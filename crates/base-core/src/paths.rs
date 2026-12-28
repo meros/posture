@@ -29,6 +29,12 @@ pub fn config_dir() -> Option<PathBuf> {
     xdg_in(&env, "XDG_CONFIG_HOME", ".config")
 }
 
+/// `/etc/posture`, what the computer's owner sets for every user. None in a
+/// test program, which must not see the computer it runs on.
+pub fn system_config_dir() -> Option<PathBuf> {
+    (!in_test()).then(|| PathBuf::from("/etc/posture"))
+}
+
 /// `$XDG_STATE_HOME`, else `~/.local/state`.
 pub fn state_dir() -> Option<PathBuf> {
     xdg_in(&env, "XDG_STATE_HOME", ".local/state")

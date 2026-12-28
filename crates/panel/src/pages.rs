@@ -27,6 +27,15 @@ pub(super) struct PageDef {
     pub(super) name: &'static str,
     pub(super) title: &'static str,
     pub(super) prefixes: &'static [&'static str],
+    /// The module the page belongs to, by id. Posture's own have none.
+    pub(super) module: Option<&'static str>,
+}
+
+impl PageDef {
+    /// Whether it can be opened: a module's page leaves with the module.
+    pub(super) fn is_on(&self) -> bool {
+        self.module.is_none_or(posture_modules::is_on)
+    }
 }
 
 pub(super) const PAGES: &[PageDef] = &[
@@ -42,49 +51,104 @@ pub(super) const PAGES: &[PageDef] = &[
             ":wg",
             ":wireguard",
         ],
+        module: None,
     },
     PageDef {
         name: "bluetooth",
         title: "Bluetooth",
         prefixes: &[":bt", ":blue"],
+        module: None,
     },
     PageDef {
         name: "displays",
         title: "Displays",
         prefixes: &[":disp", ":screen"],
+        module: None,
     },
     PageDef {
         name: "audio",
         title: "Sound",
         prefixes: &[":audio", ":vol", ":sound", ":sink", ":mic"],
+        module: None,
     },
     PageDef {
         name: "clipboard",
         title: "Clipboard",
         prefixes: &[":clip", ":cb"],
+        module: None,
     },
     PageDef {
         name: "notifications",
         title: "Notifications",
         prefixes: &[":notif", ":quiet", ":dnd"],
+        module: None,
     },
     PageDef {
         name: "power",
         title: "Power & system",
         prefixes: &[":power", ":sys"],
+        module: None,
     },
     PageDef {
         name: "media",
         title: "Now playing",
         prefixes: &[":media", ":music"],
+        module: None,
     },
     // A bare `:` (Route::Prefixes); no prefix of its own.
     PageDef {
         name: "prefixes",
         title: "Prefixes",
         prefixes: &[],
+        module: None,
     },
 ];
+
+/// The modules' pages. A prefix that opens something of Posture's own already
+/// is left out, and so is one that an earlier module has.
+pub(super) fn module_pages() -> &'static [PageDef] {
+    static PAGES: std::sync::OnceLock<Vec<PageDef>> = std::sync::OnceLock::new();
+    PAGES.get_or_init(|| pages_of(posture_modules::all()))
+}
+
+pub(super) fn pages_of(modules: &'static [posture_modules::Module]) -> Vec<PageDef> {
+    let mut pages: Vec<PageDef> = Vec::new();
+    for m in modules {
+        let taken = |prefix: &str| {
+            resolve_own(prefix) != Route::Unknown || find_module(prefix, &pages, |_| true).is_some()
+        };
+        let (free, clash): (Vec<_>, Vec<_>) = m.prefixes.iter().partition(|p| !taken(p));
+        if !clash.is_empty() {
+            log::warn!("module {}: {clash:?} already open another page", m.id);
+        }
+        pages.push(PageDef {
+            // Not the bare id, which could be the name of a page above.
+            name: format!("module {}", m.id).leak(),
+            title: m.title,
+            prefixes: free.leak(),
+            module: Some(m.id),
+        });
+    }
+    pages
+}
+
+fn find_module(
+    text: &str,
+    pages: &[PageDef],
+    is_on: impl Fn(&PageDef) -> bool,
+) -> Option<&'static str> {
+    let opens = |p: &PageDef| {
+        p.prefixes
+            .iter()
+            .any(|prefix| route::starts_with(text, prefix))
+    };
+    pages.iter().find(|p| is_on(p) && opens(p)).map(|p| p.name)
+}
+
+/// Every page there is, Posture's own first.
+fn all_pages() -> impl Iterator<Item = &'static PageDef> {
+    PAGES.iter().chain(module_pages())
+}
 
 /// The pages a prefix opens, as the router reads them.
 pub(super) const ROUTED: usize = PAGES.len() - 1;
@@ -98,8 +162,17 @@ const DECKS: [(&[&str], &str); ROUTED] = {
     table
 };
 
-/// Where `text` goes, against this surface's pages and settings' panes.
+/// Where `text` goes: Posture's own pages, settings' panes, then modules.
 pub(super) fn resolve(text: &str) -> Route<'_> {
+    match resolve_own(text) {
+        Route::Unknown => find_module(text.trim(), module_pages(), PageDef::is_on)
+            .map_or(Route::Unknown, Route::Deck),
+        route => route,
+    }
+}
+
+/// [`resolve`] without the modules.
+fn resolve_own(text: &str) -> Route<'_> {
     route::resolve(text, &DECKS, posture_settings::pane_prefixes())
 }
 
@@ -145,16 +218,22 @@ pub(super) fn build_prefix_list() -> gtk4::Box {
     hint.add_css_class("prefix-hint");
     list.append(&hint);
 
-    let rows: Vec<(String, String)> = PAGES[..ROUTED]
+    let of_page = |p: &'static PageDef| (p.prefixes.join("  "), p.title.to_string(), Some(p));
+    let rows: Vec<(String, String, Option<&'static PageDef>)> = PAGES[..ROUTED]
         .iter()
-        .map(|p| (p.prefixes.join("  "), p.title.to_string()))
-        .chain(posture_settings::prefixes().map(|(prefixes, title)| (prefixes.join("  "), title)))
+        .chain(module_pages())
+        .map(of_page)
+        .chain(
+            posture_settings::prefixes()
+                .map(|(prefixes, title)| (prefixes.join("  "), title, None)),
+        )
         .chain(std::iter::once((
             route::SETTINGS.join("  "),
             "Settings, as it was".to_string(),
+            None,
         )))
         .collect();
-    for (prefixes, title) in rows {
+    for (prefixes, title, def) in rows {
         let row = ui::hbox(4);
         row.add_css_class("prefix-row");
         let page = ui::text(&title, Text::Body, Tone::Fg);
@@ -168,6 +247,10 @@ pub(super) fn build_prefix_list() -> gtk4::Box {
         keys.set_valign(gtk4::Align::Start);
         row.append(&page);
         row.append(&keys);
+        if let Some(def) = def.filter(|d| d.module.is_some()) {
+            row.set_visible(def.is_on());
+            posture_model::store::watch(&row, move |row| row.set_visible(def.is_on()));
+        }
         list.append(&row);
     }
     list
@@ -252,9 +335,15 @@ pub(super) fn build_deck(
     });
     PAGER.with(|p| *p.borrow_mut() = Rc::downgrade(&pager));
 
-    for page in PAGES {
+    for page in all_pages() {
         let pager_w = Rc::downgrade(&pager);
-        let content = page_content(page.name, sections, &prefix_list);
+        let content = match page.module {
+            None => page_content(page.name, sections, &prefix_list),
+            Some(id) => match module_page(sections, id) {
+                Some(page) => page.widget().clone().upcast(),
+                None => continue,
+            },
+        };
         let (sheet, back) = build_page(page.title, &content, move || {
             if let Some(pager) = pager_w.upgrade() {
                 pager.back();
@@ -271,6 +360,14 @@ pub(super) fn build_deck(
     slab.append(&settle_between_pages(&stack, opened));
     slab.set_visible(false);
     Deck { pager, slab }
+}
+
+fn module_page<'s>(
+    sections: &'s Sections,
+    id: &str,
+) -> Option<&'s posture_widgets::module::ModulePage> {
+    let mut pages = sections.modules.iter();
+    pages.find(|(of, _)| *of == id).map(|(_, page)| page)
 }
 
 pub(super) fn page_content(
@@ -352,7 +449,10 @@ fn default_controls(sections: &Rc<Sections>, prefix_list: &gtk4::Box) -> Default
             "displays" => first(s.display.widget().upcast_ref()),
             "audio" => first(s.audio.widget().upcast_ref()),
             "notifications" => first(s.notifications.widget().upcast_ref()),
-            _ => None,
+            name => {
+                let id = module_pages().iter().find(|p| p.name == name)?.module?;
+                module_page(&s, id)?.first_action().map(|w| (w, None))
+            }
         }
     })
 }
@@ -390,8 +490,7 @@ impl Pager {
 
     pub(super) fn page_prefix(&self) -> Option<&'static str> {
         let name = self.page()?;
-        PAGES
-            .iter()
+        all_pages()
             .find(|p| p.name == name)
             .and_then(|p| p.prefixes.first().copied())
             .or((name == "prefixes").then_some(":"))
@@ -461,8 +560,7 @@ impl Pager {
             }
             Door::Outside => {
                 self.set_text("");
-                let ghost = PAGES
-                    .iter()
+                let ghost = all_pages()
                     .find(|p| p.name == name)
                     .and_then(|p| p.prefixes.first().copied());
                 ui::entry::set_ghost(&self.entry, ghost, FIELD_PLACEHOLDER);
