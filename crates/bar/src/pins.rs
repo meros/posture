@@ -9,7 +9,7 @@
 //!
 //! A click opens the read-layer popover (`popover.rs`): every pin, live,
 //! with a button to go there, one to move it to a place of its own
-//! (`jump/spot.rs`), one to let a moved pin follow focus again, one to
+//! (`jump/spot.rs`; on Poise you drag the pin instead), one to let a moved pin follow focus again, one to
 //! unpin, and a tuck that takes the
 //! floating pins away without unpinning anything. Everything is a button,
 //! so nothing needs a pointer to dwell (P8). The pictures stream only while
@@ -230,7 +230,10 @@ fn rows(ui: &Rc<Ui>, scenes: &[(String, Option<posture_jump::jump::scene::Scene>
             ui::Kind::Secondary,
             ui::Size::Small,
         );
-        let mut actions = vec![(&go, "go"), (&shift, "move")];
+        let mut actions = vec![(&go, "go")];
+        if pin::handle().is_some_and(|p| p.has_move_sheet()) {
+            actions.push((&shift, "move"));
+        }
         if let Some(follow) = &follow {
             actions.push((follow, "follow"));
         }

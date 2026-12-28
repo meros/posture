@@ -13,8 +13,8 @@
 #   gpu, cpu  of one engine or core, in percent: compositor + panel
 #   wakes     of the capture worker's thread, a second
 #
-# Under a Poise with poise_window_view_v1 the compositor draws the windows in
-# a pin itself: copied, sent and painted must then be 0, and the pictures that
+# Under Poise the compositor draws the pins, or at least the windows in them
+# (poise_window_view_v1): copied, sent and painted must then be 0, and the pictures that
 # reached the screen are counted. POSTURE_LIVE=capture measures the capture
 # there.
 #
@@ -159,7 +159,7 @@ measure() {
     $2 ~ win { n++; split($3, i, "="); if (fps > 0 && (i[2] < 1000 / fps - 500 / hz || i[2] > 1000 / fps + 500 / hz)) u++ }
     END { print n + 0, u + 0 }')"
   drawn=$d; shown=$seen
-  VIEWS=; grep -q 'posture::feed.*join [0-9]* drawn' "$LOG" && VIEWS=1
+  VIEWS=; grep -qE 'posture::feed.*(join [0-9]* drawn|pins are the compositor)' "$LOG" && VIEWS=1
   local s; s="$(awk -v t="$((b[12] - a[12]))" 'BEGIN { print t / 1e9 }')"
   awk -v n="$1" -v d="$d" -v h="$held" -v c="$copied" -v f="$sent" -v p="$painted" -v u="$uneven" -v s="$s" \
       -v g1="$((b[5] - a[5]))" -v t1="$((b[6] - a[6]))" -v g2="$((b[7] - a[7]))" -v t2="$((b[8] - a[8]))" \

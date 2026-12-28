@@ -12,7 +12,8 @@ binding or a script:
 | `posture jump` | the Super+Tab switcher |
 | `posture share` | the chooser for screen sharing, run by xdg-desktop-portal-wlr ([SHARING.md](SHARING.md)) |
 | `posture screenshot [region\|window\|screen\|pick\|record]` | take a screenshot or a recording |
-| `posture pin` | pin the current workspace as a live picture |
+| `posture pin` | pin the current workspace as a live picture, or unpin it |
+| `posture pin region` | drag a rectangle, and pin that part of the window under it |
 | `posture osd …` | volume and brightness keys, with the on-screen display |
 | `posture lock` / `idle` / `greet` | the lock screen, the idle manager, the greeter |
 | `posture lock --check` | checks if the `posture-lock` PAM service exists without locking: exit code 0, or 3 and the reason. It does not test your password or PAM setup, and needs no display |

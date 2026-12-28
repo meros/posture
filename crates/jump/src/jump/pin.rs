@@ -1,5 +1,9 @@
 //! Pins: a workspace kept in sight, live, in a corner of the screen.
 //!
+//! A Poise with the feature `pins` draws them itself, and then all of this is
+//! idle but its doors, which hand the wish on (`poise_pins.rs`): there is
+//! never a pin of both. What follows is for sway and SwayFX.
+//!
 //! `posture pin` pins the workspace you are on, or unpins it; `p` in the
 //! Super+Tab card does the same for the one selected. Then you go elsewhere,
 //! and the pin keeps showing it: a build scrolling, a Claude session
@@ -45,6 +49,7 @@ use gtk4::{gdk, glib};
 use gtk4_layer_shell::{Edge, LayerShell as _};
 
 use super::live;
+use super::poise_pins;
 use super::scene::{self, Scene};
 use super::spot::{self, Spot};
 use super::view::{PIN_GLYPH, UNPIN_GLYPH, View};
@@ -199,8 +204,8 @@ fn publish(names: Vec<String>) {
 /// Go to `workspace`: what a click on its picture does, pinned or peeked.
 pub fn go(workspace: &str) {
     posture_base_core::sway::ipc::run_command(&format!(
-        "workspace \"{}\"",
-        workspace.replace('\\', "\\\\").replace('"', "\\\"")
+        "workspace {}",
+        poise_pins::quoted(workspace)
     ));
 }
 
@@ -306,6 +311,9 @@ impl Pins {
         if was == now {
             return;
         }
+        if poise_pins::on() {
+            poise_pins::send_setting();
+        }
         if was.size != now.size || was.corner != now.corner {
             let n = self.inner.borrow().pins.len();
             for i in 0..n {
@@ -324,6 +332,10 @@ impl Pins {
     /// Take the floating pins away, or bring them back. Nothing is unpinned:
     /// the bar keeps showing every pin while they are tucked.
     pub fn set_tucked(&self, tucked: bool) {
+        if poise_pins::on() {
+            poise_pins::tuck(tucked);
+            return;
+        }
         self.inner.borrow_mut().tucked = tucked;
         TUCKED.with(|t| t.set(tucked));
         notify();
@@ -375,8 +387,66 @@ impl Pins {
     pub fn set_sway(&self, sway: Rc<SwayService>) {
         let this = self.clone();
         sway.window_changes().forever(move || this.refresh());
-        self.inner.borrow_mut().sway = Some(sway);
+        self.inner.borrow_mut().sway = Some(sway.clone());
         self.refresh();
+        // Who draws the pins: asked now, and again after each reload, when
+        // another build of the compositor can be there.
+        let this = self.clone();
+        let last = std::cell::Cell::new(None);
+        let ask = move || {
+            let reloads = sway.snapshot().reloads;
+            if last.replace(Some(reloads)) != Some(reloads) {
+                this.meet_compositor();
+            }
+        };
+        ask();
+        if let Some(sway) = &self.inner.borrow().sway {
+            sway.changes().forever(ask);
+        }
+    }
+
+    fn meet_compositor(&self) {
+        let (this, heard) = (self.clone(), self.clone());
+        poise_pins::meet(
+            move |draws| {
+                if draws {
+                    // Never two of one.
+                    this.inner.borrow_mut().pins.clear();
+                } else {
+                    TUCKED.with(|t| t.set(this.inner.borrow().tucked));
+                    this.publish();
+                }
+            },
+            move |now| heard.hear(now),
+        );
+    }
+
+    /// Poise's pins are these now.
+    fn hear(&self, now: posture_base_core::sway::ipc::PoisePins) {
+        if TUCKED.with(|t| t.replace(now.tucked)) != now.tucked {
+            notify();
+        }
+        let was = PINNED.with(|p| p.borrow().clone());
+        let names = (now.pins.iter().filter(|p| !p.region))
+            .map(|p| p.workspace.clone())
+            .collect::<Vec<_>>();
+        if was == names {
+            // One of them may follow the focus again, or not any more.
+            notify();
+        }
+        publish(names);
+        if let Some((pinned, pin)) = now.news {
+            let label = if pin.region {
+                pin.label
+            } else {
+                posture_base_core::sway::workspace::label_for_name(&pin.workspace)
+            };
+            if pinned {
+                self.announce(PIN_GLYPH, "PINNED", &label);
+            } else {
+                self.announce(UNPIN_GLYPH, "UNPINNED", &label);
+            }
+        }
     }
 
     /// How a pin or an unpin is announced: an icon and a line, which the app
@@ -387,6 +457,10 @@ impl Pins {
 
     /// Pin the focused workspace, or unpin it when it already is.
     pub fn toggle_focused(&self) {
+        if poise_pins::on() {
+            poise_pins::toggle_focused();
+            return;
+        }
         let this = self.clone();
         posture_base_core::spawn::spawn_work(
             || {
@@ -408,6 +482,10 @@ impl Pins {
     /// Pin `workspace` on the focused output, or unpin it. Returns whether
     /// it is pinned afterwards.
     pub fn toggle(&self, workspace: String) -> bool {
+        if poise_pins::on() {
+            poise_pins::toggle(&workspace);
+            return !is_pinned(&workspace);
+        }
         let sway = self.inner.borrow().sway.clone();
         let output = posture_base_core::sway::ipc::focused_output_from(sway.as_deref());
         self.toggle_on(workspace, output)
@@ -474,6 +552,10 @@ impl Pins {
 
     /// Pin a piece of one window, on `output`.
     pub fn pin_region(&self, region: scene::Region, output: Option<String>) {
+        if poise_pins::on() {
+            poise_pins::pin_region(region.window.con_id, region.frac);
+            return;
+        }
         let Some(id) = region.window.id.clone() else {
             return;
         };
@@ -531,6 +613,10 @@ impl Pins {
 
     /// Unpin by key: a workspace's name, or a region pin's `window:<id>`.
     pub fn unpin(&self, key: &str) {
+        if poise_pins::on() {
+            poise_pins::unpin(key);
+            return;
+        }
         let pin = {
             let mut inner = self.inner.borrow_mut();
             let Some(i) = inner.pins.iter().position(|p| p.key == key) else {
@@ -604,11 +690,19 @@ impl Pins {
 
     /// Whether the pin `key` was put somewhere by hand.
     pub fn is_fixed(&self, key: &str) -> bool {
+        if poise_pins::on() {
+            return poise_pins::is_fixed(key);
+        }
         self.inner
             .borrow()
             .pins
             .iter()
             .any(|p| p.key == key && p.fixed.is_some())
+    }
+
+    /// Whether [`Self::move_pin`] is how a pin is moved. Poise's are dragged.
+    pub fn has_move_sheet(&self) -> bool {
+        !poise_pins::on()
     }
 
     /// Open the sheet that moves pin `key` (`spot.rs`), and fix it where
@@ -638,6 +732,10 @@ impl Pins {
 
     /// Let pin `key` follow focus again.
     pub fn follow_focus(&self, key: &str) {
+        if poise_pins::on() {
+            poise_pins::follow_focus(key);
+            return;
+        }
         self.set_fixed(key, None);
     }
 

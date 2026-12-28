@@ -42,6 +42,15 @@ be replaced while Posture runs (`poise-host ctl switch` and `ctl back`). A
 pin on screen then asks again as soon as Posture is connected to the new
 one, and gets what that one can do.
 
+**Pins are Poise's own there,** when it has the feature `pins` (its
+[docs/PINS.md](https://github.com/meros/poise/blob/main/docs/PINS.md)). Then Posture draws no pin and
+has no surface for one. It keeps the bar's mark and popover, the peek's button,
+the setting, the region selector and the OSD card, sends `poise_pin` commands,
+and hears what is pinned from the event `poise_pins`. `jump/poise_pins.rs` is
+all of it, and `Pins` in `jump/pin.rs` asks it at each door. After a reload it
+asks the compositor again and sends the setting again. On sway and SwayFX
+`jump/pin.rs` draws the pins, as before.
+
 These still capture, also under Poise:
 
 - **Pictures of whole screens** (the Displays page, another screen in the
