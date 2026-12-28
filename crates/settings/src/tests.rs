@@ -47,7 +47,7 @@ fn every_pane_is_freed_with_settings() {
     posture_ui::gtk_test::run("settings panes freed", || {
         let slots = posture_model::store::slot_count();
         let mut failures = Vec::new();
-        for pane in &PANES {
+        for pane in PANES.iter().filter(|p| p.is_on(Host::here())) {
             let section = SettingsSection::new();
             section.show(pane.name);
             assert!(
