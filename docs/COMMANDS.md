@@ -49,6 +49,17 @@ These go to the shell that is already running.
 | `posture dmenu [--prompt TEXT]` | Pick a line from standard input and print it, as dmenu does. If no line matches, `Enter` prints what you typed. `Esc` prints nothing and exits with 1 |
 | `posture share` | The chooser for screen sharing, run by the desktop portal ([SHARING.md](SHARING.md)) |
 
+## Notifications from a script
+
+A script in a terminal can say which window its notification belongs to. Give `notify-send` the
+script's process, and a click on the notification brings that terminal to the front:
+
+```sh
+notify-send -h int:sender-pid:$$ "Build" "Finished"
+```
+
+Without the hint, Posture looks for a window with the sender's name.
+
 ## Run by systemd or the login screen
 
 You seldom type these.

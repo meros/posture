@@ -1,6 +1,6 @@
 //! Which workspace a process shows its window on, and which task that is.
 //!
-//! The notification a Claude session sends names the session's process, but
+//! A notification with a `sender-pid` hint names a process, but
 //! the window belongs to the terminal above it: the walk goes up the /proc
 //! parent chain to the first process that owns a sway view.
 
@@ -12,12 +12,12 @@ pub fn parent_pid(pid: i32) -> Option<i32> {
 }
 
 /// pid → owning workspace through the live /proc parent chain
-/// (stop-notification attribution, vision O2).
+/// (which task a notification is from).
 pub fn workspace_of_pid(pid: i32, pid_workspaces: &HashMap<i32, String>) -> Option<String> {
     window_workspace(pid, pid_workspaces, parent_pid)
 }
 
-/// Walk `pid` and its ancestors until one owns a sway view. Claude sits a
+/// Walk `pid` and its ancestors until one owns a sway view. A program in a terminal sits a
 /// few levels below the terminal that owns the window (shell, wrappers).
 fn window_workspace(
     pid: i32,

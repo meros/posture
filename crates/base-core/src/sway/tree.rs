@@ -70,12 +70,12 @@ pub struct Target {
 /// one. `done` runs on the GTK thread either way.
 ///
 /// `names` are what the notification says about itself that a window could
-/// be named after, best evidence first. A Claude session names its process
-/// (`claude_pid`), and that is the only evidence used for it: the terminal
-/// that owns the session is the ancestor that owns a window. Its app name,
-/// "Claude Code", names no window, and on this desktop every session is in a
-/// terminal indistinguishable by name from the others. A session that has
-/// ended finds nothing, which falls through to the caller's fallback rather
+/// be named after, best evidence first. A sender that names a process
+/// (`sender_pid`) is found by that alone: the window belongs to the process
+/// or to its nearest ancestor that owns one, which for a program in a
+/// terminal is the terminal. The names say nothing there: the program's is no
+/// window's, and one terminal is called the same as the next. A process that
+/// has ended finds nothing, which falls through to the caller's fallback rather
 /// than to a guess. `parent` walks the process tree (`/proc`), and is the
 /// caller's so this module needs nothing from the services. `pick` says
 /// whether a name several windows answer to equally still picks one of them.
@@ -86,12 +86,12 @@ pub struct Target {
 /// caller has somewhere else to go and the card must never be left waiting.
 pub fn focus_source(
     names: Vec<String>,
-    claude_pid: Option<i32>,
+    sender_pid: Option<i32>,
     parent: fn(i32) -> Option<i32>,
     pick: Pick,
     done: impl FnOnce(bool) + 'static,
 ) {
-    if names.is_empty() && claude_pid.is_none() {
+    if names.is_empty() && sender_pid.is_none() {
         done(false);
         return;
     }
@@ -101,7 +101,7 @@ pub fn focus_source(
                 .and_then(|mut c| c.get_tree())
                 .map_err(|e| log::warn!("sway ipc: get_tree failed: {e}"))
                 .ok()?;
-            match claude_pid {
+            match sender_pid {
                 Some(pid) => window_of_pid(&tree, pid, parent),
                 None => find_named_window(&tree, &names, pick),
             }
@@ -194,12 +194,12 @@ fn name_score(name: &str, id: &str) -> Option<u8> {
 /// its nearest ancestor that owns one. `parent` is injected so tests need no
 /// /proc.
 ///
-/// A Claude session sits a few processes below its terminal (shell,
-/// wrappers), and each terminal window on this desktop is its own process,
-/// so the first ancestor with a view is the one window it is in.
+/// A program in a terminal sits a few processes below it (shell, wrappers).
+/// Where every terminal window is a process of its own, the first ancestor
+/// with a view is the one window the program is in.
 fn window_of_pid(root: &Node, pid: i32, parent: impl Fn(i32) -> Option<i32>) -> Option<Target> {
     // Every view that has a pid, keyed by it. The first view in tree order
-    // wins for a process with several windows, which a terminal here never is.
+    // wins for a process with several windows.
     let mut views = HashMap::new();
     for_each(root, |node, workspace| {
         if node.nodes.is_empty()
@@ -355,7 +355,7 @@ mod tests {
                         "num": 2,
                         "nodes": [node(serde_json::json!({"id": 13, "app_id": "kitty"}))],
                     })),
-                    // Two Claude sessions' terminals and a VS Code window,
+                    // Two terminals with a program in each and a VS Code window,
                     // the case the pid exists for.
                     node(serde_json::json!({
                         "type": "workspace",
@@ -455,7 +455,7 @@ mod tests {
         assert_eq!(name_score("firefox", "firefox-esr"), Some(1));
     }
 
-    /// Process tree: claude 503 → shell 502 → alacritty 500, and claude 603
+    /// Process tree: program 503 → shell 502 → alacritty 500, and program 603
     /// → shell 602 → wrapper 601 → alacritty 600. Everything else is init's.
     fn parent(pid: i32) -> Option<i32> {
         match pid {
@@ -469,13 +469,13 @@ mod tests {
     }
 
     #[test]
-    fn a_claude_notification_goes_to_the_terminal_its_session_runs_in() {
+    fn a_notification_with_a_pid_goes_to_the_terminal_its_sender_runs_in() {
         let t = tree();
         let at = |pid| window_of_pid(&t, pid, parent).map(|t| (t.con_id, t.workspace));
         assert_eq!(at(503), Some((20, Some("5:t2a".into()))));
-        // Not the focused terminal, and not the other session's.
+        // Not the focused terminal, and not the other program's.
         assert_eq!(at(603), Some((22, Some("9:t3a".into()))));
-        // A session that has ended owns nothing: no guess.
+        // A program that has ended owns nothing: no guess.
         assert_eq!(at(999), None);
     }
 
