@@ -200,8 +200,8 @@ fn path_to_gtk(
 fn crates_depend_only_on_earlier_layers_and_gtk_stays_above_the_core() {
     let manifests = manifests();
     let crates: BTreeSet<String> = manifests.keys().cloned().collect();
-    let doc =
-        std::fs::read_to_string(root().join("docs/internals/DEVELOPMENT.md")).expect("docs/internals/DEVELOPMENT.md");
+    let doc = std::fs::read_to_string(root().join("docs/internals/DEVELOPMENT.md"))
+        .expect("docs/internals/DEVELOPMENT.md");
     let layers = Layers::from_doc(&doc);
     let mut errors = Vec::new();
 
