@@ -1,4 +1,4 @@
-//! `posture fp-verify` against the pipe pam_race gives it.
+//! `posture fp-verify` against the pipe the PAM module gives it.
 //!
 //! The real binary, with a scripted system bus: a socket that accepts the
 //! connection and never answers, so the process waits as it does on a reader
@@ -48,7 +48,7 @@ fn start(name: &str, write: OwnedFd) -> (Reaped, UnixListener) {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    // SAFETY: fcntl is async-signal-safe. As pam_race does: only the write
+    // SAFETY: fcntl is async-signal-safe. As the PAM module does: only the write
     // end rides through exec.
     unsafe {
         cmd.pre_exec(move || {
@@ -77,7 +77,7 @@ fn start(name: &str, write: OwnedFd) -> (Reaped, UnixListener) {
     (child, bus)
 }
 
-/// polkit's helper is SIGKILLed on cancel, so pam_race cleans nothing up, and
+/// polkit's helper is SIGKILLed on cancel, so the PAM module cleans nothing up, and
 /// the kernel drops the parent-death signal when a setuid program execs. The
 /// closed pipe is all that is left to say the prompt is gone.
 #[test]
@@ -103,7 +103,7 @@ fn it_ends_when_the_prompt_dies() {
     panic!("fp-verify outlived the prompt that started it");
 }
 
-/// The other direction: pam_race reads the pipe's end of file as the exit.
+/// The other direction: the PAM module reads the pipe's end of file as the exit.
 #[test]
 fn the_pipe_reaches_end_of_file_when_it_exits() {
     let (read, write) = pipe();

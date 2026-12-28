@@ -8,7 +8,7 @@
 //! confirmation lived there, a face merely being in front of the camera plus
 //! a one-line shell pipeline would be a root shell.
 //!
-//! So faced collects the confirmation here instead, from an agent registered
+//! So the face service collects the confirmation here instead, from an agent registered
 //! over the session socket. A pipe cannot register one: it would have to be
 //! running in the user's compositor session, holding a connection open, and
 //! drawing something the user can see.
@@ -75,7 +75,7 @@ pub struct Request {
     pub peer_pid: u32,
     /// The engine state, on `Progress` only: `looking`, `dark` or `face`.
     pub state: String,
-    /// faced's hint beside the state, on `Progress` only, or empty.
+    /// The face service's hint beside the state, on `Progress` only, or empty.
     pub hint: String,
     /// How the attempt ended, on `Cancel` only: an Outcome (`no_face`,
     /// `no_match`, `too_dark`, `deadline`, `preempted`, `declined`, `match`)
@@ -249,7 +249,7 @@ fn run(tx: &Sender<Request>) -> std::io::Result<()> {
 
 /// Start the agent, reconnecting when the daemon restarts.
 ///
-/// Reconnection matters more than it looks. faced is socket activated and may
+/// Reconnection matters more than it looks. The face service is socket activated and may
 /// legitimately come and go, and an agent that gave up after the first
 /// disconnect would leave elevation permanently refused with nothing in the
 /// journal to explain why.
@@ -283,11 +283,11 @@ mod tests {
 
     #[test]
     fn a_registration_is_alive_until_faced_closes_it_even_behind_its_reply() {
-        let (ours, faced) = UnixStream::pair().unwrap();
+        let (ours, service) = UnixStream::pair().unwrap();
         ours.set_nonblocking(true).unwrap();
         assert!(still_registered(&ours), "nothing sent yet is alive");
 
-        (&faced)
+        (&service)
             .write_all(b"{\"parameters\":{\"ok\":true}}\0")
             .unwrap();
         assert!(
@@ -296,12 +296,12 @@ mod tests {
         );
         assert!(still_registered(&ours), "and stays alive after the drain");
 
-        // faced restarts: its reply was already drained, and a second one
+        // The face service restarts: its reply was already drained, and a second one
         // waiting in front of the end-of-file must not hide it.
-        (&faced)
+        (&service)
             .write_all(b"{\"parameters\":{\"ok\":true}}\0")
             .unwrap();
-        drop(faced);
+        drop(service);
         assert!(!still_registered(&ours));
     }
 
@@ -429,7 +429,7 @@ mod tests {
 // between, so the lock screen sat inert through the entire attempt and then
 // either unlocked or did not.
 //
-// faced streams `looking` / `dark` / `face` while the burst runs. Holding the
+// The face service streams `looking` / `dark` / `face` while the burst runs. Holding the
 // connection here instead of forking a process turns that into something the
 // UI can render, and costs one socket rather than an interpreter start.
 
@@ -444,7 +444,7 @@ pub enum Progress {
     /// and telling someone to reposition their face or turn a lamp on would
     /// be actively misleading.
     ///
-    /// It used to be reported far more often than it was true. faced latched
+    /// It used to be reported far more often than it was true. The face service latched
     /// this on the first frame that failed its darkness gate, and the first
     /// frame of every burst fails it -- the sensor has only just been
     /// streamed on -- so every attempt that simply found no face announced a
@@ -452,16 +452,16 @@ pub enum Progress {
     Dark,
     /// A face was found and is being compared. Hold still.
     Face,
-    /// A face is in view but turned away, so faced will not compare it.
+    /// A face is in view but turned away, so the face service will not compare it.
     TurnToScreen,
-    /// A face is in view but moving, so faced will not compare it yet.
+    /// A face is in view but moving, so the face service will not compare it yet.
     HoldStill,
     /// A face is in view but too far away to compare.
     MoveCloser,
 }
 
 impl Progress {
-    /// Whether faced saw a face at all in this state.
+    /// Whether the face service saw a face at all in this state.
     pub fn saw_face(self) -> bool {
         !matches!(self, Progress::Looking | Progress::Dark)
     }
@@ -480,7 +480,7 @@ impl Progress {
         }
     }
 
-    /// The engine state, refined by faced's hint when it sent one. A hint
+    /// The engine state, refined by the face service's hint when it sent one. A hint
     /// this build does not know falls back to the state alone, so a newer
     /// daemon never breaks an older locker.
     pub fn parse(state: &str, hint: Option<&str>) -> Option<Progress> {
@@ -569,7 +569,7 @@ fn nonce() -> std::io::Result<String> {
 
 /// Register as the lock agent and keep the stream open.
 ///
-/// The returned stream must be held for the whole lock episode: faced treats
+/// The returned stream must be held for the whole lock episode: the face service treats
 /// the connection itself as the registration, so dropping it deregisters. That
 /// is what lets the daemon refuse unlock verification when no lock screen is
 /// actually up.
@@ -588,17 +588,17 @@ pub fn register_lock() -> std::io::Result<UnixStream> {
     Ok(stream)
 }
 
-/// Whether faced still holds a registration made by [`register_lock`].
+/// Whether the face service still holds a registration made by [`register_lock`].
 ///
-/// A faced restart (every `nx` that touches it) closes the connection, and
-/// with it the registration, while the lock screen holding it lives on. faced
+/// A face service restart (every `nx` that touches it) closes the connection, and
+/// with it the registration, while the lock screen holding it lives on. The face service
 /// then refuses every unlock verification for the rest of that lock, and the
 /// user types a password with face unlock looking enabled.
 ///
-/// Reads and discards whatever is waiting (faced's `{"ok":true}` reply to the
+/// Reads and discards whatever is waiting (the face service's `{"ok":true}` reply to the
 /// registration; nothing else is sent on it), because unread bytes would sit
 /// in front of the end-of-file and hide it. Gone only on end-of-file or a real
-/// error: a wrong "gone" makes the caller register again, which faced refuses
+/// error: a wrong "gone" makes the caller register again, which the face service refuses
 /// while the old registration is alive.
 pub fn still_registered(stream: &UnixStream) -> bool {
     let mut buf = [0u8; 256];

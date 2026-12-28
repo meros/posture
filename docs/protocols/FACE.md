@@ -46,7 +46,7 @@ For as long as the screen is locked, Posture holds one connection open:
 
 **The connection is the registration.** When it closes, the lock is over. Nothing else is sent on it. If the
 service restarts, Posture registers again before the next attempt. The service should refuse an unlock
-while no lock agent is registered, and must refuse a second one while the first is alive.
+while that user has no lock agent, and must refuse a user's second one while the first is alive.
 
 When somebody arrives (a presence sensor, the lid, waking from sleep), Posture opens another connection:
 

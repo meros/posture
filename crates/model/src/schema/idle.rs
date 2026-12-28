@@ -247,7 +247,7 @@ impl Default for Idle {
 /// password, and where they may ask it.
 ///
 /// Read by the polkit agent, which is the process that draws the card for
-/// both and answers pam_race's `begin` (`polkit/race.rs`). Every switch here
+/// both and answers the PAM module's `begin` (`polkit/race.rs`). Every switch here
 /// removes a way in or a surface; none can make elevation easier than the
 /// password alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

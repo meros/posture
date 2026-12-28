@@ -38,19 +38,19 @@
 //! and the one signal that should unlock it never fires. The lid edge is the
 //! arrival neither the sensor nor logind reports.
 //!
-//! Verification asks faced, a separate daemon, over its session socket,
+//! Verification asks the face service, a separate daemon, over its session socket,
 //! the one face-verification implementation on the system, so "is this the
 //! user" is decided in exactly one place. Not a PAM module, for the same
 //! reason fingerprint uses fprintd's bus API: the locker's PAM stack stays
 //! password-only.
 //!
-//! One burst per arrival, and faced decides how long it lasts: it stays open
+//! One burst per arrival, and the face service decides how long it lasts: it stays open
 //! while a face is in view, compares only frontal, still frames, and ends on
 //! a match, on no face for 1.5 s, or on too many good frames that did not
 //! match. So this worker no longer paces attempts. It starts one the moment
 //! an arrival edge lands, and after a burst that ended without a match it
 //! starts the next one almost at once, for as long as the arrival window
-//! lasts. faced bounds the emitter and the attempts on its own side.
+//! lasts. The face service bounds the emitter and the attempts on its own side.
 //!
 //! Exit codes (`map_exit`): 0 match; 11 no match / no face / no good look,
 //! 13 every frame too dark and 14 busy or cooling down are retried, as is a
@@ -61,8 +61,9 @@
 //! emitter, so they stop the worker.
 //!
 //! This runs as the session user and needs nothing but the session socket
-//! (group `howdy`). The IR node and the enrolled models are root only: faced
-//! reads them, and nothing in the session should.
+//! (which the service may guard with a group of its own). The IR node and the
+//! enrolled models are root only: the face service reads them, and nothing in
+//! the session should.
 
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -109,17 +110,17 @@ fn watch_resume() -> mpsc::Receiver<()> {
 /// How long after an arrival this worker keeps starting bursts.
 ///
 /// Replaces a fixed four attempts with a 2.5 s gap between them. The gap was
-/// there to pace a verifier that judged a fixed 3 s window; faced now keeps a
+/// there to pace a verifier that judged a fixed 3 s window; the face service now keeps a
 /// burst open while a face is in view and ends it itself, so the only thing
 /// left to bound here is how long one arrival keeps the camera in play. Past
 /// this the person is not looking, or it is not them, and the password field
-/// is right there. faced's duty window bounds the emitter regardless.
+/// is right there. The face service's duty window bounds the emitter regardless.
 const ARRIVAL_WINDOW: Duration = Duration::from_secs(15);
 
 /// Gaps before the next burst, by how the last one ended. Short: nothing is
 /// waited out here any more. A face that was there but never good, or nobody
 /// in frame, starts again at once; "didn't recognise you" gets long enough to
-/// be read; a busy daemon gets the floor faced enforces anyway.
+/// be read; a busy daemon gets the floor the face service enforces anyway.
 const AGAIN_SOON: Duration = Duration::from_millis(100);
 const AGAIN_AFTER_NO_MATCH: Duration = Duration::from_millis(800);
 const AGAIN_AFTER_FAULT: Duration = Duration::from_millis(1000);
@@ -295,8 +296,8 @@ fn run(user: &str, tx: &async_channel::Sender<EngineEvent>) {
     }
 
     // Register as the lock agent and hold the connection for the whole lock
-    // episode. faced treats the connection itself as the registration, so
-    // this must outlive every attempt; dropping it deregisters, and faced
+    // episode. The face service treats the connection itself as the registration, so
+    // this must outlive every attempt; dropping it deregisters, and the face service
     // reads that as the end of the episode (it resets the unlock lockout).
     //
     // This is what lets the daemon refuse unlock verification when no lock
@@ -304,8 +305,8 @@ fn run(user: &str, tx: &async_channel::Sender<EngineEvent>) {
     // good reason. Held in a binding rather than discarded: `let _ = ...`
     // would drop it immediately and deregister on the spot.
     //
-    // Checked again before every attempt: a faced restart drops it while this
-    // lock screen lives on, and faced then refuses every unlock until the
+    // Checked again before every attempt: a face service restart drops it while this
+    // lock screen lives on, and the face service then refuses every unlock until the
     // next lock (2026-10-25, a password typed after an `nx`).
     let mut lock_agent = register_lock_agent();
 
@@ -346,7 +347,7 @@ fn run(user: &str, tx: &async_channel::Sender<EngineEvent>) {
         match attempt(tx, &mut arming.transient) {
             Attempt::Match => {
                 // End to end, for the journal: the arrival edge as this
-                // process read it, to the match. faced logs its own split.
+                // process read it, to the match. The face service logs its own split.
                 if let Some((at, why)) = arming.arrival {
                     log::info!(
                         "face: match — unlocking, {} ms after {why}",
@@ -381,7 +382,7 @@ fn run(user: &str, tx: &async_channel::Sender<EngineEvent>) {
     }
 }
 
-/// Register with faced as the lock agent. Not fatal when it fails: faced only
+/// Register with the face service as the lock agent. Not fatal when it fails: it only
 /// enforces the registration when configured to, and face unlock working
 /// without the extra guard is better than not working at all.
 fn register_lock_agent() -> Option<std::os::unix::net::UnixStream> {
@@ -390,7 +391,7 @@ fn register_lock_agent() -> Option<std::os::unix::net::UnixStream> {
         .ok()
 }
 
-/// Run one verification against faced, forwarding progress to the UI.
+/// Run one verification against the face service, forwarding progress to the UI.
 ///
 /// Holds a socket for the length of the burst rather than forking a process,
 /// so progress and hints arrive while the burst runs.
@@ -401,7 +402,7 @@ fn attempt(tx: &async_channel::Sender<EngineEvent>, transient: &mut u32) -> Atte
 
     let verdict = match verdict {
         Ok(v) => v,
-        // The daemon is unreachable. Retryable once: faced is socket
+        // The daemon is unreachable. Retryable once: the face service is socket
         // activated and may legitimately be restarting underneath us.
         Err(e) => {
             *transient += 1;
@@ -419,7 +420,7 @@ fn attempt(tx: &async_channel::Sender<EngineEvent>, transient: &mut u32) -> Atte
     map_exit(verdict.exit, verdict.saw_face, &verdict.outcome, transient)
 }
 
-/// The exit-code contract. faced is the authority; this is the reader.
+/// The exit-code contract. The face service is the authority; this is the reader.
 ///
 /// The default arm is `Retryable`, deliberately. It used to be `Fatal`, which
 /// meant any code this match did not know about ended the worker thread and
@@ -460,7 +461,7 @@ fn map_exit(exit: i32, saw_face: bool, outcome: &str, transient: &mut u32) -> At
             hint: Some("No infrared light".to_string()),
             after: AGAIN_AFTER_FAULT,
         },
-        // Busy or cooling down: faced's own floor, a fraction of a second.
+        // Busy or cooling down: the face service's own floor, a fraction of a second.
         14 => Attempt::Retryable {
             hint: None,
             after: AGAIN_SOON,

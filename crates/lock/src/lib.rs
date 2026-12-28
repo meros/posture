@@ -18,7 +18,7 @@
 //!
 //! Auth: PAM password (worker thread, service `posture-lock`) concurrent
 //! with fprintd fingerprint (`fprint.rs`) and, when the Idle & Lock tab
-//! allows it, faced face verification (`face.rs`). logind's Unlock for this
+//! allows it, face verification (`face.rs`). logind's Unlock for this
 //! session (`follow_unlock`, sent by `switch-user --resume` after the
 //! greeter authenticated) ends the lock too. Unlock only ever follows one of
 //! those four, and the first one wins (`auth::UnlockGate`).
@@ -728,7 +728,7 @@ pub fn run(args: impl Iterator<Item = String>) -> ! {
                 let end_lock = end_lock.clone();
                 let claim = claim.clone();
                 // Awaited rather than polled. A 200 ms poll added up to
-                // 200 ms between faced's match and the unlock starting, and
+                // 200 ms between the face service's match and the unlock starting, and
                 // the same again to every progress hint, on the one path
                 // whose whole point is to be instant.
                 glib::spawn_future_local(async move {

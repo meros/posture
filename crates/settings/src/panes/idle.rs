@@ -416,7 +416,7 @@ impl IdlePane {
         }
 
         // Administrator access. Read by the polkit agent, which draws the
-        // card for both `sudo` and `pkexec` and tells pam_race whether the
+        // card for both `sudo` and `pkexec` and tells the PAM module whether the
         // camera may be asked; every switch removes a way in or a surface.
         let admin = section_box(
             "Administrator access",

@@ -1,34 +1,35 @@
-//! `posture fp-verify <user>` — one fingerprint verification, for pam_race.
+//! `posture fp-verify <user>` — one fingerprint verification, for the
+//! PAM module behind the sudo card (docs/protocols/SUDO_CARD.md).
 //!
 //! The `sudo` and `polkit-1` PAM stacks no longer contain pam_fprintd. It
 //! blocks: while it waits on the reader the stack has not reached the password
 //! prompt, so on a laptop with a finger on the sensor and a password already
-//! half-typed exactly one of the two can be making progress. pam_race,
-//! a PAM module of its own, runs face, finger and password as three racing
+//! half-typed exactly one of the two can be making progress. That module
+//! runs face, finger and password as three racing
 //! channels instead, and this is the finger one — a child process it starts
 //! and kills, rather than a module that owns the stack while it waits.
 //!
-//! Contract, which pam_race depends on:
+//! Contract, which the PAM module depends on:
 //!
 //!   * exit 0 — the named user's finger matched, and nothing else happened.
-//!   * any other exit — no usable reader for this attempt. pam_race closes
+//!   * any other exit — no usable reader for this attempt. The PAM module closes
 //!     the channel and stops offering a finger in its prompt.
 //!   * it never exits by itself on a no-match. The first touch on this
 //!     machine's Synaptics sensor reports verify-no-match often enough that
 //!     giving up on one would be giving up on the feature, so the loop runs
-//!     until it matches or until pam_race kills it.
-//!   * one byte, `R`, may go up the pipe pam_race names in `POSTURE_FP_FD`
+//!     until it matches or until the PAM module kills it.
+//!   * one byte, `R`, may go up the pipe the PAM module names in `POSTURE_FP_FD`
 //!     (or `PAM_RACE_FP_FD`, the older name)
-//!     once the reader has armed. pam_race forwards it to the elevation card
+//!     once the reader has armed. The PAM module forwards it to the elevation card
 //!     as "the reader is live", which is the card's cue to name the reader
 //!     at all — it promises to name only methods accepting input, and a
 //!     reader that is still being claimed is not one. Optional both ways: a
-//!     pam_race that sets no fd gets no byte, and the verdict is still the
+//!     module that sets no fd gets no byte, and the verdict is still the
 //!     exit status alone.
 //!   * that pipe stays open for as long as the process lives, in both
-//!     directions. pam_race reads its end of file as "the helper exited" and
+//!     directions. The PAM module reads its end of file as "the helper exited" and
 //!     then waits for the exit status, so closing it early would stop the
-//!     whole race, password included. And when pam_race's end closes, the
+//!     whole race, password included. And when the PAM module's end closes, the
 //!     prompt is gone and this process exits at once (`exit_with_prompt`).
 //!
 //! Runs as root, out of the PAM stack, which is what lets it verify a user
@@ -39,8 +40,8 @@
 //! standing at the machine; there is no backgrounded claim to release on a VT
 //! switch, because the process does not outlive the prompt that started it.
 //!
-//! pam_race kills it when the race ends, but a cancelled polkit prompt has its
-//! helper SIGKILLed, pam_race inside it. The parent-death signal pam_race sets
+//! The PAM module kills it when the race ends, but a cancelled polkit prompt has its
+//! helper SIGKILLed, the PAM module inside it. The parent-death signal that module sets
 //! does not cover that: the kernel clears it when a process whose real and
 //! effective users differ execs, which is every child of polkit's setuid
 //! helper. An orphan kept the reader claimed and took the next prompt's
@@ -94,7 +95,7 @@ fn pipe_fd(values: impl IntoIterator<Item = String>) -> Option<RawFd> {
 
 /// Exit once every read end of the pipe is closed: the prompt is gone,
 /// however it went. A thread and not a task, so a stalled bus call cannot hold
-/// it up, and an exit without a goodbye, as pam_race's SIGKILL is: fprintd
+/// it up, and an exit without a goodbye, as the PAM module's SIGKILL is: fprintd
 /// drops the claim when the bus connection closes.
 fn exit_with_prompt(pipe: RawFd) -> std::io::Result<()> {
     std::thread::Builder::new()
@@ -156,7 +157,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> ! {
 }
 
 async fn verify(user: String) -> i32 {
-    // The pipe pam_race watches for this process's exit, when it told us
+    // The pipe the PAM module watches for this process's exit, when it told us
     // which fd it is. Owned here so it closes with the process and not before.
     let mut prompt_pipe = pipe_fd(PIPE_VARS.iter().filter_map(|v| std::env::var(v).ok()))
         .map(|fd| unsafe { std::fs::File::from_raw_fd(fd) });
@@ -208,12 +209,12 @@ async fn verify(user: String) -> i32 {
         // The engine would keep retrying, which is right for a lock screen
         // that sits for hours and wrong for a prompt somebody is standing in
         // front of: an offer of a finger that will not be read is worse than
-        // no offer. Close the channel and let pam_race say so.
+        // no offer. Close the channel and let the PAM module say so.
         EngineEvent::Unavailable(why) => {
             log::info!("fp-verify: {why}");
             Flow::Stop
         }
-        // Hints have nowhere to go — the prompt is drawn by pam_race, which
+        // Hints have nowhere to go — the prompt is drawn by the PAM module, which
         // reads exit statuses and not a progress stream.
         EngineEvent::Hint(_) | EngineEvent::Progress(_) => Flow::Continue,
     };
@@ -253,7 +254,7 @@ mod tests {
         pfd.revents
     }
 
-    /// pam_race takes end of file for the exit and waits for the status, so a
+    /// The PAM module takes end of file for the exit and waits for the status, so a
     /// pipe closed after the ready byte stops the password too.
     #[test]
     fn the_ready_byte_goes_once_and_leaves_the_pipe_open() {

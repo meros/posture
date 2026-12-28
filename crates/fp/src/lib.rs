@@ -195,7 +195,7 @@ pub enum EngineEvent {
     Hint(String),
     /// Face verification progress, streamed while a burst runs. The
     /// fingerprint engine never emits this: fprintd reports nothing between
-    /// touch and verdict, whereas faced reports every frame, and the lock
+    /// touch and verdict, whereas the face service reports every frame, and the lock
     /// screen would otherwise sit inert for the whole attempt.
     Progress(posture_base_core::face::Progress),
     /// No usable reader right now — hide the pill. `Ready` may follow later.
