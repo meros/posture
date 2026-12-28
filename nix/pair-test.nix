@@ -62,6 +62,8 @@ pkgs.testers.runNixOSTest {
     import json
     import re
     import shlex
+    import subprocess
+    import tempfile
 
     UNITS = ["posture", "posture-idle", "posture-polkit-agent"]
     BUS = "XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"
@@ -199,6 +201,19 @@ pkgs.testers.runNixOSTest {
         machine.sleep(8)
         shot("first-screen")
 
+    def first_result():
+        """The words of the launcher's first row, the one Return takes. Read alone and
+        enlarged: in the whole screen the text recognition lost these rows when one
+        more row came below them."""
+        with tempfile.NamedTemporaryFile(suffix=".png") as picture:
+            machine.screenshot(picture.name)
+            return subprocess.run(
+                f"pngtopnm {picture.name}"
+                " | pamcut -left 390 -top 164 -width 320 -height 52 | pnminvert | pamscale 2"
+                " | tesseract - - --oem 2 --psm 6 -c debug_file=/dev/null",
+                shell=True, check=True, stdout=subprocess.PIPE, text=True,
+            ).stdout
+
     def terminals(number):
         machine.wait_until_succeeds(f"test $(pgrep -u alice -x foot | wc -l) = {number}", timeout=60)
 
@@ -209,12 +224,12 @@ pkgs.testers.runNixOSTest {
         machine.sleep(3)
         shot("launcher")
         machine.send_chars("foot")
-        # Return means what is on the screen: a slow machine first has to draw it. The plain reading
-        # finds it in a moment; wait_for_text reads each picture in three ways, which took minutes.
+        # Return means what is on the screen: a slow machine first has to draw it. "Terminal" is what
+        # the app says under its name; the setting "foot colours" says something else there.
         def found():
-            text = machine.get_screen_text()
-            return re.search("[Ff]oot Client", text), text
-        until("foot in the launcher", found)
+            text = first_result()
+            return re.search("^Terminal$", text, re.MULTILINE), text
+        until("the app foot first in the launcher", found)
         machine.sleep(3)
         shot("launcher-search")
         machine.send_key("ret")
