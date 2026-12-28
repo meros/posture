@@ -5,7 +5,7 @@
 //! in the bar's popover chassis. A click on the picture goes there, and the
 //! pin button at the footer's end pins the workspace (or unpins it) and
 //! closes the peek, so a glance that turns out to be worth keeping becomes
-//! a pin without a detour through Super+Tab. A workspace already on a
+//! a pin without going there. A workspace already on a
 //! screen gets no peek: you can see it.
 //!
 //! The delay is what separates a peek from passing over the bar on the way

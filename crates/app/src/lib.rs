@@ -10,10 +10,9 @@ use gio::prelude::*;
 use gtk4::Application;
 use gtk4::glib;
 
-use command::{JumpAction, KeybindsAction, PanelCommand, PinAction};
+use command::{KeybindsAction, PanelCommand, PinAction};
 use posture_bar::BarManager;
 use posture_base_core::sway::ipc::SwayService;
-use posture_jump::jump::Jump;
 use posture_jump::keybinds::Keybinds;
 use posture_notifications::stack::PopupManager;
 use posture_notifyd::dbus;
@@ -48,7 +47,6 @@ struct AppState {
     surfaces: Option<Rc<surfaces::Surfaces>>,
     osd: Option<Osd>,
     keybinds: Option<Rc<Keybinds>>,
-    jump: Option<Rc<Jump>>,
     pins: Option<posture_jump::jump::pin::Pins>,
     labels: Option<posture_label::Labels>,
     /// Keep-alive only: the bar follows monitor hotplug by itself and has
@@ -282,21 +280,6 @@ fn dispatch(
             ensure_built(app, state, |st| st.built);
             toggle_search(state);
         }
-        PanelCommand::Jump(action) => {
-            // Every press is its own client, so the surface has to exist
-            // already: activating here would build it after the keypress
-            // that wanted it. On a cold session `defer_to_service` has
-            // started the panel by now and this first press is simply
-            // dropped, which is the same trade the keybind sheet makes.
-            if let Some(ref jump) = state.borrow().jump {
-                match action {
-                    JumpAction::Step => jump.step(),
-                    JumpAction::StepBack => jump.step_back(),
-                    JumpAction::Cancel => jump.cancel(),
-                    JumpAction::Pin => jump.pin(),
-                }
-            }
-        }
         PanelCommand::Label(rest) => {
             // Like `jump`, a request to the running panel: a cold session
             // has no pill yet and the first press is dropped.
@@ -471,7 +454,6 @@ pub fn run() {
         surfaces: None,
         osd: None,
         keybinds: None,
-        jump: None,
         pins: None,
         labels: None,
         _bar: None,
@@ -608,15 +590,8 @@ pub fn run() {
         // ── Keybinding sheet ────────────────────────────────────────────────
         let keybinds = Keybinds::new(app);
 
-        // ── Jump: Super+Tab, back through the workspaces you came from ──────
-        let jump = Jump::new(app);
-
         // ── Pins: a workspace kept in sight, live, in a corner ──────────────
         let pins = posture_jump::jump::pin::Pins::new(app);
-        {
-            let pins = pins.clone();
-            jump.set_pin(move |workspace| pins.toggle(workspace));
-        }
         {
             let osd = osd.clone();
             pins.set_notice(move |icon, label| osd.notice(icon, label));
@@ -772,7 +747,6 @@ pub fn run() {
 
         st.osd = Some(osd);
         st.keybinds = Some(keybinds);
-        st.jump = Some(jump);
         st.pins = Some(pins);
     });
 

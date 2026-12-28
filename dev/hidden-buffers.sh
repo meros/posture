@@ -82,7 +82,7 @@ buffers() {
       END { printf "%d %d %d\n", f, n, b / 1048576 }'
 }
 # Whether every surface that spans its output is down.
-hidden() { ! "$BIN" census windows 2>/dev/null | grep -qE '^[0-9]+ posture(/|-launcher|-jump).* visible$'; }
+hidden() { ! "$BIN" census windows 2>/dev/null | grep -qE '^[0-9]+ posture(/|-launcher).* visible$'; }
 quiet() { "$BIN" "$@" >/dev/null 2>&1; }
 
 bad=0; seen=0
@@ -117,7 +117,6 @@ step settings page :look -- toggle
 # The Displays page shows the screens live, from a capture the size of each.
 # Three times: what it leaves behind depends on when it is cut off.
 for i in 1 2 3; do HOLD="0.$((i * 3))" step displays page :monitor -- toggle; done
-step jump jump step -- jump cancel
 step helm toggle -- toggle
 
 [ -n "${PSTR_BUFFERS_APPLOG:-}" ] && cp "$WORK/app.log" "$PSTR_BUFFERS_APPLOG"

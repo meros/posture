@@ -18,7 +18,7 @@ change:
 - **Easings:** `ease` (×63), `cubic-bezier(0.2, 0, 0, 1)` (×7), `ease-in-out`
   (×6), `ease-out` (×5), `linear`, and one bespoke shake curve.
 - **Mechanism:** every modal enters through `anim::Reveal` — the launcher, the
-  OSD, dmenu, the switcher, the keybinding sheet, the panel, the bar,
+  OSD, dmenu, the keybinding sheet, the panel, the bar,
   notifications and the polkit dialog — **except the lock screen and the
   greeter**, whose card enters through a CSS keyframe instead.
 

@@ -38,13 +38,6 @@ and power profile.
 
 <img src="screenshots/power.webp" width="480" alt="Power view showing charge, power draw, battery health, charge limit and power profile">
 
-## Switcher
-
-Super+Tab goes back through the workspaces you came from and shows each as a picture. On Poise the
-pictures are live.
-
-<img src="screenshots/switcher.webp" width="100%" alt="Workspace switcher showing every workspace as a live picture">
-
 ## On-screen display
 
 The volume and brightness keys show a small card on screen. Caps Lock shows a similar card, as

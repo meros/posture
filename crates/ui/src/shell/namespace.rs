@@ -41,8 +41,6 @@ pub enum Namespace {
     Keybinds,
     /// The toast that names a workspace when you arrive, one per output (`label/`).
     Label,
-    /// The Super+Tab stage.
-    Jump,
     /// The frozen screen the region selector draws on. Deliberately without
     /// glass: it must show the screen, not frost it.
     Screenshot,
@@ -71,7 +69,7 @@ pub enum Namespace {
 }
 
 impl Namespace {
-    pub const ALL: [Namespace; 21] = [
+    pub const ALL: [Namespace; 20] = [
         Namespace::Panel,
         Namespace::Bar,
         Namespace::Launcher,
@@ -85,7 +83,6 @@ impl Namespace {
         Namespace::FaceCue,
         Namespace::Keybinds,
         Namespace::Label,
-        Namespace::Jump,
         Namespace::Screenshot,
         Namespace::Greeter,
         Namespace::LockWarm,
@@ -111,7 +108,6 @@ impl Namespace {
             Namespace::FaceCue => "posture-face-cue",
             Namespace::Keybinds => "posture-keybinds",
             Namespace::Label => "posture-label",
-            Namespace::Jump => "posture-jump",
             Namespace::Screenshot => "posture-screenshot",
             Namespace::Greeter => "posture-greeter",
             Namespace::LockWarm => "posture-lock-warm",
@@ -150,7 +146,6 @@ impl Namespace {
             | Namespace::PinSpot
             | Namespace::WindowPicker
             | Namespace::Report
-            | Namespace::Jump
             | Namespace::Screenshot
             | Namespace::Greeter
             | Namespace::LockWarm
@@ -190,8 +185,7 @@ impl Namespace {
             | Namespace::Report
             | Namespace::Keybinds => Some("panel"),
             Namespace::SessionLock => Some("lock"),
-            Namespace::Jump
-            | Namespace::PinSpot
+            Namespace::PinSpot
             | Namespace::Screenshot
             | Namespace::Greeter
             | Namespace::LockWarm
@@ -229,7 +223,7 @@ mod tests {
     fn only_surfaces_without_pictures_of_windows_stay_in_a_share() {
         let said = Namespace::without_windows_commands();
         assert!(said.contains(&"poise_private_layer posture-bar off".to_string()));
-        for shows in [Namespace::Jump, Namespace::Pin, Namespace::Launcher] {
+        for shows in [Namespace::Pin, Namespace::Launcher] {
             assert!(!said.iter().any(|c| c.contains(&format!("{shows} "))));
         }
     }

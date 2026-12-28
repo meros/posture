@@ -1,5 +1,5 @@
 //! What a sway workspace is called, and how to go to it: the labels the bar
-//! draws, the Super+Tab rows print and the keybinding sheet shows, and the
+//! draws and the keybinding sheet shows, and the
 //! command every surface switches with. Shared domain data, so it lives with
 //! sway rather than with any one surface that draws it.
 
@@ -72,8 +72,8 @@ pub fn generic_label(num: i32, name: &str) -> &str {
 }
 
 /// The label the bar draws for a workspace, as text: a task workspace's
-/// "1¹", anything else its generic label. The Super+Tab rows and the bar's
-/// pins popover print it, so every surface names a workspace identically.
+/// "1¹", anything else its generic label. The bar's
+/// pins popover prints it, so every surface names a workspace identically.
 pub fn label_text(num: i32, name: &str) -> String {
     match task_label(num, name) {
         Some((_, text)) => text,
@@ -115,8 +115,8 @@ pub fn labels_cli(args: impl Iterator<Item = String>) {
 
 /// Numbered workspaces switch by number, so "5:t2a" and a bare "5" resolve
 /// to the same target (matches waybar and the sway keybindings);
-/// named-only ones by quoted name. The bar's buttons, the popover session
-/// rows' focus path (bar/popover.rs) and the Super+Tab rows all use it.
+/// named-only ones by quoted name. The bar's buttons and the popover session
+/// rows' focus path (bar/popover.rs) use it.
 pub fn switch_command(num: i32, name: &str) -> String {
     if num >= 0 {
         format!("workspace number {num}")

@@ -11,11 +11,9 @@
 #   PSTR_SEED_CLIPBOARD=1 dev/render.sh --mode preview:clipboard   # rows to draw
 #   PSTR_SEED_CLIPBOARD=1 POSTURE_PANEL_QUERY=:clip dev/render.sh # the Helm's Clipboard page
 #   dev/render.sh --mode keybinds --res 1600x1000                  # the held-Super sheet
-#   dev/render.sh --mode jump --res 1280x800                       # the Super+Tab card, live
-#   PSTR_SHOTS=3 dev/render.sh --mode jump --res 1280x800          # a series, and the diff
-#   PSTR_PEEK=24 dev/render.sh --mode jump --res 1280x800          # the bar's peek at workspace 24
-#   PSTR_PIN=24 dev/render.sh --mode jump --res 1280x800           # workspace 24 pinned, from 1
-#   PSTR_PIN=24 PSTR_PINS_OPEN=1 dev/render.sh --mode jump ...     # and the bar's pins popover
+#   PSTR_PEEK=24 dev/render.sh --mode windows --res 1280x800       # the bar's peek at workspace 24
+#   PSTR_PIN=24 dev/render.sh --mode windows --res 1280x800        # workspace 24 pinned, from 1
+#   PSTR_PIN=24 PSTR_PINS_OPEN=1 dev/render.sh --mode windows ...  # and the bar's pins popover
 #   PSTR_OUTPUTS=2 dev/render.sh --mode keybinds --res 1280x800    # every output, side by side
 #   PSTR_OUTPUTS=2 dev/render.sh --mode osd --res 1280x800         # the OSD card, on each output
 #   dev/render.sh --mode screenshot --res 1200x800                 # the region selector
@@ -31,9 +29,9 @@
 #   PSTR_LIVE=1 POSTURE_PANEL_QUERY=:audio dev/render.sh         # with the real sound devices
 #   PSTR_WINDOWS=6 dev/render.sh --mode share --res 1440x900        # the sharing chooser over six windows
 #   PSTR_PRIVATE=google-chrome PSTR_COMPOSITOR=poise ...            # the same with one of them private (Poise only)
-#   PSTR_SCALE=2 dev/render.sh --res 2880x1800 --mode jump          # the laptop's 2x
+#   PSTR_SCALE=2 dev/render.sh --res 2880x1800 --mode windows       # the laptop's 2x
 #   PSTR_COMPOSITOR=poise ...                                       # under Poise instead of sway
-#   PSTR_GPU=1 ...                                                  # drawn on the GPU, not in software (jump, share: the default)
+#   PSTR_GPU=1 ...                                                  # drawn on the GPU, not in software (windows, share: the default)
 #   PSTR_TOPLEVELS=1 ...                                            # and every window, grim -T, beside OUT
 #
 # --mode keybinds copies the live session's bindsym lines into the nested
@@ -47,7 +45,7 @@ set -uo pipefail
 # The live window pictures exist only as GPU buffers (crates/jump/src/jump/live.rs):
 # in software these two show icons in their place. PSTR_GPU=0 takes that.
 case " $* " in
-  *" --mode jump "* | *" --mode share "*) export PSTR_GPU="${PSTR_GPU:-1}" ;;
+  *" --mode windows "* | *" --mode share "*) export PSTR_GPU="${PSTR_GPU:-1}" ;;
 esac
 # A session of its own: runtime directory, bus, cache and state. The sound
 # rows and elephant's results need PSTR_LIVE=1.
@@ -140,10 +138,10 @@ SOCK="$RUNTIME/sway-render-$$.sock"
   # with no bindings renders an empty sheet. Borrow the outer session's
   # bindsym lines (harmless here — nothing presses them) so the harness
   # exercises the real IPC path against a realistic config.
-  # Same for the jump list: its chord column is looked up from the config
+  # Same for the windows mode: the key of a workspace is looked up from the config
   # sway loaded, so a nested session with no bindings renders a column of
   # dashes and the screenshot misrepresents the feature.
-  if [ "$MODE" = "keybinds" ] || [ "$MODE" = "jump" ]; then
+  if [ "$MODE" = "keybinds" ] || [ "$MODE" = "windows" ]; then
     grep '^bindsym' "${PSTR_KEYBINDS_FROM:-$HOME/.config/sway/config}" 2>/dev/null || true
   fi
 } > "$CFG"
@@ -228,7 +226,7 @@ export RUST_LOG="${RUST_LOG:-warn},posture::focus=debug"
 
 case "$MODE" in
   polkit)    "$BIN" polkit-agent >"$APP_LOG" 2>&1 & ;;
-  jump)
+  windows)
     POSTURE_PEEK_OPEN="${PSTR_PEEK:-}" POSTURE_PINS_OPEN="${PSTR_PINS_OPEN:-}" \
       POSTURE_PICK_FIRST="${PSTR_WINDOW_SHOT:-}" \
       POSTURE_PANEL_QUERY="${PSTR_LAUNCH_QUERY:-}" "$BIN" >"$APP_LOG" 2>&1 &
@@ -237,19 +235,15 @@ case "$MODE" in
     done
     sleep 1.5
     # Somewhere to have been, with something on it. A workspace sway leaves
-    # empty is destroyed on the way out, so visiting bare workspace numbers
-    # leaves a recency stack one entry long — which the jump list correctly
-    # refuses to draw anything for (crates/jump/src/jump/gesture.rs). Each stop gets a
-    # window so the workspace survives being left, which is also what makes
-    # the detail column show something.
+    # empty is destroyed on the way out, so each stop gets a window.
     #
     # The windows keep drawing (a coloured line every 50 ms), so the card's
     # pictures of workspaces nobody is looking at have something to show
     # moving: that is the claim a PSTR_SHOTS series checks. Workspace 24 gets
-    # two windows, for a split in its picture. PSTR_JUMP_APP overrides the
+    # two windows, for a split in its picture. PSTR_WINDOWS_APP overrides the
     # client, for a shot of what a real one looks like.
     ticker='i=0; while :; do i=$((i+1)); printf "\033[4%dm %05d %s \033[0m\n" $((i%6+1)) $i "$(date +%T.%N)"; sleep 0.05; done'
-    app="${PSTR_JUMP_APP:-alacritty -e sh -c '$ticker'}"
+    app="${PSTR_WINDOWS_APP:-alacritty -e sh -c '$ticker'}"
     for ws in 5 24 24 30 1; do
       swaymsg "workspace number $ws" >/dev/null 2>&1 || true
       swaymsg exec "timeout 120 $app" >/dev/null 2>&1 || true
@@ -320,9 +314,6 @@ case "$MODE" in
         sleep 2.0
         swaymsg -t get_outputs 2>/dev/null | grep -E '"name"|"focused"|"x"|"current_workspace"' > /tmp/pstr-outputs.txt || true
       fi
-    else
-      "$BIN" jump >>"$APP_LOG" 2>&1 || true
-      sleep 0.6
     fi
     ;;
   notifications)
@@ -543,9 +534,8 @@ esac
 
 mapped=""
 # A layer surface is never in the tree, so this wait cannot see one and runs
-# to its 6 s end. For the jump card that is fatal: its watchdog commits and
-# closes it after 3 s, so every shot missed it.
-case "$MODE" in jump|osd|quiet|report|lock|share) mapped=layer ;; esac
+# to its 6 s end, and a card that goes away by itself is missed.
+case "$MODE" in windows|osd|quiet|report|lock|share) mapped=layer ;; esac
 for _ in $(seq 1 60); do
   [ -n "$mapped" ] && break
   swaymsg -t get_tree 2>/dev/null | grep -q '"app_id": *"[^"]*posture' && { mapped=1; break; }
@@ -652,7 +642,7 @@ done
 # A series, for a surface that is meant to move: PSTR_SHOTS more frames,
 # PSTR_SHOT_GAP seconds apart, named after OUT (-1, -2, ...), and the number
 # of pixels that differ between the first and the last. Zero means nothing
-# on screen changed, which for the jump card means its pictures are stills.
+# on screen changed, which for a pin or a peek means its picture is a still.
 if [ "${PSTR_SHOTS:-0}" -gt 0 ]; then
   last="$OUT"
   for n in $(seq 1 "$PSTR_SHOTS"); do

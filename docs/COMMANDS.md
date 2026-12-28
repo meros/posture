@@ -9,7 +9,6 @@ binding or a script:
 |---|---|
 | `posture --version` | the version, and the commit it was built from |
 | `posture launcher` | open the panel on its search |
-| `posture jump` | the Super+Tab switcher |
 | `posture share` | the chooser for screen sharing, run by xdg-desktop-portal-wlr ([SHARING.md](SHARING.md)) |
 | `posture screenshot [region\|window\|screen\|pick\|record]` | take a screenshot or a recording |
 | `posture pin` | pin the current workspace as a live picture, or unpin it |

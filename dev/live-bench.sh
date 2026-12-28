@@ -25,8 +25,6 @@
 #   look      a page without live pictures, at rest: no repaints
 #   displays  the Displays page, whose picture of its own screen has itself
 #             in it, at rest: it must come to an end
-#   switch    the 60 one while Super+Tab is up, which the compositor draws
-#             from the real windows: pictures that reached the screen
 #   shared    the 60 one in two pins, whole and a piece of it: still one
 #             copy per picture, also when the video's workspace is left while
 #             a capture of it runs (sway then stops both, see live.rs)
@@ -50,7 +48,7 @@ export PSTR_GPU=1
 WORK="$PSTR_SESSION"
 
 BIN="${POSTURE_BIN:-target/release/posture}"; VIDEO="${POSTURE_VIDEO:-}"
-COMPOSITOR=sway; SCENES=rest,30,60,hidden,off,look,displays,switch,shared; FOR=3; GATE=
+COMPOSITOR=sway; SCENES=rest,30,60,hidden,off,look,displays,shared; FOR=3; GATE=
 SIZE="${PSTR_VIDEO_SIZE:-1920 1080}"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -249,13 +247,6 @@ for scene in "${scenes[@]}"; do
       measure displays 0
       limit "copies of a screen at rest" "$copied" -le 3
       "$BIN" toggle >/dev/null 2>&1; sleep 0.8 ;;
-    switch)
-      WS=$((WS + 1)); go $WS; play 1 60; sleep 0.8; go 1; sleep 0.8
-      "$BIN" jump >/dev/null 2>&1; sleep 0.8; measure switch 60
-      printf '%-9s %6d reached the screen\n' "" "$shown"
-      limit "pictures of the video on the screen, of $drawn" "$shown" -ge $((drawn * 95 / 100 - 1))
-      limit "pictures the window drew" "$drawn" -ge $((60 * FOR * PACE / 100))
-      "$BIN" jump cancel >/dev/null 2>&1; sleep 0.8; stop ;;
     *) echo "unknown scene: $scene" >&2; exit 2 ;;
   esac
 done

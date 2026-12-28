@@ -392,7 +392,7 @@ pub fn fit(scene_w: i32, scene_h: i32, box_w: i32, box_h: i32) -> (f64, f64, f64
 
 #[cfg(test)]
 mod tests {
-    use super::super::place::fixture::{node, output, tree};
+    use super::super::fixture::{node, output, tree};
     use super::*;
     use serde_json::{Value, json};
 

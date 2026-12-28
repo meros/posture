@@ -31,8 +31,8 @@ fn panel_words_reads_only_our_nop() {
         Some(vec!["toggle".into()])
     );
     assert_eq!(
-        panel_words("nop posture jump step-back"),
-        Some(vec!["jump".into(), "step-back".into()])
+        panel_words("nop posture pin region"),
+        Some(vec!["pin".into(), "region".into()])
     );
     assert_eq!(panel_words("nop posture"), Some(vec![]));
     assert_eq!(

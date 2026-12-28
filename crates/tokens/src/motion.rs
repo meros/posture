@@ -73,8 +73,7 @@ pub const MOVE: Motion = Motion {
     ms: 300.0,
     curve: STANDARD,
 };
-/// A whole surface crossing a distance: the switcher's strip, a workspace
-/// growing from its picture, a panel sliding in.
+/// A whole surface crossing a distance: a panel sliding in.
 pub const TRAVEL: Motion = Motion {
     name: "travel",
     ms: 400.0,

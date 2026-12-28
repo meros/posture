@@ -27,11 +27,15 @@ Tested together with Poise 0.10.0.
   at first start. Use `posture` and `programs.posture` in your config.
 - **Builds from `main` in December 2026**: The TV cast, the VNC screen, the task board, the
   separate launcher window, and the command `posture bar` are gone. The bar is part of `posture`.
+- **`Super+Tab`**: The switcher is Poise's now, as `poise_workspace_switcher next`. The shipped keys
+  for Poise have it. Take `posture-jump`, `posture jump` and the mode `posture-jump` out of a
+  config of your own. On sway there is no switcher from Posture.
 
 ### What you get
 
 - **Launcher and bar**: Launcher and control panel in one search field (`Super+Space`),
-  workspace switcher (`Super+Tab`), and a bar with workspaces, tray, media, battery, and clock.
+  and a bar with workspaces, tray, media, battery, and clock.
+- **Pins**: A workspace or a part of a window stays in sight in a corner, live.
 - **Notifications**: Grouped notifications with quiet hours, held while you share your screen.
 - **Lock and idle**: Lock screen with password and fingerprint, idle manager, and a password
   dialog for administrator rights.
@@ -55,8 +59,8 @@ More pictures: [TOUR.md](TOUR.md).
 - **Graphics**: Tested with Intel graphics on NixOS, partly in virtual machines. AMD and NVIDIA
   are not tested.
 - **Other distributions**: Not supported. The lock screen from Nix does not work with their PAM.
-- **Sway**: Cards are plain and opaque, with no glass or workspace transitions. Screen sharing
-  and the sound and brightness keys are not tested on sway.
+- **Sway**: Cards are plain and opaque, with no glass, workspace transitions or
+  `Super+Tab` switcher. Screen sharing and the sound and brightness keys are not tested on sway.
 - **SwayFX and others**: SwayFX is not tested. Hyprland, niri, GNOME, and KDE are not supported.
 - **Display profiles**: A screen change by a command, such as `swaymsg output`, within five seconds
   after a config reload can be undone once by the profile. The Displays page is not affected.

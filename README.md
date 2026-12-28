@@ -37,9 +37,9 @@ supported yet.
   you can set quiet hours. Posture holds notifications while you share or mirror your screen or run
   a full-screen app, then shows one card afterwards to tell you what arrived. Urgent notifications
   always show.
-- **Window switcher.** `Super+Tab` goes back through the workspaces you came from, shown as
-  pictures; on Poise they are live. You can also pin a workspace as a small live view in a corner
-  of the screen.
+- **Pins.** Keep a workspace, or a part of a window, in sight as a small live view in a corner of
+  the screen. On Poise, `Super+Tab` goes back through the workspaces you came from; Poise draws that
+  itself.
 
 <img src="docs/screenshots/notifications.webp" alt="Grouped notifications, one urgent" width="480">
 
@@ -68,7 +68,7 @@ See the tour in [docs/TOUR.md](docs/TOUR.md) for more pictures.
 | Compositor | Support |
 | --- | --- |
 | [Poise](https://github.com/meros/poise) | Everything, with glass and transitions drawn by the compositor. Posture sets the glass up by itself. |
-| sway | Tested: the bar, notifications, settings, the launcher, the switcher, the key sheet, screenshots, the lock screen and the password dialog. Not tested yet: sound and brightness keys, and screen sharing. No glass, blur or workspace transitions. Cards are plain and opaque. |
+| sway | Tested: the bar, notifications, settings, the launcher, the key sheet, screenshots, the lock screen and the password dialog. Not tested yet: sound and brightness keys, and screen sharing. No `Super+Tab` switcher, glass, blur or workspace transitions. Cards are plain and opaque. |
 | SwayFX | Not tested. No glass. Cards are plain and opaque. |
 | Other compositors with sway's IPC | Support matches sway where the needed Wayland protocols exist, but it is not tested. |
 
@@ -130,7 +130,7 @@ configs read them.
 | Key | What it does |
 | --- | --- |
 | `Super+Space`, `Super+D` | Launcher and control panel |
-| `Super+Tab` | Back through workspaces |
+| `Super+Tab` | Back through workspaces (Poise) |
 | `Super+F1` | Show every key that works |
 | Volume, mute, brightness | Volume and brightness |
 | `Print` | Screenshot (drag a region, or `Enter` for the whole screen) |

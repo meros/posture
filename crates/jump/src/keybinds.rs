@@ -422,8 +422,10 @@ fn describe(command: &str) -> (Section, String, Option<&'static str>) {
         ["chrome-profile-launcher", ..] => (Section::Apps, "Chrome profiles".into(), None),
         ["posture-label", ..] => (Section::Workspaces, "Name workspace".into(), None),
         ["posture-launcher", ..] => (Section::Apps, "Launcher".into(), None),
-        ["posture-jump", "step", ..] => (Section::Workspaces, "Switch workspace".into(), None),
-        ["posture-jump", "step-back", ..] => (
+        ["poise_workspace_switcher", "next"] => {
+            (Section::Workspaces, "Switch workspace".into(), None)
+        }
+        ["poise_workspace_switcher", "prev"] => (
             Section::Workspaces,
             "Switch workspace, backwards".into(),
             None,
@@ -976,8 +978,9 @@ bindsym Caps_Lock kill
     #[test]
     fn the_shipped_keys_have_names() {
         let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap();
-        let config = std::fs::read_to_string(format!("{manifest}/../../dist/sway/posture.conf"))
-            .expect("dist/sway/posture.conf");
+        let read = |name| std::fs::read_to_string(format!("{manifest}/../../dist/sway/{name}"));
+        let config = read("posture.conf").expect("posture.conf")
+            + &read("posture-poise.conf").expect("posture-poise.conf");
         let bindings = parse(&config);
         assert!(bindings.len() > 10, "{bindings:?}");
         for b in bindings {

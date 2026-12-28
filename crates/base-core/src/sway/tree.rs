@@ -3,7 +3,7 @@
 //!
 //! The walk carries the nearest enclosing workspace down the tree, which is
 //! the part each caller used to write again: the pid map in [`super::ipc`],
-//! the Super+Tab scene's window lists (`jump::scene`), and the notification
+//! the live pictures' window lists (`jump::scene`), and the notification
 //! jump-to-source below. The name is the raw one, sway's own `__i3_scratch`
 //! included; each caller decides what a scratchpad view is to it.
 //!
