@@ -395,6 +395,12 @@ both:
 - **Frost** multiplies the mode's frost.
 - Profile, refraction, dispersion, highlight and bevel are one material in both modes.
 
+Poise draws some things itself: pins, the labels of its overview and its switcher, notices. Where it has
+the feature `part_styles`, Posture sends it a style for them (`crates/ui/src/theme/parts.rs`), at start,
+whenever the look changes and after a reload. Their cards have the radius, the gutter and the glass
+(`posture-part`) of ours; labels are capsules of the raised surface. Labels have no glass, because they
+stand beside live pictures. What a part says, and where, stays Poise's.
+
 A compositor without glass gets `--neutral-4` cards with a `--border-strong` edge. A system can change
 the shipped material in `/etc/posture/glass.json` (`programs.posture.glass`), and Posture still sets up
 the compositor. A file that also has the `surfaces` table says that the compositor's own config sets
