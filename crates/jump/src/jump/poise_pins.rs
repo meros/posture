@@ -13,6 +13,7 @@ use std::cell::RefCell;
 
 use posture_base_core::sway::features::{self, Features};
 use posture_base_core::sway::ipc::{self, PinWatch, PoisePins, watch_pins};
+use posture_base_core::sway::workspace::quoted;
 use posture_model::store;
 
 /// The name in Poise's list of features.
@@ -136,11 +137,6 @@ fn with_pins<R>(f: impl FnOnce(&PoisePins) -> R) -> R {
     })
 }
 
-/// A workspace's name as one word of a command.
-pub(super) fn quoted(name: &str) -> String {
-    format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,10 +153,5 @@ mod tests {
             commands,
             ["poise_pin_size large", "poise_pin_corner top_left"]
         );
-    }
-
-    #[test]
-    fn a_name_is_one_word() {
-        assert_eq!(quoted("3: a \"b\" \\c"), r#""3: a \"b\" \\c""#);
     }
 }

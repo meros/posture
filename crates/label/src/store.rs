@@ -213,6 +213,11 @@ pub fn watch<O: IsA<glib::Object>>(owner: &O, f: impl Fn(&O) + 'static) {
     with(|s| s.subscribers.watch(owner, f));
 }
 
+/// [`watch`], for as long as the process lives.
+pub(crate) fn watch_forever(f: impl Fn() + 'static) {
+    with(|s| s.subscribers.forever(f));
+}
+
 /// Observers of the names registered now.
 pub fn slot_count() -> usize {
     with(|s| s.subscribers.len())

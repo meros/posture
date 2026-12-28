@@ -67,6 +67,7 @@ pub(super) fn workspace_infos(reply: Vec<swayipc::Workspace>) -> Vec<WorkspaceIn
     reply
         .into_iter()
         .map(|w| WorkspaceInfo {
+            id: w.id,
             num: w.num,
             name: w.name,
             output: w.output,
