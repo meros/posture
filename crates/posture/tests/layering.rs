@@ -387,3 +387,35 @@ fn no_worktree_path_is_compiled_in() {
         bad.join("\n  ")
     );
 }
+
+/// dev/check.sh leaves out documentation tests, so one that is written would
+/// never run. A block of code in a comment says that it is none: ```text.
+#[test]
+fn no_example_in_a_comment_waits_to_be_run() {
+    const NOT_RUN: &[&str] = &["text", "json", "ignore", "sh", "toml"];
+    let mut found = Vec::new();
+    let mut folders = vec![root().join("crates")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("a folder").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let source = std::fs::read_to_string(&path).expect("a source file");
+                let mut open = false;
+                for (n, line) in source.lines().enumerate() {
+                    let line = line.trim_start();
+                    let comment = line.strip_prefix("//!").or(line.strip_prefix("///"));
+                    let Some(tag) = comment.and_then(|c| c.trim().strip_prefix("```")) else {
+                        continue;
+                    };
+                    open = !open;
+                    if open && !NOT_RUN.contains(&tag) {
+                        found.push(format!("{}:{}", path.display(), n + 1));
+                    }
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "would never run: {found:#?}");
+}

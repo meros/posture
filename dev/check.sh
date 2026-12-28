@@ -7,12 +7,17 @@
 #   dev/check.sh --tests    the tests alone
 #
 # Always the whole workspace: cargo compiles only the crates an edit reaches,
-# and running all the tests takes about half a minute. `cargo test -p one-crate` is
+# and running all the tests takes a few seconds. `cargo test -p one-crate` is
 # the slow way, because cargo then picks other features for the dependencies
 # and compiles about sixty crates again.
 #
 # The widget tests get a headless sway of their own (nix/headless-session.sh),
 # never the session's, and a home of their own.
+#
+# The test programs run beside each other (dev/test-beside.sh), as many as
+# PSTR_TEST_JOBS says: one for each processor, but at most eight. There are no
+# documentation tests, whose empty runs took longer than the tests;
+# crates/posture/tests/layering.rs fails when somebody writes one.
 #
 # PSTR_JOBS sets how many crates compile at once: two.
 # After an edit in `ui` eight took 5.4 GB and two 1.3 GB, and a third job
@@ -78,7 +83,19 @@ if (
     echo '{}' >"$file"
   done
   planted="$(saved "${own[@]}")"
-  cargo test --workspace --quiet --no-fail-fast || failed=1
+  export PSTR_TEST_OUT="$TMPDIR/tests"
+  jobs="${PSTR_TEST_JOBS:-$(nproc)}"
+  jobs=$((jobs < 8 ? jobs : 8))
+  mkdir "$PSTR_TEST_OUT" && mkfifo "$TMPDIR/turns" && exec 9<>"$TMPDIR/turns" || exit 1
+  for ((i = 0; i < jobs; i++)); do echo >&9; done
+  host="$(rustc -vV | sed -n 's/^host: //p')" runner="$PWD/dev/test-beside.sh"
+  cargo --config "target.$host.runner='$runner'" \
+    test --workspace --lib --bins --tests --quiet --no-fail-fast || failed=1
+  for ((i = 0; i < jobs; i++)); do read -r -u 9 _; done
+  exec 9>&-
+  cat "$PSTR_TEST_OUT"/*.log
+  # A crash leaves no line of its own in the program's log.
+  ! cat "$PSTR_TEST_OUT"/*.failed 2>/dev/null || failed=1
   if ! diff <(echo "$planted") <(echo "$(saved "${own[@]}")"); then
     echo "a test changed files in the home folder (< before, > after): take the path from posture_base_core::paths"
     failed=1

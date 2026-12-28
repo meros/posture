@@ -2,13 +2,30 @@
 //! (src/bin/posture-idle.rs). layering.rs checks the manifests; this
 //! checks what the linker made of them.
 
+use std::io::Read;
+
 #[test]
 fn the_idle_manager_does_not_link_gtk() {
     let has = |bin: &str, lib: &str| {
         // Asked for when it runs, not compiled in (dev/warm.sh).
         let exe = std::env::var_os(format!("CARGO_BIN_EXE_{bin}")).expect("run through cargo");
-        let bytes = std::fs::read(exe).expect("the built binary");
-        bytes.windows(lib.len()).any(|w| w == lib.as_bytes())
+        let mut file = std::fs::File::open(exe).expect("the built binary");
+        // In pieces: a debug build is over 100 MB. Each starts with the end of
+        // the one before, where a name may have been cut in two.
+        let (mut piece, mut kept) = (vec![0; 1 << 20], 0);
+        loop {
+            let n = file.read(&mut piece[kept..]).expect("the built binary");
+            if n == 0 {
+                return false;
+            }
+            let end = kept + n;
+            // As text, since std's search in a string is fast in a debug build.
+            if String::from_utf8_lossy(&piece[..end]).contains(lib) {
+                return true;
+            }
+            kept = end.min(lib.len() - 1);
+            piece.copy_within(end - kept..end, 0);
+        }
     };
     let gtk = "libgtk-4.so";
     // The panel does link it, so the search itself works.

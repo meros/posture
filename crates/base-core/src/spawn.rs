@@ -1,5 +1,6 @@
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 /// Spawn `work` on a background thread. When it finishes, call `on_done` on
@@ -18,6 +19,7 @@ where
     D: FnOnce(T) + 'static,
 {
     let (tx, rx) = async_channel::bounded::<T>(1);
+    let running = Running::new();
 
     std::thread::spawn(move || {
         let result = work();
@@ -29,7 +31,32 @@ where
         if let Ok(value) = rx.recv().await {
             on_done(value);
         }
+        drop(running);
     });
+}
+
+static RUNNING: AtomicUsize = AtomicUsize::new(0);
+
+/// Counts a job of [`spawn_work`] until it is answered.
+struct Running;
+
+impl Running {
+    fn new() -> Self {
+        RUNNING.fetch_add(1, Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        RUNNING.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// How many jobs of [`spawn_work`] are not answered yet: a widget test waits
+/// for none instead of for a time.
+pub fn work_running() -> usize {
+    RUNNING.load(Ordering::Relaxed)
 }
 
 /// Spawn a dedicated named thread running `body`: a service's worker, which

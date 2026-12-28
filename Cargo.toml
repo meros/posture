@@ -133,3 +133,7 @@ incremental = true
 [profile.dev.package."*"]
 opt-level = 1
 debug = false
+
+# Its tests do colour maths over thousands of materials: 7 s of processor time at level 0.
+[profile.dev.package.posture-tokens]
+opt-level = 2
