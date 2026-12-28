@@ -5781,6 +5781,15 @@ rec {
             packageId = "posture-model";
           }
           {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+          }
+          {
             name = "tokio";
             packageId = "tokio";
             features = [ "rt" "net" "time" "macros" "io-util" "sync" ];

@@ -1690,6 +1690,8 @@ dependencies = [
  "log",
  "posture-base-core",
  "posture-model",
+ "serde",
+ "serde_json",
  "tokio",
  "zbus",
 ]

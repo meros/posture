@@ -520,7 +520,9 @@ pub fn run() {
         // again after a hotplug or a reload (`posture_devices::input`).
         posture_devices::input::follow();
 
-        // Start D-Bus notification server
+        // The history from before a restart, then the D-Bus notification
+        // server, which goes on from its ids.
+        posture_notifyd::saved::keep(&store_startup);
         dbus::start_server(store_startup.clone());
 
         // Picker server: `posture dmenu` clients hand their request to

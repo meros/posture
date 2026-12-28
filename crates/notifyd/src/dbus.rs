@@ -18,6 +18,8 @@ enum DbusEvent {
     /// sized for its largest variant would make every `Close` that big too.
     Notify(Box<Notification>, tokio::sync::oneshot::Sender<u32>),
     Close(u32),
+    /// Senders of restored notifications that have left the bus.
+    Gone(Vec<String>),
 }
 
 /// Outgoing signal requested by the GTK thread, forwarded to the D-Bus thread.
@@ -64,6 +66,25 @@ async fn owner(conn: &zbus::Connection) -> Option<String> {
     // A Nix wrapper's program is called `.mako-wrapped`.
     let name = comm.trim().trim_start_matches('.');
     Some(name.split("-wrap").next().unwrap_or(name).to_string())
+}
+
+/// Which of `names` nobody has on the bus any more. A name the bus gives no
+/// answer about counts as there.
+async fn gone(conn: &zbus::Connection, names: Vec<String>) -> Vec<String> {
+    let mut gone = Vec::new();
+    let Ok(dbus) = zbus::fdo::DBusProxy::new(conn).await else {
+        return gone;
+    };
+    for name in names {
+        let Ok(bus_name) = zbus::names::BusName::try_from(name.as_str()) else {
+            gone.push(name);
+            continue;
+        };
+        if matches!(dbus.name_has_owner(bus_name).await, Ok(false)) {
+            gone.push(name);
+        }
+    }
+    gone
 }
 
 // ── Hint parsing ─────────────────────────────────────────────────────────
@@ -331,6 +352,7 @@ fn notification_from(
         progress,
         replaces_id,
         sender_pid,
+        bus_name: None, // from the call's header, in `notify`
         // Resolved by the store at add time (set_task_resolver).
         task: None,
         suppressed: false,
@@ -389,6 +411,7 @@ impl NotificationServer {
     #[allow(clippy::too_many_arguments)]
     async fn notify(
         &self,
+        #[zbus(header)] header: zbus::message::Header<'_>,
         app_name: &str,
         replaces_id: u32,
         app_icon: &str,
@@ -398,7 +421,7 @@ impl NotificationServer {
         hints: HashMap<String, Value<'_>>,
         expire_timeout: i32,
     ) -> zbus::fdo::Result<u32> {
-        let notif = notification_from(
+        let mut notif = notification_from(
             app_name,
             replaces_id,
             app_icon,
@@ -408,6 +431,8 @@ impl NotificationServer {
             &hints,
             expire_timeout,
         );
+
+        notif.bus_name = header.sender().map(|name| name.to_string());
 
         // Send to main thread and wait for the assigned ID. `try_send` on an
         // unbounded channel never blocks; it fails only once the GTK side is
@@ -484,6 +509,9 @@ pub fn start_server(store: Rc<RefCell<NotificationStore>>) {
     let (tx, rx) = async_channel::unbounded::<DbusEvent>();
     let (signal_tx, mut signal_rx) = tokio::sync::mpsc::unbounded_channel::<SignalEvent>();
 
+    // From before a restart (`saved.rs`); none on a first start.
+    let senders = store.borrow().action_senders();
+    let events = tx.clone();
     let server = NotificationServer { events: tx };
 
     posture_base_core::spawn::spawn_tokio("notify-dbus", async move {
@@ -524,6 +552,11 @@ pub fn start_server(store: Rc<RefCell<NotificationStore>>) {
                                 return;
                             }
                         };
+
+                        let gone = gone(&conn, senders).await;
+                        if !gone.is_empty() {
+                            let _ = events.try_send(DbusEvent::Gone(gone));
+                        }
 
                         // Emit signals the GTK thread asks for, for as long as it's alive.
                         while let Some(event) = signal_rx.recv().await {
@@ -609,6 +642,7 @@ pub fn start_server(store: Rc<RefCell<NotificationStore>>) {
                 DbusEvent::Close(id) => {
                     store::store_close(&store, id, CloseReason::CloseCall);
                 }
+                DbusEvent::Gone(names) => store::store_senders_gone(&store, &names),
             }
         }
     });
