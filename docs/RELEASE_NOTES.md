@@ -66,7 +66,7 @@ More pictures: [TOUR.md](TOUR.md).
 - **SwayFX and others**: SwayFX is not tested. Hyprland, niri, GNOME, and KDE are not supported.
 - **Display profiles**: A screen change by a command, such as `swaymsg output`, within five seconds
   after a config reload can be undone once by the profile. The Displays page is not affected.
-- **Clipboard history**: Text only, and gone after a restart, on purpose.
+- **Clipboard history**: Gone after a restart, on purpose.
 - **Login and users**: The login screen and switching users are in the code, but not supported.
 - **Face unlock**: Needs a camera service that is not published.
 - **Language and extensions**: English only. No plugins.

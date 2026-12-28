@@ -88,7 +88,7 @@ Walker launcher. It is optional. When it runs, it adds commands on your `PATH`, 
 app actions, web search, files, bookmarks, emoji, and unit and currency conversion. Without it those
 rows are absent, and "Search the web" opens DuckDuckGo in your browser. Posture's own clipboard
 history is the page `:clip`. It works without elephant and stays in memory, while elephant keeps a
-clipboard history of its own on disk.
+clipboard history of its own on disk. It holds text and pictures, the pictures up to 64 MB together.
 
 Settings > Launcher has a switch for each kind of result. Files, bookmarks and emoji are off by
 default.

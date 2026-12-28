@@ -5,13 +5,75 @@
 //! `cliphist list` on every open, against a database no daemon was filling —
 //! see that module's header for what that cost.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
+use gtk4::gdk;
 use gtk4::prelude::*;
 
 use posture_system::clipboard::{ClipboardService, EntryView};
+use posture_ui::thumbnail::Thumbnail;
 use posture_ui::ui;
 use posture_ui::ui::icons;
+
+/// A picture's thumbnail in its row, in logical pixels.
+const THUMB_W: i32 = 80;
+const THUMB_H: i32 = 48;
+
+thread_local! {
+    /// The thumbnails of the entries drawn last. Every copy, and every time
+    /// the panel opens, builds the rows again, which would decode each
+    /// picture in full again.
+    static THUMBS: RefCell<HashMap<u64, gdk::MemoryTexture>> = RefCell::new(HashMap::new());
+}
+
+/// Put the thumbnail of entry `id` in the glyph's place. A picture that does
+/// not decode leaves the glyph.
+fn show_thumbnail(row: &ui::Row, id: u64, bytes: Arc<Vec<u8>>) {
+    let picture = gtk4::Picture::builder()
+        .content_fit(gtk4::ContentFit::Cover)
+        .build();
+    // On an overlay, which does not measure it: the texture has more pixels
+    // than the row has room for.
+    let face = gtk4::Overlay::new();
+    face.set_size_request(THUMB_W, THUMB_H);
+    face.add_overlay(&picture);
+    let frame = ui::thumb_nested();
+    frame.append(&face);
+    row.root.prepend(&frame);
+    row.icon.set_visible(false);
+
+    if let Some(texture) = THUMBS.with(|t| t.borrow().get(&id).cloned()) {
+        picture.set_paintable(Some(&texture));
+        return;
+    }
+    // Weak: the rows may be gone before the decode is done.
+    let (picture, frame, icon) = (picture.downgrade(), frame.downgrade(), row.icon.downgrade());
+    posture_base_core::spawn::spawn_work(
+        // At twice the drawn size, for a 2x output.
+        move || Thumbnail::from_encoded(&glib::Bytes::from(&bytes[..]), THUMB_W * 2, THUMB_H * 2),
+        move |thumb| {
+            let (Some(picture), Some(frame), Some(icon)) =
+                (picture.upgrade(), frame.upgrade(), icon.upgrade())
+            else {
+                return;
+            };
+            match thumb {
+                Some(thumb) => {
+                    let texture = thumb.texture();
+                    picture.set_paintable(Some(&texture));
+                    THUMBS.with(|t| t.borrow_mut().insert(id, texture));
+                }
+                None => {
+                    frame.set_visible(false);
+                    icon.set_visible(true);
+                }
+            }
+        },
+    );
+}
 
 // ── ClipboardSection ──────────────────────────────────────────────────────────
 
@@ -111,6 +173,11 @@ impl ClipboardSection {
             return;
         };
 
+        THUMBS.with(|t| {
+            t.borrow_mut()
+                .retain(|id, _| entries.iter().any(|e| e.id == *id));
+        });
+
         w.section.revealer.set_sensitive(true);
         w.clear_btn.set_sensitive(!entries.is_empty());
 
@@ -134,7 +201,10 @@ impl ClipboardSection {
     }
 
     fn build_entry_row(entry: &EntryView, w: Rc<Widgets>) -> gtk4::Button {
-        let (btn, _) = ui::row_button(icons::CLIPBOARD, &entry.preview, "");
+        let (btn, row) = ui::row_button(icons::CLIPBOARD, &entry.preview, "");
+        if let Some(bytes) = &entry.picture {
+            show_thumbnail(&row, entry.id, bytes.clone());
+        }
 
         // Clicking puts the entry back on the selection and collapses the
         // list; on a page, which has no header to open it again, the rows
@@ -197,7 +267,51 @@ mod tests {
         EntryView {
             id,
             preview: format!("copied {id}"),
+            picture: None,
         }
+    }
+
+    /// A 300 × 100 PNG.
+    fn png() -> Arc<Vec<u8>> {
+        use gtk4::gdk_pixbuf::{Colorspace, Pixbuf};
+        let pixbuf = Pixbuf::new(Colorspace::Rgb, false, 8, 300, 100).unwrap();
+        pixbuf.fill(0x3366_99ff);
+        Arc::new(pixbuf.save_to_bufferv("png", &[]).unwrap())
+    }
+
+    #[test]
+    fn a_picture_shows_its_thumbnail_and_a_broken_one_the_glyph() {
+        posture_ui::gtk_test::run("clipboard thumbnail", || {
+            let with = |id, bytes| EntryView {
+                picture: Some(bytes),
+                ..entry(id)
+            };
+            let w = Widgets::new();
+            let entries = [with(1, png()), with(2, Arc::new(b"junk".to_vec()))];
+            ClipboardSection::render(&w, Some(&entries));
+            // The glyph's label and the thumbnail's frame, which is before it.
+            let parts = |n: i32| {
+                let row = w.entry_list.observe_children().item(n as u32).unwrap();
+                let root = row.downcast::<gtk4::Button>().unwrap().child().unwrap();
+                let frame = root.first_child().unwrap();
+                let icon = frame.next_sibling().unwrap();
+                (frame, icon)
+            };
+            let (broken, glyph) = parts(1);
+            assert!(!glyph.is_visible(), "the frame holds its place");
+            let context = glib::MainContext::default();
+            while broken.is_visible() || THUMBS.with(|t| t.borrow().is_empty()) {
+                context.iteration(true);
+            }
+            assert!(glyph.is_visible());
+            let (frame, glyph) = parts(0);
+            assert!(frame.is_visible() && !glyph.is_visible());
+            assert_eq!(frame.measure(gtk4::Orientation::Horizontal, -1).1, THUMB_W);
+
+            // An entry that is gone takes its thumbnail with it.
+            ClipboardSection::render(&w, Some(&[]));
+            assert!(THUMBS.with(|t| t.borrow().is_empty()));
+        });
     }
 
     /// Every copy redraws the rows: the old ones must go, and the section
