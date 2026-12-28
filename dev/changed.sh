@@ -29,7 +29,7 @@ while IFS= read -r path; do
     .github/workflows/checks.yml) tests=1 soak=1 ;;
     docs/* | README.md | CONTRIBUTING.md | SECURITY.md | LICENSE | .gitignore | .gitattributes | .github/*) ;;
     .githooks/*) ;;
-    dev/check.sh) tests=1 ;;
+    dev/check.sh | dev/test-beside.sh) tests=1 ;;
     dev/leak-soak.sh | dev/private-session.sh) soak=1 ;;
     dev/*) ;;
     # Only the Nix package reads these.

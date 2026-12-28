@@ -1172,14 +1172,10 @@ mod tests {
     #[test]
     fn a_picture_of_its_own_screen_comes_to_rest() {
         let Some(gpu) = gpu() else { return };
-        let endless = |slack| {
-            (0..32)
-                .filter(|seed| frames_until_rest(&gpu, *seed, slack).is_none())
-                .count()
-        };
+        let endless = |slack| (0..32).find(|seed| frames_until_rest(&gpu, *seed, slack).is_none());
         // Held to the last bit, some never end: what the slack is for.
-        assert!(endless(0) > 0);
-        assert_eq!(endless(SCREEN_SLACK), 0);
+        assert!(endless(0).is_some());
+        assert_eq!(endless(SCREEN_SLACK), None, "the seed that never ends");
     }
 
     #[test]

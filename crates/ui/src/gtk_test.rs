@@ -77,6 +77,18 @@ pub fn settle(ms: u64) {
     }
 }
 
+/// [`settle`] until the work that widgets started off the thread is answered,
+/// and what those answers started too, but for at most `ms`.
+pub fn settle_work(ms: u64) {
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    let mut quiet = 0;
+    while quiet < 5 && std::time::Instant::now() < until {
+        settle(5);
+        let running = posture_base_core::spawn::work_running();
+        quiet = if running == 0 { quiet + 1 } else { 0 };
+    }
+}
+
 /// How long [`wait_until`] waits: far past any delay a loaded machine adds,
 /// and only ever spent by a test that is about to fail.
 const PATIENCE: std::time::Duration = std::time::Duration::from_secs(30);

@@ -56,7 +56,7 @@ fn every_pane_is_freed_with_settings() {
                 pane.name
             );
             // The panes' file scans finish off the thread.
-            posture_ui::gtk_test::settle(300);
+            posture_ui::gtk_test::settle_work(300);
             let root = section.widget().clone();
             let watched = posture_ui::gtk_test::watch(&root);
             // What the window's teardown does to the tree
