@@ -25,7 +25,9 @@ mod bindings;
 mod command;
 mod connect;
 mod keyboard;
+mod news;
 mod pins;
+mod poise_events;
 mod read;
 #[cfg(test)]
 mod tests;
@@ -40,7 +42,9 @@ pub use command::{
 pub(super) use connect::connect_stream;
 pub use connect::{connect, live_socket};
 pub use keyboard::{next_keyboard_layout, watch_keyboard_layout};
-pub use pins::{PinWatch, PoisePin, PoisePins, watch_pins};
+pub use news::{PoiseNews, watch_news};
+pub use pins::{PoisePin, PoisePins, watch_pins};
+pub use poise_events::PoiseWatch;
 
 use worker::{Snapshot, run};
 

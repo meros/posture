@@ -1,5 +1,6 @@
 /* ── OSD (crates/osd/src/lib.rs) ──
-   A thin card: the icon, the bar, the value; or one indicator word.
+   A thin card: the icon, the bar, the value; or one indicator word
+   below an icon or a small drawing.
    Colour, type and shape come from the components; this places them. */
 .osd-wrapper {
     /* The transparent apron around the card: the window's geometry was

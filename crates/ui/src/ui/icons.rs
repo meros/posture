@@ -40,6 +40,9 @@ pub const MEDIA_PLAY: &str = "󰐊";
 pub const MEDIA_PAUSE: &str = "󰏤";
 pub const MEDIA_NEXT: &str = "󰒭";
 
+/// Something to know, about nothing that has a glyph of its own.
+pub const NEWS: &str = "\u{f02fd}";
+
 // Clipboard
 pub const CLIPBOARD: &str = "󰅍";
 

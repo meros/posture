@@ -205,7 +205,7 @@ on. A brightness or a power profile you choose yourself while it saves stays as 
 ### Bar
 
 Prefixes: `:bar`, `:clock`, `:osd`, `:pins`. What the bar shows, where the volume and brightness level
-appears, and how large pinned workspaces are. The bar's place at the bottom of the screen and its
+appears, which other keys say what they did, and how large pinned workspaces are. The bar's place at the bottom of the screen and its
 height are fixed.
 
 | Name | Default | What it does |
@@ -218,6 +218,7 @@ height are fixed.
 | `bar.battery` | `true` | Show the battery |
 | `bar.look_mode` | `true` | Show the light and dark switch |
 | `bar.osd_in_bar` | `false` | Show volume and brightness in the bar instead of on a card |
+| `bar.osd_messages` | `true` | Say on a card what a key did when you would not see it: the workspace's new layout, or a pin that went |
 | `modules.off` | `[]` | The [modules](MODULES.md) that are switched off, by id |
 | `pins.size` | `medium` | `small`, `medium`, `large` |
 | `pins.corner` | `bottom_right` | `bottom_right`, `bottom_left`, `top_right`, `top_left` |

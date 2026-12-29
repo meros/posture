@@ -12,7 +12,7 @@
 use std::cell::RefCell;
 
 use posture_base_core::sway::features::{self, Features};
-use posture_base_core::sway::ipc::{self, PinWatch, PoisePins, watch_pins};
+use posture_base_core::sway::ipc::{self, PoisePins, PoiseWatch, watch_pins};
 use posture_base_core::sway::workspace::quoted;
 use posture_model::store;
 
@@ -21,7 +21,7 @@ const FEATURE: &str = "pins";
 
 #[derive(Default)]
 struct Known {
-    watch: Option<PinWatch>,
+    watch: Option<PoiseWatch>,
     pins: PoisePins,
 }
 
