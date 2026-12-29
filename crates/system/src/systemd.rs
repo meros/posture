@@ -163,6 +163,13 @@ pub fn start_together(units: &[Unit], verb: Verb) -> Result<(), String> {
     systemctl(first.manager, &args)
 }
 
+/// Have the user manager read its units again and run its generators, which
+/// is how an entry in `~/.config/autostart` becomes a unit. Returns when it
+/// has.
+pub fn reload_user() -> Result<(), String> {
+    systemctl(Manager::User, &["daemon-reload".to_string()])
+}
+
 /// What `systemctl show` printed: `Key=value` lines.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Properties(String);
@@ -174,6 +181,13 @@ impl Properties {
             .lines()
             .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+impl From<&str> for Properties {
+    fn from(text: &str) -> Self {
+        Properties(text.into())
     }
 }
 

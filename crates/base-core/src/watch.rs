@@ -15,7 +15,8 @@
 //! Bursts (a save is a create, a write and a rename) collapse into one call
 //! after [`SETTLE`], so a reader never reloads a half-written file twice.
 
-use std::path::PathBuf;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -68,6 +69,50 @@ pub fn files_within(
         monitors.push(monitor);
     }
     Monitors(monitors)
+}
+
+/// Keeps a [`folder`] watch alive; dropping it stops the watch.
+pub struct Folder {
+    _made: Monitors,
+    _inside: Rc<RefCell<Option<gio::FileMonitor>>>,
+}
+
+/// Call `on_change` after anything in `dir` changed, also when `dir` is not
+/// there yet: its parent is watched for it.
+pub fn folder(dir: &Path, on_change: impl Fn() + 'static) -> Folder {
+    let on_change: Rc<dyn Fn()> = Rc::new(on_change);
+    let pending: Rc<crate::spawn::Timeout> = Rc::default();
+    let inside = Rc::new(RefCell::new(None));
+    let look_inside = {
+        let (dir, inside, on_change) = (dir.to_path_buf(), inside.clone(), on_change.clone());
+        move || {
+            // GIO looks for a folder that is missing every few seconds.
+            let monitor = dir.is_dir().then(|| {
+                gio::File::for_path(&dir)
+                    .monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE)
+                    .inspect_err(|e| log::warn!("watch: {}: {e}", dir.display()))
+                    .ok()
+            });
+            let monitor = monitor.flatten();
+            if let Some(monitor) = &monitor {
+                let (on_change, pending) = (on_change.clone(), pending.clone());
+                monitor.connect_changed(move |_, _, _, _| {
+                    let on_change = on_change.clone();
+                    pending.arm(SETTLE, move || on_change());
+                });
+            }
+            inside.replace(monitor);
+        }
+    };
+    look_inside();
+    let made = files(&[dir.to_path_buf()], move || {
+        look_inside();
+        on_change();
+    });
+    Folder {
+        _made: made,
+        _inside: inside,
+    }
 }
 
 /// [`files`] for a process with no GLib main loop of its own: a thread

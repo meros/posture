@@ -399,6 +399,30 @@ impl NotificationStore {
         self.next_id = saved.next_id.max(past);
     }
 
+    /// Give a notification of this process that [`restore`](Self::restore)
+    /// brought back its buttons again, now that somebody answers them. Its id,
+    /// or `None` when no notification with this tag is left. No popup.
+    fn offer_again(
+        &mut self,
+        sync_tag: &str,
+        actions: &[(String, String)],
+    ) -> (Option<u32>, PendingCallbacks) {
+        let mut pending = PendingCallbacks::new();
+        let mine = self
+            .notifications
+            .iter_mut()
+            .rev()
+            .find(|n| n.bus_name.is_none() && n.sync_tag.as_deref() == Some(sync_tag));
+        let id = mine.map(|n| {
+            n.actions = actions.to_vec();
+            n.id
+        });
+        if id.is_some() {
+            self.collect_change(&mut pending);
+        }
+        (id, pending)
+    }
+
     /// The bus names of the senders whose notifications offer an action.
     pub(crate) fn action_senders(&self) -> Vec<String> {
         let mut names: Vec<String> = self
@@ -526,6 +550,18 @@ pub fn store_reply(store: &StoreRef, id: u32, text: &str) {
 pub(crate) fn store_senders_gone(store: &StoreRef, gone: &[String]) {
     let pending = store.borrow_mut().senders_gone(gone);
     pending.fire();
+}
+
+/// Buttons for a notification of this process from before a restart, by its
+/// `sync_tag`. `None` when it is gone.
+pub fn store_offer_again(
+    store: &StoreRef,
+    sync_tag: &str,
+    actions: &[(String, String)],
+) -> Option<u32> {
+    let (id, pending) = store.borrow_mut().offer_again(sync_tag, actions);
+    pending.fire();
+    id
 }
 
 pub fn store_clear_all(store: &StoreRef) {

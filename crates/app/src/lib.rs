@@ -1,3 +1,4 @@
+mod autostart;
 mod command;
 pub mod preview;
 pub mod settings_cli;
@@ -732,6 +733,9 @@ pub fn run() {
             });
         }
         st._bar = Some(bar);
+
+        // Apps that open at login: they start now, or are asked about.
+        autostart::install(&store_activate);
 
         // Quiet by context: popups held while a screen is shared, mirrored
         // or fullscreen, and one card at the end if anything was held.

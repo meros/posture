@@ -147,5 +147,8 @@
     "mouse_speed": null,
     "mouse_accel_profile": null,
     "mouse_natural_scroll": null
+  },
+  "startup": {
+    "apps": null
   }
 }

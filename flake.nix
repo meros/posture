@@ -82,6 +82,10 @@
             inherit pkgs;
             module = self.nixosModules.default;
           };
+          autostart-test = import ./nix/autostart-test.nix {
+            inherit pkgs;
+            module = self.nixosModules.default;
+          };
         }
       );
 

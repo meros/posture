@@ -119,7 +119,7 @@ earlier rows, or earlier in its own row, so a new crate needs a place here.
 | | `model` | the settings schema and store, keyboard layouts, the wallpaper's parsing |
 | | `base-gtk` | the base that needs a widget: surface opacity, the widget census, frame statistics, the Helm's handoff |
 | | `ui` | the theme, layer-shell surfaces, motion, the glass material and the UI components |
-| Services | `system` | the small services: power, battery, clipboard, inhibitors, tray, MPRIS, the workspace of a process, the wallpaper, the session actions; every `systemctl` and `systemd-run` |
+| Services | `system` | the small services: power, battery, clipboard, inhibitors, tray, MPRIS, the apps that open at login, the workspace of a process, the wallpaper, the session actions; every `systemctl` and `systemd-run` |
 | | `host` | integrations that only some machines have |
 | | `modules` | what a computer describes for itself: the description, its state and its actions ([Modules](../MODULES.md)) |
 | | `audio`, `devices`, `notifyd`, `displays`, `ambient` | sound; network, input and Bluetooth; the notification daemon; output management; night light and the battery saver |

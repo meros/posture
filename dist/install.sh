@@ -17,7 +17,7 @@ root=${2:-}$prefix
 here=$(cd "$(dirname "$0")" && pwd)
 
 install -d "$root/bin" "$root/lib/systemd/user" "$root/share/posture/sway"
-for unit in "$here"/systemd/*.service; do
+for unit in "$here"/systemd/*.service "$here"/systemd/*.target; do
   sed "s|/usr/bin/|$prefix/bin/|" "$unit" > "$root/lib/systemd/user/$(basename "$unit")"
 done
 
