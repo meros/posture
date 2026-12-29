@@ -186,7 +186,17 @@ in
 
     # The lock screen's password. It asks the fingerprint reader itself, and
     # PAM would hold the reader while it waits for a finger.
-    security.pam.services.posture-lock.fprintAuth = lib.mkDefault false;
+    #
+    # An account whose password is empty opens the lock with any text, as it
+    # opens a login. PAM looks at the account itself: nobody who has a password
+    # gets in without it. An account with no valid password at all cannot be
+    # told from one that has it, so it is locked like the rest
+    # (docs/INSTALL.md, "Without a password").
+    security.pam.services.posture-lock = {
+      fprintAuth = lib.mkDefault false;
+      # As the login at a text console has it.
+      allowNullPassword = lib.mkDefault (config.security.pam.services.login.allowNullPassword or false);
+    };
 
     # The password dialog. NixOS starts polkit's helper from a socket.
     security.polkit.enable = true;

@@ -87,6 +87,10 @@ jobs:
   # a run that failed.
   install:
     needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [install-test, pc-test]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -97,14 +101,14 @@ jobs:
       - name: Install test
         run: |
           mkdir -p "$RUNNER_TEMP/trials"
-          driver="$(nix build --no-link --print-out-paths --print-build-logs .#install-test.driver)"
+          driver="$(nix build --no-link --print-out-paths --print-build-logs .#${{ matrix.test }}.driver)"
           "$driver/bin/nixos-test-driver" --output_directory "$RUNNER_TEMP/trials"
       - &pictures
         name: Pictures of each step
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: trials-${{ github.job }}
+          name: trials-${{ github.job }}${{ matrix.test && '-' }}${{ matrix.test }}
           path: ${{ runner.temp }}/trials
           if-no-files-found: ignore
           retention-days: 7
