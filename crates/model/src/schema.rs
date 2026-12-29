@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::nix::literal;
 use super::store::system;
 
 mod alerts;
@@ -505,7 +506,7 @@ impl Settings {
             if !Self::NIX_SECTIONS.contains(section) {
                 return None;
             }
-            let _ = writeln!(out, "  {section} = {};", nix_literal(all.get(section)?, 2));
+            let _ = writeln!(out, "  {section} = {};", literal(all.get(section)?, 2));
         }
         out.push_str("};\n");
         Some(out)
@@ -541,42 +542,6 @@ impl Settings {
 
 /// Where a copy goes: the end of what every "Copy as Nix" says.
 pub const NIX_PASTE: &str = "Paste it into your NixOS configuration";
-
-/// A JSON value as Nix would have it written, its later lines indented by
-/// `indent` spaces. An attrset and a list of attrsets (`displays.profiles`)
-/// take a line per item; a list of anything else stays on one.
-fn nix_literal(value: &Value, indent: usize) -> String {
-    let lines = |open: char, close: char, lines: Vec<String>| {
-        let pad = " ".repeat(indent);
-        let body: String = lines.iter().map(|l| format!("{pad}  {l}\n")).collect();
-        format!("{open}\n{body}{pad}{close}")
-    };
-    match value {
-        Value::String(s) => {
-            let s = s.replace('\\', "\\\\").replace('"', "\\\"");
-            format!("\"{}\"", s.replace("${", "\\${").replace('\n', "\\n"))
-        }
-        Value::Array(items) if items.is_empty() => "[ ]".to_string(),
-        Value::Array(items) => {
-            let literal = |v: &Value| match nix_literal(v, indent + 2) {
-                // A list has no unary minus of its own.
-                n if n.starts_with('-') => format!("({n})"),
-                other => other,
-            };
-            let literals: Vec<String> = items.iter().map(literal).collect();
-            if items.iter().any(Value::is_object) {
-                lines('[', ']', literals)
-            } else {
-                format!("[ {} ]", literals.join(" "))
-            }
-        }
-        Value::Object(fields) => {
-            let field = |(key, value)| format!("{key} = {};", nix_literal(value, indent + 2));
-            lines('{', '}', fields.iter().map(field).collect())
-        }
-        other => other.to_string(),
-    }
-}
 
 /// One section of [`Settings`], as a type: the accessor that resolves it
 /// through the layers, and the slot in the user's override it lives in.
