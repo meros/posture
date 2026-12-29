@@ -7,7 +7,7 @@ use std::path::Path;
 /// The update tool, the agent daemon and the backup program that were once
 /// built in.
 /// The scripts of one sway config, which used to be named in comments.
-const NAMES: [&str; 10] = [
+const NAMES: [&str; 12] = [
     "nx",
     "fyr",
     "fyrd",
@@ -18,6 +18,8 @@ const NAMES: [&str; 10] = [
     "workspace-config",
     "jump-to-task",
     "settask",
+    "chrome-profile-launcher",
+    "task-switch",
 ];
 
 /// Files that read settings from the time when they were.
