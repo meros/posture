@@ -220,7 +220,7 @@ class Live(unittest.TestCase):
         good = self.merge("good")
         self.merge("bad", "failure")
         self.assertIn("no newer commit", self.run_live("--auto"))
-        self.assertEqual(self.log("restart", "told"), [f"restart {good}", "told --app-name Posture --urgency low Posture was updated good"])
+        self.assertEqual(self.log("restart", "told"), [f"restart {good}", "told --app-name Posture --icon posture --urgency low Posture was updated good"])
         self.assertIn("no newer commit", self.run_live("--auto"))
         (self.t / "home/.config/posture").mkdir(parents=True)
         (self.t / "home/.config/posture/no-live").touch()

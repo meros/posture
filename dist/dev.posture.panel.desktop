@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Posture
+Comment=Desktop shell for Poise and sway
+Exec=posture
+Icon=posture
+NoDisplay=true
