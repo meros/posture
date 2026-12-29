@@ -1,0 +1,312 @@
+//! A join against a NetworkManager made up here, on a bus of its own: what it
+//! is asked, and what is left when a join fails.
+
+use std::sync::{Arc, Mutex};
+
+use zbus::object_server::SignalEmitter;
+
+use super::*;
+
+const DEVICE: &str = "/org/freedesktop/NetworkManager/Devices/1";
+const ACTIVE: &str = "/org/freedesktop/NetworkManager/ActiveConnection/1";
+const NEW: &str = "/org/freedesktop/NetworkManager/Settings/1";
+const SAVED: &str = "/org/freedesktop/NetworkManager/Settings/2";
+
+/// What the fake was asked, and how a join there ends.
+#[derive(Default)]
+struct Asked {
+    calls: Vec<String>,
+    settings: Option<Settings>,
+    persist: Option<String>,
+    /// The reason a join fails with, or it comes up.
+    fails: Option<u32>,
+    saved: Option<Settings>,
+}
+
+type Shared = Arc<Mutex<Asked>>;
+
+fn path(p: &str) -> OwnedObjectPath {
+    OwnedObjectPath::try_from(p).unwrap()
+}
+
+struct Manager(Shared);
+
+impl Manager {
+    async fn ends(&self, emitter: &SignalEmitter<'_>) {
+        let fails = self.0.lock().unwrap().fails;
+        if let Some(reason) = fails {
+            let device = SignalEmitter::new(emitter.connection(), DEVICE).unwrap();
+            // As the real one does: the reason, and at once a device at rest.
+            Device::moved(&device, 60, 50, REASON_REFUSED)
+                .await
+                .unwrap();
+            Device::moved(&device, DEVICE_FAILED, 60, reason)
+                .await
+                .unwrap();
+            Device::moved(&device, 30, DEVICE_FAILED, 0).await.unwrap();
+        }
+    }
+}
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager")]
+impl Manager {
+    #[zbus(property)]
+    fn devices(&self) -> Vec<OwnedObjectPath> {
+        vec![path(DEVICE)]
+    }
+
+    async fn add_and_activate_connection2(
+        &self,
+        settings: Settings,
+        device: OwnedObjectPath,
+        _specific: OwnedObjectPath,
+        options: HashMap<String, OwnedValue>,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> (
+        OwnedObjectPath,
+        OwnedObjectPath,
+        HashMap<String, OwnedValue>,
+    ) {
+        assert_eq!(device.as_str(), DEVICE);
+        {
+            let mut asked = self.0.lock().unwrap();
+            asked.calls.push("add".into());
+            asked.settings = Some(settings);
+            asked.persist = options.get("persist").and_then(dbus::as_string);
+        }
+        self.ends(&emitter).await;
+        (path(NEW), path(ACTIVE), HashMap::new())
+    }
+
+    async fn activate_connection(
+        &self,
+        connection: OwnedObjectPath,
+        _device: OwnedObjectPath,
+        _specific: OwnedObjectPath,
+        #[zbus(signal_emitter)] emitter: SignalEmitter<'_>,
+    ) -> OwnedObjectPath {
+        self.0
+            .lock()
+            .unwrap()
+            .calls
+            .push(format!("activate {}", connection.as_str()));
+        self.ends(&emitter).await;
+        path(ACTIVE)
+    }
+}
+
+struct Stored(Shared);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Settings")]
+impl Stored {
+    fn list_connections(&self) -> Vec<OwnedObjectPath> {
+        let saved = self.0.lock().unwrap().saved.is_some();
+        saved.then(|| path(SAVED)).into_iter().collect()
+    }
+}
+
+struct Device;
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Device")]
+impl Device {
+    #[zbus(property)]
+    fn interface(&self) -> String {
+        "wlan0".into()
+    }
+    #[zbus(property)]
+    fn device_type(&self) -> u32 {
+        nm::DEVICE_TYPE_WIFI
+    }
+    #[zbus(property)]
+    fn state(&self) -> u32 {
+        30
+    }
+    #[zbus(signal, name = "StateChanged")]
+    async fn moved(
+        emitter: &SignalEmitter<'_>,
+        new: u32,
+        old: u32,
+        reason: u32,
+    ) -> zbus::Result<()>;
+}
+
+struct Active(Shared);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Connection.Active")]
+impl Active {
+    #[zbus(property)]
+    fn state(&self) -> u32 {
+        if self.0.lock().unwrap().fails.is_some() {
+            4
+        } else {
+            2
+        }
+    }
+}
+
+struct One(Shared, &'static str);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
+impl One {
+    fn get_settings(&self) -> Settings {
+        let asked = self.0.lock().unwrap();
+        let saved = asked.saved.as_ref().unwrap();
+        let copy = |v: &OwnedValue| v.try_clone().unwrap();
+        saved
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.clone(),
+                    v.iter().map(|(k, v)| (k.clone(), copy(v))).collect(),
+                )
+            })
+            .collect()
+    }
+    fn update(&self, settings: Settings) {
+        let mut asked = self.0.lock().unwrap();
+        asked.calls.push(format!("update {}", self.1));
+        asked.settings = Some(settings);
+    }
+    fn update2(
+        &self,
+        settings: Settings,
+        flags: u32,
+        _args: HashMap<String, OwnedValue>,
+    ) -> HashMap<String, OwnedValue> {
+        assert!(settings.is_empty(), "the connection stays as it is");
+        let mut asked = self.0.lock().unwrap();
+        asked.calls.push(format!("keep {} {flags}", self.1));
+        HashMap::new()
+    }
+    fn delete(&self) {
+        let mut asked = self.0.lock().unwrap();
+        asked.calls.push(format!("delete {}", self.1));
+    }
+}
+
+/// The fake, and a connection to it. The first has to stay.
+fn network_manager(
+    fails: Option<u32>,
+    saved: Option<Settings>,
+) -> (Shared, Connection, Connection) {
+    let shared: Shared = Arc::new(Mutex::new(Asked {
+        fails,
+        saved,
+        ..Default::default()
+    }));
+    let s = shared.clone();
+    let (server, client) = zbus::block_on(async move {
+        let (a, b) = tokio::net::UnixStream::pair().unwrap();
+        let server = zbus::connection::Builder::unix_stream(a)
+            .server(zbus::Guid::generate())
+            .unwrap()
+            .p2p()
+            .serve_at(nm::MANAGER_PATH, Manager(s.clone()))
+            .and_then(|b| b.serve_at(nm::SETTINGS_PATH, Stored(s.clone())))
+            .and_then(|b| b.serve_at(DEVICE, Device))
+            .and_then(|b| b.serve_at(ACTIVE, Active(s.clone())))
+            .and_then(|b| b.serve_at(NEW, One(s.clone(), "new")))
+            .and_then(|b| b.serve_at(SAVED, One(s.clone(), "saved")))
+            .unwrap()
+            .build();
+        let client = zbus::connection::Builder::unix_stream(b).p2p().build();
+        let (server, client) = tokio::join!(server, client);
+        (server.unwrap(), client.unwrap())
+    });
+    (shared, server.into(), client.into())
+}
+
+fn text(settings: &Settings, section: &str, key: &str) -> Option<String> {
+    settings.get(section)?.get(key).and_then(dbus::as_string)
+}
+
+fn sent(shared: &Shared) -> Settings {
+    shared.lock().unwrap().settings.take().expect("settings")
+}
+
+fn calls(shared: &Shared) -> Vec<String> {
+    shared.lock().unwrap().calls.clone()
+}
+
+#[test]
+fn a_hidden_network_is_asked_for_by_name_and_kept_once_it_is_up() {
+    let (asked, _server, conn) = network_manager(None, None);
+    join_on(&conn, "Attic", "hunter22", "WPA2", true).unwrap();
+    let s = sent(&asked);
+    assert!(is_hidden(&s));
+    let ssid = Vec::<u8>::try_from(s[WIRELESS]["ssid"].try_clone().unwrap()).unwrap();
+    assert_eq!(ssid, b"Attic");
+    assert_eq!(text(&s, "connection", "type").as_deref(), Some(WIRELESS));
+    assert_eq!(text(&s, WIRELESS, "security").as_deref(), Some(SECURITY));
+    // Which NetworkManager takes for WPA2 and WPA3 both.
+    assert_eq!(text(&s, SECURITY, "key-mgmt").as_deref(), Some("wpa-psk"));
+    assert_eq!(text(&s, SECURITY, "psk").as_deref(), Some("hunter22"));
+    assert_eq!(calls(&asked), ["add", "keep new 1"]);
+    let persist = asked.lock().unwrap().persist.clone();
+    assert_eq!(persist.as_deref(), Some("volatile"));
+}
+
+#[test]
+fn an_open_network_has_no_security_and_a_listed_one_is_not_hidden() {
+    let (asked, _server, conn) = network_manager(None, None);
+    join_on(&conn, "Attic", "", "", true).unwrap();
+    let s = sent(&asked);
+    assert!(is_hidden(&s) && !s.contains_key(SECURITY));
+    assert!(!s[WIRELESS].contains_key("security"));
+    join_on(&conn, "Attic", "", "", false).unwrap();
+    assert!(!is_hidden(&sent(&asked)));
+}
+
+#[test]
+fn a_join_that_fails_leaves_nothing_saved_and_says_why() {
+    for (reason, words) in [
+        (REASON_NO_SECRETS, "Wrong password"),
+        (53, "The network did not answer"),
+    ] {
+        let (asked, _server, conn) = network_manager(Some(reason), None);
+        let e = join_on(&conn, "Attic", "hunter22", "WPA2", true).unwrap_err();
+        assert_eq!(e, words);
+        assert_eq!(calls(&asked), ["add", "delete new"]);
+    }
+}
+
+#[test]
+fn a_password_too_short_is_said_before_anything_is_asked() {
+    let (asked, _server, conn) = network_manager(None, None);
+    let e = join_on(&conn, "Attic", "hunter2", "WPA2", true).unwrap_err();
+    assert_eq!(e, "The password has at least 8 characters");
+    assert!(calls(&asked).is_empty());
+}
+
+#[test]
+fn a_saved_network_is_joined_and_not_saved_twice() {
+    let saved = || Some(new_connection("Attic", "", "", false).unwrap());
+    let (asked, _server, conn) = network_manager(None, saved());
+    join_on(&conn, "Attic", "hunter22", "WPA2", true).unwrap();
+    // It is hidden now, and has the password.
+    let s = sent(&asked);
+    assert!(is_hidden(&s));
+    assert_eq!(text(&s, SECURITY, "psk").as_deref(), Some("hunter22"));
+    let activate = format!("activate {SAVED}");
+    assert_eq!(calls(&asked), ["update saved", &activate]);
+
+    // Nothing new to say: only joined.
+    let (asked, _server, conn) = network_manager(None, saved());
+    join_on(&conn, "Attic", "", "", false).unwrap();
+    assert_eq!(calls(&asked), [activate]);
+}
+
+#[test]
+fn a_wpa3_join_carries_its_key() {
+    let of = |security, password| security_block(security, password).unwrap().unwrap();
+    let is = |s: &HashMap<String, OwnedValue>, key: &str, v: &str| {
+        assert_eq!(dbus::as_string(&s[key]).as_deref(), Some(v));
+    };
+    let s = of("WPA3", "short");
+    is(&s, "key-mgmt", "sae");
+    is(&s, "psk", "short");
+    let s = of("WEP", "abcde");
+    is(&s, "key-mgmt", "none");
+    is(&s, "wep-key0", "abcde");
+    is(&of("OWE", ""), "key-mgmt", "owe");
+}

@@ -16,7 +16,7 @@ use super::nm;
 use super::{ActiveConnection, NmResult, WifiNetwork, merge_and_rank};
 use posture_base_core::dbus;
 
-type Settings = HashMap<String, HashMap<String, OwnedValue>>;
+pub(super) type Settings = HashMap<String, HashMap<String, OwnedValue>>;
 
 const IFACE_IP6: &str = "org.freedesktop.NetworkManager.IP6Config";
 /// `NM_DEVICE_TYPE_MODEM`.
@@ -25,10 +25,10 @@ const DEVICE_TYPE_MODEM: u32 = 8;
 const DEVICE_STATE_ACTIVATED: u32 = 100;
 
 /// A stored Wi-Fi connection with its object path and settings.
-struct Stored {
-    path: String,
-    saved: SavedNetwork,
-    settings: Settings,
+pub(super) struct Stored {
+    pub path: String,
+    pub saved: SavedNetwork,
+    pub settings: Settings,
 }
 
 fn settings_of(conn: &Connection, path: &str) -> Option<Settings> {
@@ -290,74 +290,22 @@ fn acting(f: impl FnOnce(&Connection) -> Result<(), String>) -> NmResult {
     }
 }
 
-fn find_stored(conn: &Connection, pred: impl Fn(&SavedNetwork) -> bool) -> Option<Stored> {
+pub(super) fn find_stored(
+    conn: &Connection,
+    pred: impl Fn(&SavedNetwork) -> bool,
+) -> Option<Stored> {
     stored_wifi(conn).into_iter().find(|s| pred(&s.saved))
 }
 
 /// Replace a stored connection's settings (`Update` takes the whole set).
-fn update(conn: &Connection, path: &str, settings: &Settings) -> Result<(), String> {
+pub(super) fn update(conn: &Connection, path: &str, settings: &Settings) -> Result<(), String> {
     nm::proxy(conn, path, nm::IFACE_CONNECTION)?
         .call::<_, _, ()>("Update", &(settings,))
         .map_err(|e| nm::dbus_message(&e))
 }
 
-fn owned(v: Value<'_>) -> Result<OwnedValue, String> {
+pub(super) fn owned(v: Value<'_>) -> Result<OwnedValue, String> {
     v.try_into().map_err(|e| format!("{e}"))
-}
-
-/// The security block for a join, from the access point's label.
-fn security_block(security: &str, password: &str) -> Result<HashMap<String, OwnedValue>, String> {
-    let mut sec = HashMap::new();
-    if security.contains("WEP") {
-        sec.insert("key-mgmt".to_string(), owned(Value::from("none"))?);
-        sec.insert("wep-key0".to_string(), owned(Value::from(password))?);
-        sec.insert("wep-key-type".to_string(), owned(Value::from(1u32))?);
-    } else {
-        // WPA3-only networks take SAE; the pre-shared key goes in `psk` for
-        // both. The old join set `key-mgmt = sae` and no key at all, so a
-        // WPA3 network could never be joined from the panel.
-        let mgmt = if security.contains("WPA3") && !security.contains("WPA2") {
-            "sae"
-        } else {
-            "wpa-psk"
-        };
-        sec.insert("key-mgmt".to_string(), owned(Value::from(mgmt))?);
-        sec.insert("psk".to_string(), owned(Value::from(password))?);
-    }
-    Ok(sec)
-}
-
-/// Join `ssid` with `password`. A network already saved keeps its stored
-/// connection (its metered flag, its auto-connect, its name) and only gets
-/// the new password; a new one is added and removed again if the join
-/// fails, so a typo does not leave a broken entry behind.
-pub fn join(ssid: &str, password: &str, security: &str, hidden: bool) -> NmResult {
-    let (ssid, password, security) = (ssid.to_string(), password.to_string(), security.to_string());
-    acting(move |conn| {
-        if let Some(mut st) = find_stored(conn, |s| s.ssid == ssid) {
-            if !password.is_empty() {
-                st.settings.insert(
-                    "802-11-wireless-security".into(),
-                    security_block(&security, &password)?,
-                );
-                st.settings
-                    .entry("802-11-wireless".into())
-                    .or_default()
-                    .insert(
-                        "security".into(),
-                        owned(Value::from("802-11-wireless-security"))?,
-                    );
-                update(conn, &st.path, &st.settings)?;
-            }
-            return nm::activate_by_id(conn, &st.saved.id);
-        }
-        let device = nm::devices(conn)
-            .into_iter()
-            .find(|d| d.device_type == nm::DEVICE_TYPE_WIFI)
-            .map(|d| d.path)
-            .ok_or("No Wi-Fi adapter")?;
-        nm::add_and_activate(conn, &device, &ssid, &password, &security, hidden)
-    })
 }
 
 /// Bring up a saved network.
@@ -455,26 +403,5 @@ pub fn vpn(name: &str, up: bool) -> NmResult {
         super::vpn_up(name)
     } else {
         super::vpn_down(name)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn text(v: &OwnedValue) -> String {
-        dbus::as_string(v).unwrap()
-    }
-
-    #[test]
-    fn a_wpa3_join_carries_its_key() {
-        let s = security_block("WPA3", "hunter22").unwrap();
-        assert_eq!(text(&s["key-mgmt"]), "sae");
-        assert_eq!(text(&s["psk"]), "hunter22");
-        let s = security_block("WPA2", "hunter22").unwrap();
-        assert_eq!(text(&s["key-mgmt"]), "wpa-psk");
-        let s = security_block("WEP", "abcde").unwrap();
-        assert_eq!(text(&s["key-mgmt"]), "none");
-        assert_eq!(text(&s["wep-key0"]), "abcde");
     }
 }
