@@ -18,7 +18,7 @@
 use serde_json::Value;
 
 use posture_model::store::Settings;
-use posture_system::wallpaper;
+use posture_system::{video_wallpaper, wallpaper};
 
 const USAGE: &str = "\
 usage: posture settings                      the settings in force, as JSON
@@ -114,7 +114,7 @@ fn execute(words: &[&str]) -> Result<String, String> {
             // The panel gives a playing video the new speed; the unit's
             // file is kept for its next start even with no panel running.
             if *key == "look.video_speed" {
-                wallpaper::sync_video_speed(speed);
+                video_wallpaper::set_speed(speed);
             }
             Ok(String::new())
         }

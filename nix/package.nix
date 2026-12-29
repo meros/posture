@@ -124,6 +124,9 @@ let
           # The xkb layout list the Input tab offers (crates/model/src/xkb.rs).
           POSTURE_XKB_RULES = "${xkeyboard_config}/share/X11/xkb/rules/evdev.lst";
         }
+      else if name == "posture-video" then
+        # FFmpeg's headers (crates/video/build.rs).
+        native merged // opts ownOpts
       else if isOwn name then
         opts ownOpts
       else if isNative name then

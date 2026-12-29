@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# The video wallpaper for real: posture, mpvpaper, a systemd user manager and
-# a headless sway, all of its own, and what is on the screen at each step.
+# The video wallpaper for real: posture, posture-video, a systemd user manager
+# and a headless sway, all of its own, and what is on the screen at each step.
 # Nothing of it reaches the desktop it runs on. About a minute.
 #
 #   dev/video-wallpaper.sh [--bin PATH] [--keep DIR]    # --keep: the shots
+#   PSTR_GPU=1 dev/video-wallpaper.sh                   # and what it costs
+#
+# On the graphics card it also holds the player to its targets. They are
+# counts and sizes, not times, so a busy computer does not change them. The
+# measured costs are in docs/internals/VIDEO_WALLPAPER.md.
 #
 # The still is red and its video blue, so one pixel says which is showing.
-# MPVPAPER_BIN, SWAY_BIN, GRIM_BIN and SOCAT_BIN name the programs; all but
-# sway come from nixpkgs without them.
+# SWAY_BIN, GRIM_BIN and SOCAT_BIN name the programs; the last two come from
+# nixpkgs without them. FFMPEG_BIN makes the video.
 set -uo pipefail
 
-# The manager needs a cgroup it may divide, for the freezer.
-if [ -z "${PSTR_SCOPE:-}" ]; then
-  export PSTR_SCOPE=1 XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-  exec systemd-run --user --scope --quiet --property=Delegate=yes -- "$0" "$@"
-fi
 if [ -z "${PSTR_SESSION:-}" ]; then
   built() { echo "$(nix build "nixpkgs#$1" --no-link --print-out-paths)/bin/$1"; }
-  export MPVPAPER_BIN="${MPVPAPER_BIN:-$(built mpvpaper)}" GRIM_BIN="${GRIM_BIN:-$(built grim)}"
+  export GRIM_BIN="${GRIM_BIN:-$(built grim)}"
   export SOCAT_BIN="${SOCAT_BIN:-$(built socat)}"
 fi
 . "$(dirname "$0")/private-session.sh"
@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 BIN="$(realpath "$BIN")"
-W="$PSTR_SESSION/work"; mkdir -p "$W/player" "$W/shots"
+W="$PSTR_SESSION/work"; mkdir -p "$W/bare" "$W/shots"
 UNIT=posture-wallpaper-video.service
 SOCK="$XDG_RUNTIME_DIR/posture/wallpaper-video.sock"
 unset POSTURE_DRY_SESSION I3SOCK
@@ -39,6 +39,7 @@ export SWAYSOCK="$XDG_RUNTIME_DIR/sway.sock" RUST_LOG=info
 
 failed=0
 ok() { if [ "$1" = "$2" ]; then echo "ok    $3"; else echo "FAIL  $3: $1, not $2"; failed=1; fi; }
+atmost() { if [ "$1" -le "$2" ]; then echo "ok    $1 $3 (at most $2)"; else echo "FAIL  $1 $3: more than $2"; failed=1; fi; }
 unit() { systemctl --user show "$UNIT" -P "$1"; }
 # Poll until `$2...` prints $1, at most 12 s; print what it last said.
 until_is() {
@@ -58,14 +59,17 @@ colour() {
     { print r "," g "," b }'
 }
 keep() { [ -z "$KEEP" ] || { mkdir -p "$KEEP"; "$GRIM_BIN" "$KEEP/$1.png"; }; }
-mpv() { printf '{"command":["get_property","%s"]}\n' "$1" | timeout 2 "$SOCAT_BIN" - "UNIX-CONNECT:$SOCK" 2>/dev/null | sed -n 's/.*"data":\([^,}]*\).*/\1/p' | head -1; }
+# One thing that the player says of itself.
+says() { printf status | timeout 2 "$SOCAT_BIN" -t 2 - "UNIX-CONNECT:$SOCK" 2>/dev/null | sed -n "s/.*\"$1\":\"\{0,1\}\([^,}\"]*\).*/\1/p"; }
+# How often the player has gone to sleep, all threads together.
+sleeps() { cat /proc/"$(unit MainPID)"/task/*/status | awk '/^voluntary/ { n += $2 } END { print n + 0 }'; }
 panel() { env "$@" "$BIN" >>"$W/panel.log" 2>&1 & PANEL=$!; }
 unpanel() { kill "$PANEL"; wait "$PANEL" 2>/dev/null; }
 
 manager="$(dirname "$(readlink -f "$(command -v systemctl)")")/../lib/systemd/systemd"
 # It knows no unit but these: with the usual folders it would start the
 # person's own services and timers a second time. The bus is one of them,
-# since a freeze is asked for over the bus and the manager joins only that.
+# since a unit is made over the bus and the manager joins only that.
 mkdir "$W/units" "$W/none"
 printf '[Unit]\nDescription=Nothing\n' | tee "$W/units/basic.target" > "$W/units/shutdown.target"
 printf '[Socket]\nListenStream=%%t/bus\n' > "$W/units/dbus.socket"
@@ -78,7 +82,7 @@ MANAGER=$!
 printf 'output * resolution 1280x800\noutput * bg #00a000 solid_color\n' > "$W/sway.conf"
 WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 "${SWAY_BIN:-sway}" -d --config "$W/sway.conf" >"$W/sway.log" 2>&1 &
 finish() {
-  systemctl --user thaw "$UNIT" 2>/dev/null; systemctl --user stop "$UNIT" 2>/dev/null
+  systemctl --user stop "$UNIT" 2>/dev/null
   swaymsg exit >/dev/null 2>&1; kill -s RTMIN+24 "$MANAGER"; wait
   chmod -R u+rwX "$XDG_RUNTIME_DIR/systemd" 2>/dev/null
 }
@@ -93,14 +97,15 @@ systemctl --user start dbus.service
 
 # A name with a space in it: the unit has to take it as it is.
 name="$W/a beach"
-ffmpeg -v error -f lavfi -i "color=red:s=640x400" -frames:v 1 "$name.png"
-ffmpeg -v error -f lavfi -i "color=blue:s=640x400:r=30:d=4" -pix_fmt yuv420p "$name.mp4"
-ffmpeg -v error -f lavfi -i "color=0x00a000:s=640x400" -frames:v 1 "$W/plain.png"
-ln -s "$MPVPAPER_BIN" "$W/player/mpvpaper"
-BARE="$PATH"
+"${FFMPEG_BIN:-ffmpeg}" -v error -f lavfi -i "color=red:s=640x400" -frames:v 1 "$name.png"
+"${FFMPEG_BIN:-ffmpeg}" -v error -f lavfi -i "color=blue:s=640x400:r=30:d=4" -pix_fmt yuv420p "$name.mp4"
+"${FFMPEG_BIN:-ffmpeg}" -v error -f lavfi -i "color=0x00a000:s=640x400" -frames:v 1 "$W/plain.png"
 "$BIN" settings reset >/dev/null 2>&1
 
-echo "Without mpvpaper"
+echo "Without the player"
+# As a Posture that was built without it.
+PLAYED="$BIN" BIN="$W/bare/posture"
+ln "$PLAYED" "$BIN" 2>/dev/null || cp "$PLAYED" "$BIN"
 "$BIN" settings set wallpaper.path "$name.png" 2>/dev/null
 ok "$(until_is red colour)" red "the still shows"
 ok "$(unit ActiveState)" inactive "nothing plays"
@@ -109,35 +114,51 @@ ok "$(until_is black colour)" black "a still goes black on battery"
 ok "$(until_is red colour)" red "and comes back on mains"
 unpanel
 
-echo "With mpvpaper"
-export PATH="$W/player:$BARE"
+echo "With the player"
+BIN="$PLAYED"
 panel
 ok "$(until_is blue colour)" blue "the shell plays the video at its start"
 keep playing
 pid="$(unit MainPID)"
-ok "$(until_is 1.000000 mpv speed)" 1.000000 "it plays at its own speed"
+ok "$(until_is 1.0 says speed)" 1.0 "it plays at its own speed"
+if [ "${PSTR_GPU:-0}" = 1 ]; then
+  ok "$(says hardware)" true "the graphics card decodes it"
+  slept="$(sleeps)" shown="$(says shown)"; sleep 5
+  shown="$(($(says shown) - shown))" slept="$(($(sleeps) - slept))"
+  atmost "$((slept * 100 / (shown + 1)))" 150 "wake-ups for 100 pictures"
+  [ "$shown" -ge 140 ]; ok $? 0 "all pictures are shown ($shown in 5 s)"
+  atmost "$(awk '/^Pss:/ { print int($2 / 1024) }' "/proc/$pid/smaps_rollup")" 80 "MB of memory"
+fi
 unpanel
 ok "$(colour)" blue "it plays on without the shell"
 panel
 sleep 3
 ok "$(unit MainPID)" "$pid" "a restarted shell leaves it alone"
 "$BIN" settings set look.video_speed 2
-ok "$(until_is 2.000000 mpv speed)" 2.000000 "a new speed reaches it"
+ok "$(until_is 2.0 says speed)" 2.0 "a new speed reaches it"
 ok "$(unit MainPID)" "$pid" "without a restart"
 kill -SEGV "$pid"
 ok "$(until_is blue colour)" blue "it comes back after a crash"
-ok "$(until_is 2.000000 mpv speed)" 2.000000 "at the speed set"
+ok "$(until_is 2.0 says speed)" 2.0 "at the speed set"
 unpanel
 
 panel POSTURE_WALLPAPER_SCRIPT="black:9,play:99"
 ok "$(until_is black colour)" black "it goes black on battery"
-ok "$(until_is frozen unit FreezerState)" frozen "and is frozen"
+ok "$(until_is hide says state)" hide "and off the screen"
 keep black
 ok "$(until_is blue colour)" blue "it comes back on mains"
 unpanel
 
 panel POSTURE_WALLPAPER_SCRIPT="pause:99"
-ok "$(until_is frozen unit FreezerState)" frozen "it is held on battery"
+ok "$(until_is pause says state)" pause "it is held on battery"
+ok "$(until_is false says decoding)" false "its decoder goes"
+ok "$(colour)" blue "and its picture stays"
+before="$(sleeps)"; sleep 5
+ok "$(($(sleeps) - before))" 0 "it does not wake once in five seconds"
+kill -SEGV "$(unit MainPID)"
+sleep 3
+ok "$(until_is pause says state)" pause "a crash does not start it again"
+ok "$(until_is blue colour)" blue "with its picture there"
 "$BIN" settings set wallpaper.path "$W/plain.png"
 ok "$(until_is green colour)" green "another picture shows while it is held"
 ok "$(until_is inactive unit ActiveState)" inactive "and the player is gone"

@@ -1,6 +1,6 @@
 //! The parts of the shell that only some machines can have: NixOS, a face
 //! service, the presence sensor, the sudo card, a battery, a
-//! backlight and the optional mpvpaper. Where one is missing the shell must not mention it: no bar
+//! backlight and the player of video wallpapers. Where one is missing the shell must not mention it: no bar
 //! segment, no settings row, no search hit.
 //!
 //! [`Host`] says what this machine has. Everything that draws one of these
@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use posture_base_core::{auth_providers, face};
-use posture_system::{brightness, power, presence::Presence, wallpaper};
+use posture_system::{brightness, power, presence::Presence, video_wallpaper};
 
 /// What this machine has. Reading it costs a few `stat` calls and the names
 /// of the kernel's sensors, and starts no process, so it is fine on the main
@@ -26,7 +26,7 @@ pub struct Host {
     pub presence: bool,
     /// The system configuration says that `sudo` asks on the elevation card.
     pub sudo_card: bool,
-    /// It has mpvpaper, which plays a video wallpaper.
+    /// This Posture was built with its player of video wallpapers.
     pub video_wallpaper: bool,
     /// It has a battery.
     pub battery: bool,
@@ -82,7 +82,7 @@ impl Host {
             face: face::exists(),
             presence: Presence::exists(),
             sudo_card: auth_providers::get().sudo_card.is_some(),
-            video_wallpaper: wallpaper::video_player().is_some(),
+            video_wallpaper: video_wallpaper::player().is_some(),
             battery,
             backlight,
         }

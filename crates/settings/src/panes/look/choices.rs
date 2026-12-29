@@ -37,14 +37,14 @@ pub(super) fn contrast_label(c: Contrast) -> &'static str {
 /// What the group says about the wallpaper on screen when it stands for a
 /// video that this computer has no player for.
 pub(super) const NO_PLAYER: &str =
-    "There is a video beside this picture. Install mpvpaper to play it.";
+    "There is a video beside this picture. This Posture was built without its video player.";
 
 /// A thumbnail's tooltip.
 pub(super) fn thumb_hint(name: &str, video: bool, player: bool) -> String {
     match (video, player) {
         (false, _) => name.to_string(),
         (true, true) => format!("{name} — video wallpaper"),
-        (true, false) => format!("{name} — video wallpaper, needs mpvpaper"),
+        (true, false) => format!("{name} — a video, which does not play here"),
     }
 }
 
