@@ -21,17 +21,21 @@
 #
 #   dev/gate.sh --here   the same without the leak soak, for a commit of main
 #                        whose Main run passed: that ran it on the package
+#   dev/gate.sh --bin PROGRAM   the last three, of a program that is built:
+#                        dev/live/live.sh, which asks GitHub for the rest
 #
 # Everything runs in nested headless sways, never in the session. About five
 # minutes. Exit 1 when a measurement failed. One that cannot be taken here
-# (no GPU) is named, and is not a pass: exit 2.
+# (no GPU) is named, and is not a pass: exit 2. --bin does not measure on a
+# computer that stays busy: exit 3.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 2
-here=""
+here="" built=""
 case "${1:-}" in
   "") ;;
   --here) here=1 ;;
-  *) echo "usage: dev/gate.sh [--here]" >&2; exit 2 ;;
+  --bin) built="$(realpath "${2:?usage: dev/gate.sh --bin PROGRAM}")" ;;
+  *) echo "usage: dev/gate.sh [--here | --bin PROGRAM]" >&2; exit 2 ;;
 esac
 
 # Measured outside the dev shell, as the installed program runs. Another
@@ -41,8 +45,12 @@ if [ -d /run/opengl-driver ]; then
 fi
 sway="${POSTURE_SWAY:-$(command -v sway)}" || { echo "gate: no sway on PATH" >&2; exit 2; }
 bin="${CARGO_TARGET_DIR:-target}/gate/posture"
+logs="${bin%/*}"
+mkdir -p "$logs"
 
-CARGO_BUILD_JOBS="${PSTR_JOBS:-2}" nix develop -c dev/gate-build.sh "$bin" &&
+if [ -n "$built" ]; then bin="$built"; else
+  CARGO_BUILD_JOBS="${PSTR_JOBS:-2}" nix develop -c dev/gate-build.sh "$bin"
+fi &&
   nix develop -c cargo build --quiet -p posture-jump --example video ||
   { echo "gate: does not build"; exit 1; }
 
@@ -50,7 +58,7 @@ failed="" missing=""
 # measure NAME TRIES COMMAND...: a failed try is repeated, since one run can
 # be noisy and a real regression fails them all.
 measure() {
-  local name="$1" tries="$2" code log="${bin%/*}/${1// /-}.log"; shift 2
+  local name="$1" tries="$2" code log="$logs/${1// /-}.log"; shift 2
   while :; do
     calm
     timeout 300 "$@" 2>"$log" | tail -n 20
@@ -74,13 +82,16 @@ calm() {
     [ "${busy:-0}" -ge 20 ]; do
     if [ "$SECONDS" -ge "$until" ]; then
       echo "gate: the computer is busy (CPU pressure $busy %), which alone can fail this"
+      [ -z "$built" ] || exit 3
       return
     fi
     sleep 5
   done
 }
 # nix develop for notify-send; the session's sway stays on PATH.
-if [ -n "$here" ]; then
+if [ -n "$built" ]; then
+  :
+elif [ -n "$here" ]; then
   # Asked of GitHub, not believed: a changed tree or another commit is no pass.
   sha="$(git rev-parse HEAD)"
   if [ -z "$(git status --porcelain)" ] && [ -n "$(gh run list --workflow main.yml --branch main \

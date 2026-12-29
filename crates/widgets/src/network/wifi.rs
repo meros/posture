@@ -13,6 +13,7 @@ use std::rc::Rc;
 use gtk4::prelude::*;
 use gtk4::{ListBoxRow, PasswordEntry, Revealer, RevealerTransitionType, Spinner};
 
+use posture_base_core::asking::Asking;
 use posture_devices::network::{WifiNetwork, signal_icon};
 use posture_devices::network::{
     model,
@@ -87,6 +88,12 @@ impl WifiRow {
             .show_peek_icon(true)
             .build();
         ui::entry::adopt(&pw_entry, ui::FieldSize::Normal);
+        let asking: Rc<RefCell<Option<Asking>>> = Rc::default();
+        pw_entry.connect_map({
+            let asking = asking.clone();
+            move |_| *asking.borrow_mut() = Some(Asking::new())
+        });
+        pw_entry.connect_unmap(move |_| *asking.borrow_mut() = None);
         let join = ui::button_with(ui::Face::Label("Join"), ui::Kind::Primary, ui::Size::Small);
         pw_line.append(&pw_entry);
         pw_line.append(&join);

@@ -219,6 +219,7 @@ fn announce(state: &Rc<RefCell<PolkitState>>, req: Request) {
                 armed: false,
             }),
             settled: false,
+            _asking: posture_base_core::asking::Asking::new(),
         });
         drop(s);
         let card = super::dialog::Card {

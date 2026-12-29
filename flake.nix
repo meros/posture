@@ -61,8 +61,12 @@
         {
           default = posturePkg;
           posture = posturePkg;
-          # A VM, so not among `checks`: nix build -L .#install-test
+          # VMs, so not among `checks`: nix build -L .#install-test
           install-test = import ./nix/install-test.nix {
+            inherit pkgs;
+            module = self.nixosModules.default;
+          };
+          pc-test = import ./nix/pc-test.nix {
             inherit pkgs;
             module = self.nixosModules.default;
           };

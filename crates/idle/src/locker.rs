@@ -11,6 +11,14 @@
 //! else is a crash while locked (relaunch after re-powering outputs so the
 //! new lock surface can commit; the lock-idle deadline blanks it later).
 //!
+//! It does not give up on one that dies, not even on one that never said
+//! LOCKED: the compositor may have taken its lock a moment before, and then
+//! only a locker can open the screen again. What cannot start is instead tried
+//! more and more slowly, drawn without the graphics driver, and said on the
+//! desktop ([`pause_after`], [`draws_in_software`]). Whoever needs the lock
+//! now ends the wait ([`hurry`]). Exit 2 ends it for good: another program's
+//! locker has the screen, and locking after that one's unlock would be wrong.
+//!
 //! Readiness: the child prints "LOCKED" on stdout once the compositor
 //! confirms the lock; only that emits LockerUp. Time-based settle windows
 //! are not a lock — suspend can freeze the cgroup mid-startup.
@@ -26,14 +34,15 @@
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
-use posture_base_core::lock_pam;
 use posture_base_core::lock_proto::{
     self, EXIT_NO_PAM, EXIT_UNAVAILABLE, EXIT_UNLOCKED, LockCmd, Said,
 };
+use posture_base_core::{lock_pam, warning};
 
 use super::Ev;
 
@@ -85,6 +94,28 @@ pub fn hold_unlock(hold: bool) {
     } else {
         lock_proto::FREE
     });
+    drop(line);
+    hurry();
+}
+
+/// Set by [`hurry`], taken by the supervisor that waits.
+static HURRY: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+/// The lock is needed now: a supervisor that waits after a failure tries again
+/// at once.
+pub fn hurry() {
+    *HURRY.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+    HURRY.1.notify_all();
+}
+
+/// Wait for `pause`, or until [`hurry`].
+fn wait(pause: Duration) {
+    let asked = HURRY.0.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut asked, _) = HURRY
+        .1
+        .wait_timeout_while(asked, pause, |asked| !*asked)
+        .unwrap_or_else(|e| e.into_inner());
+    *asked = false;
 }
 
 /// The program whose `lock` is the locker. The idle manager runs as
@@ -193,8 +224,18 @@ fn supervise(ev: Sender<Ev>, reason: &'static str) {
     // already holding an abandoned lock, whose backdrop is opaque and pinned,
     // so a ramp would be ignored anyway).
     let mut relaunch = false;
+    // Lockers in a row that died young.
+    let mut failures = 0;
+    // Whether the compositor confirmed a lock to any of them. Not taken for
+    // granted after a restart: it may have dropped the old one.
+    let confirmed = Arc::new(AtomicBool::new(false));
+    // Whether the user was told that the screen may not be locked.
+    let mut told = false;
+    // A request from before this lock is this lock.
+    *HURRY.0.lock().unwrap_or_else(|e| e.into_inner()) = false;
 
     loop {
+        let born = Instant::now();
         let fade = !relaunch && reason != "sleep";
         let mut child = match armed.take() {
             Some(mut child) => {
@@ -221,10 +262,20 @@ fn supervise(ev: Sender<Ev>, reason: &'static str) {
                     }
                 }
             }
-            None => match cold(&exe, reason, fade, relaunch).spawn() {
+            None => match cold(&exe, reason, fade, relaunch, draws_in_software(failures)).spawn() {
                 Ok(c) => c,
                 Err(e) => {
                     log::error!("lock: failed to spawn locker: {e}");
+                    if relaunch {
+                        // The compositor may hold the lock of the one before.
+                        failures += 1;
+                        let locked = confirmed.load(Ordering::Relaxed);
+                        told = told || tell(failures, locked);
+                        // Its own statement: the line must be free while this waits.
+                        let pause = pause_after(failures, locked, line().hold);
+                        wait(pause);
+                        continue;
+                    }
                     let _ = ev.send(Ev::LockerGone { rc: -1 });
                     return;
                 }
@@ -246,10 +297,14 @@ fn supervise(ev: Sender<Ev>, reason: &'static str) {
         // Where this child's word stops counting: what it printed last must
         // not be taken for the next one's.
         let retired = Arc::new(Mutex::new(false));
+        // Whether the compositor confirmed the lock of this one.
+        let this_locked = Arc::new(AtomicBool::new(false));
         let (read_all, all_read) = std::sync::mpsc::channel::<()>();
         if let Some(out) = child.stdout.take() {
             let ev = ev.clone();
             let retired = retired.clone();
+            let confirmed = confirmed.clone();
+            let this_locked = this_locked.clone();
             std::thread::Builder::new()
                 .name("idle-locker-ready".into())
                 .spawn(move || {
@@ -266,6 +321,10 @@ fn supervise(ev: Sender<Ev>, reason: &'static str) {
                         let retired = retired.lock().unwrap_or_else(|e| e.into_inner());
                         if *retired {
                             break;
+                        }
+                        if matches!(said, Ev::LockerUp) {
+                            confirmed.store(true, Ordering::Relaxed);
+                            this_locked.store(true, Ordering::Relaxed);
                         }
                         let _ = ev.send(said);
                     }
@@ -291,12 +350,84 @@ fn supervise(ev: Sender<Ev>, reason: &'static str) {
         }
         relaunch = true;
         let _ = ev.send(Ev::LockerCrashed);
-        log::warn!("lock: locker died rc={rc} while locked — re-powering, relaunching");
+        // One that hung for long and never locked did not start either.
+        let started = born.elapsed() >= YOUNG && this_locked.load(Ordering::Relaxed);
+        failures = if started { 1 } else { failures + 1 };
+        let locked = confirmed.load(Ordering::Relaxed);
+        let pause = pause_after(failures, locked, line().hold);
+        log::warn!(
+            "lock: locker died rc={rc} {} ({failures} in a row) — re-powering, relaunching in {pause:?}",
+            if locked {
+                "while locked"
+            } else {
+                "before it locked"
+            }
+        );
+        told = told || tell(failures, locked);
         if let Err(e) = posture_base_core::sway::power::set_all(true) {
             log::warn!("lock: {e}");
         }
-        std::thread::sleep(Duration::from_millis(200));
+        wait(pause);
     }
+}
+
+/// A locker that lived this long did start: what killed it is a new trouble.
+const YOUNG: Duration = Duration::from_secs(30);
+
+/// After this many that died young, somebody has to know.
+const TELL_AFTER: u32 = 3;
+
+fn must_tell(failures: u32, locked: bool) -> bool {
+    failures >= TELL_AFTER && !locked
+}
+
+/// Tell the user that nothing may be locked, once enough lockers failed.
+/// Returns whether it did.
+fn tell(failures: u32, locked: bool) -> bool {
+    if !must_tell(failures, locked) {
+        return false;
+    }
+    log::error!("lock: MAYBE NOT LOCKED — the lock screen does not start");
+    // No panic when there is no thread to be had: this is the supervisor, and
+    // lockers fail for the same want of memory.
+    let shown = std::thread::Builder::new()
+        .name("idle-lock-warning".into())
+        .spawn(|| {
+            warning::show(
+                "posture-lock-start",
+                "The screen may not be locked",
+                "The lock screen does not start. Posture keeps trying. \
+                 Why: journalctl --user -b -t posture-idle",
+                Duration::from_secs(5),
+            )
+        });
+    if let Err(e) = &shown {
+        log::error!("lock: could not say so: {e}");
+    }
+    shown.is_ok()
+}
+
+/// How long to wait before the next locker, after `failures` in a row died
+/// young. The first ones come at once, since somebody may stand before a
+/// screen that shows nothing. A locker that can never start costs a second of
+/// processor time each, so those go on slowly, and slower when nothing is
+/// known to be `locked`. Not when the computer is `sleeping`: it waits a few
+/// seconds for the lock and then sleeps without it.
+fn pause_after(failures: u32, locked: bool, sleeping: bool) -> Duration {
+    match failures {
+        _ if sleeping => Duration::from_millis(200),
+        0..=3 => Duration::from_millis(200),
+        4..=6 => Duration::from_secs(2),
+        _ if locked => Duration::from_secs(2),
+        _ => Duration::from_secs(15),
+    }
+}
+
+/// Whether the next locker draws on the processor. A graphics driver that
+/// takes the locker down once does it again, and a plain lock screen is better
+/// than none.
+fn draws_in_software(failures: u32) -> bool {
+    failures >= 2
 }
 
 /// Whether a locker that exited with `rc` left nothing to relaunch for: it
@@ -307,7 +438,8 @@ fn is_final(rc: i32) -> bool {
 
 /// A locker that locks at once. `takeover`: it replaces one that died, whose
 /// lock the compositor still holds, so it must not refuse.
-fn cold(exe: &Path, reason: &str, fade: bool, takeover: bool) -> Command {
+/// `software`: see [`draws_in_software`].
+fn cold(exe: &Path, reason: &str, fade: bool, takeover: bool, software: bool) -> Command {
     let mut cmd = Command::new(exe);
     cmd.arg("lock")
         .env(lock_proto::ENV_REASON, reason)
@@ -316,6 +448,9 @@ fn cold(exe: &Path, reason: &str, fade: bool, takeover: bool) -> Command {
         .stdout(Stdio::piped());
     if takeover {
         cmd.env(lock_proto::ENV_TAKEOVER, "1");
+    }
+    if software {
+        cmd.env("GSK_RENDERER", "cairo");
     }
     cmd
 }
@@ -356,7 +491,8 @@ fn prewarm_fprintd() {
     if ok {
         log::info!("lock: fprintd pre-warm OK");
     } else {
-        log::warn!("lock: fprintd pre-warm failed (non-fatal)");
+        // Also the answer of a computer without fprintd.
+        log::debug!("lock: no fprintd to pre-warm");
     }
 }
 
@@ -375,9 +511,53 @@ mod tests {
     }
 
     #[test]
+    fn a_locker_that_cannot_start_is_tried_slowly_and_without_the_driver() {
+        // Nobody waits long after a single crash.
+        assert!(pause_after(1, false, false) < Duration::from_secs(1));
+        assert!(!draws_in_software(0) && !draws_in_software(1));
+        // An hour of failures: some hundred attempts, not eighteen thousand.
+        let (mut spent, mut tries) = (Duration::ZERO, 0);
+        while spent < Duration::from_secs(3600) {
+            tries += 1;
+            spent += pause_after(tries, false, false);
+        }
+        assert!(tries < 300, "{tries}");
+        assert!(draws_in_software(tries));
+        // Somebody who stands before a locked screen gets a field soon.
+        assert!(pause_after(tries, true, false) <= Duration::from_secs(2));
+        // It sleeps in seconds, locked or not: as many tries as fit.
+        assert!((1..99).all(|n| pause_after(n, false, true) < Duration::from_secs(1)));
+        assert!(!must_tell(TELL_AFTER - 1, false) && !must_tell(99, true));
+        assert!((TELL_AFTER..99).all(|n| must_tell(n, false)));
+        let cairo = |software| {
+            cold(Path::new("posture"), "idle", true, true, software)
+                .get_envs()
+                .any(|(k, v)| k == "GSK_RENDERER" && v == Some("cairo".as_ref()))
+        };
+        assert!(cairo(true) && !cairo(false));
+    }
+
+    #[test]
+    fn a_sleep_or_a_lock_request_ends_the_wait() {
+        for asks in [hurry as fn(), || hold_unlock(true), || hold_unlock(false)] {
+            let waits = std::thread::spawn(|| {
+                let from = Instant::now();
+                wait(Duration::from_secs(60));
+                from.elapsed()
+            });
+            asks();
+            assert!(waits.join().unwrap() < Duration::from_secs(30));
+        }
+        // It counts once.
+        let from = Instant::now();
+        wait(Duration::from_millis(50));
+        assert!(from.elapsed() >= Duration::from_millis(50));
+    }
+
+    #[test]
     fn a_replacement_is_told_that_the_screen_is_locked_already() {
         let told = |takeover| {
-            cold(Path::new("posture"), "idle", true, takeover)
+            cold(Path::new("posture"), "idle", true, takeover, false)
                 .get_envs()
                 .any(|(k, _)| k == lock_proto::ENV_TAKEOVER)
         };
