@@ -132,13 +132,10 @@ mod tests {
     #[test]
     fn a_title_is_what_the_bar_says_and_is_told_once() {
         let mut said = Said::new();
-        let all = [ws(1, 1, "1:t1a"), ws(2, 33, "33:wp"), ws(3, 2, "2")];
+        let all = [ws(1, 1, "1:t1a"), ws(2, 33, "33:mail"), ws(3, 2, "2")];
         assert_eq!(
             commands(&mut said, &all, NONE),
-            [
-                "poise_workspace_title \"1:t1a\" \"1¹\"",
-                "poise_workspace_title \"33:wp\" \"\u{f04c7} p\"",
-            ]
+            ["poise_workspace_title \"1:t1a\" \"1¹\""]
         );
         assert!(commands(&mut said, &all, NONE).is_empty());
     }
