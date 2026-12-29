@@ -297,6 +297,27 @@ class Live(unittest.TestCase):
         out = process.communicate(timeout=30)[0]
         self.assertEqual((process.returncode, self.log("restart")), (0, [f"restart {new}"]), out)
 
+    def test_a_lock_while_it_waits_for_another_installer(self):
+        new = self.merge("new")
+        with open(self.t / "run/desktop-switch.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            process = self.start(new)
+            for line in process.stdout:
+                if "another installer" in line:
+                    break
+            self.write("hint", "yes")
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            for line in process.stdout:
+                if "the screen is locked" in line:
+                    break
+            # The other installer can have its turn while this one waits for the unlock.
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            self.assertEqual(self.log("restart"), [])
+        self.write("hint", "no")
+        out = process.communicate(timeout=30)[0]
+        self.assertEqual((process.returncode, self.log("restart")), (0, [f"restart {new}"]), out)
+
     def test_the_wait_for_another_installer_ends(self):
         new = self.merge("new")
         self.env["POSTURE_LIVE_TURN"] = "1"
