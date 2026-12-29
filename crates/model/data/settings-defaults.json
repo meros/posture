@@ -51,6 +51,10 @@
   "modules": {
     "off": []
   },
+  "names": {
+    "workspaces": {},
+    "keys": {}
+  },
   "pins": {
     "size": "medium",
     "corner": "bottom_right"

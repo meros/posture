@@ -5,7 +5,7 @@
 //! `--prompt` text is the card's title, so it stays readable while typing.
 //! Esc or a backdrop click exits 1 with no output. When the query matches
 //! no item, Enter prints the query itself — so a single piped line plus
-//! `--prompt` doubles as an editable text prompt (used by `settask`).
+//! `--prompt` doubles as an editable text prompt.
 //!
 //! Cold-starting a GTK process per keypress costs several hundred ms, so the
 //! CLI is a thin client first: when the panel process is listening on the
@@ -343,8 +343,8 @@ fn card(
     view.add_css_class("launcher-view");
 
     // The prompt is the card's title rather than entry placeholder text: a
-    // placeholder vanishes on the first keystroke, exactly when a caller like
-    // `settask` still needs to say what is being typed.
+    // placeholder vanishes on the first keystroke, exactly when a caller
+    // that asks for text still needs to say what is being typed.
     let header = posture_ui::ui::text(
         placeholder.trim().trim_end_matches(':'),
         posture_ui::ui::Text::TitleSm,

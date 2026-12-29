@@ -35,8 +35,7 @@ fn window_workspace(
 }
 
 /// The ":tN" infix is the one piece coupled to the workspace naming scheme
-/// ("N:tXY", workspace-config.nix in the nixos repo) — the same coupling
-/// the shell scripts documented.
+/// (`posture_base_core::sway::workspace::task_label`).
 pub fn task_of_name(name: &str) -> Option<u8> {
     let rest = &name[name.find(":t")? + 2..];
     let digit = rest.chars().next()?.to_digit(10)?;

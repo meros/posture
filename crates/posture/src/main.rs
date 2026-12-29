@@ -142,12 +142,18 @@ fn main() {
         // The chooser xdg-desktop-portal-wlr runs when an app asks to share
         // a screen or a window: the same shape, a client of the panel with a
         // picker of its own to fall back on.
-        Some("share") => posture_share::run(args),
+        Some("share") => {
+            posture_app::settings_cli::load();
+            posture_share::run(args)
+        }
         // What systemd's OnFailure= runs when the panel dies: collect, sign,
         // save on this computer (crates/quality/src/crash.rs). No GTK.
         Some("crash-report") => posture_quality::crash::run(args),
         // The labels the bar draws for the named workspaces, as JSON. No GTK.
-        Some("workspace-labels") => posture_base_core::sway::workspace::labels_cli(args),
+        Some("workspace-labels") => {
+            posture_app::settings_cli::load();
+            posture_base_core::sway::workspace::labels_cli(args)
+        }
         // Dev-only: render one component (or the whole panel) in a plain window
         // for visual validation. See crates/app/src/preview.rs and dev/render.sh.
         Some("--preview") => posture_app::preview::run(args.next().as_deref().unwrap_or("panel")),

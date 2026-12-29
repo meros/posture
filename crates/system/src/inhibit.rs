@@ -248,7 +248,7 @@ thread_local! {
 }
 
 /// The file another process touches after it started or stopped one of the
-/// inhibitor units (the laptop-companion BLE agent does, on a phone switch):
+/// inhibitor units, such as a remote control:
 /// `$XDG_RUNTIME_DIR/posture/inhibit-changed`. Its content is irrelevant;
 /// only that it was created or rewritten.
 pub fn signal_path(runtime_dir: Option<std::path::PathBuf>) -> Option<std::path::PathBuf> {

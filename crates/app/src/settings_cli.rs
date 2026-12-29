@@ -42,6 +42,7 @@ sections and fields (crates/model/data/settings-defaults.json has every default)
              brightness (30-100, percent of what it was), dark, stop_motion,
              no_glass, power_profile
   modules    off (a JSON list of the modules to switch off: [\"backup\"])
+  names      workspaces, keys (JSON objects: docs/SETTINGS.md)
   daylight   fixed_times, day_from_h, day_from_m, night_from_h, night_from_m,
              latitude, longitude, sunrise_offset_m, sunset_offset_m
   pins       size (small|medium|large),
@@ -56,6 +57,11 @@ sections and fields (crates/model/data/settings-defaults.json has every default)
              touchpad_click_method, touchpad_scroll_method,
              mouse_speed, mouse_accel_profile, mouse_natural_scroll
 A value is JSON where it parses (600, true) and a string otherwise (fit, /path/to.png).";
+
+/// The settings into this process, for a subcommand that shows the user's names.
+pub fn load() {
+    posture_model::store::init();
+}
 
 pub fn run(args: impl Iterator<Item = String>) {
     let args: Vec<String> = args.collect();

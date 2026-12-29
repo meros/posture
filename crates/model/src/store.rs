@@ -198,7 +198,14 @@ thread_local! {
 /// Read the file into the live copy. Once, at panel startup, before anything
 /// that observes it is built.
 pub fn init() {
-    LIVE.with(|live| live.set(Settings::load()));
+    let settings = Settings::load();
+    name_workspaces(&settings);
+    LIVE.with(|live| live.set(settings));
+}
+
+/// Hand the user's names for workspaces to everything that shows one.
+fn name_workspaces(settings: &Settings) {
+    posture_base_core::sway::workspace::set_names(settings.names().workspaces);
 }
 
 /// Follow the file for the life of the process: a write by `posture
@@ -211,6 +218,7 @@ pub fn follow_file() {
     let monitors =
         posture_base_core::watch::files(&[path()], || match read(&path(), Layer::User) {
             Ok(settings) => {
+                name_workspaces(&settings);
                 LIVE.with(|live| live.set_if_changed(settings));
             }
             Err(e) => log::warn!("settings: kept as they are: {e}"),

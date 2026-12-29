@@ -11,6 +11,7 @@ press Apply.
   [Battery](#battery), [Bar](#bar),
   [Input](#input), [Alerts](#alerts), [Launcher](#launcher), [Displays](#displays),
   [System and Quality](#system-and-quality)
+- [Names for workspaces and keys](#names-for-workspaces-and-keys)
 - [Names for devices](#names-for-devices)
 - [From the command line](#from-the-command-line)
 - [The settings file](#the-settings-file)
@@ -377,6 +378,20 @@ In the settings file, `displays.profiles` is a list. Everything except `match` i
 System (`:host`) shows facts about the computer: host name, system, kernel, uptime, disk space and
 memory. Quality (`:quality`) lists [problem and crash reports](QUALITY.md). Neither page has anything
 to set.
+
+## Names for workspaces and keys
+
+A workspace is shown with the name your compositor config gives it, and the sheet of keys (`Super+F1`)
+prints a command it does not know as it is written. Give either one better words:
+
+```sh
+posture settings set names.workspaces '{"5:mail": "Mail", "6:web": "Web"}'
+posture settings set names.keys '{"my-script": "Do the thing", "notes": "Workspaces: Open the notes"}'
+```
+
+`names.workspaces` goes by the whole name of the workspace. `names.keys` goes by how the command starts,
+without `exec`. A heading of the sheet and a colon in front put it under that heading, else it is under
+Apps. On NixOS both can be set for everybody with `programs.posture.settings.names`.
 
 ## Names for devices
 

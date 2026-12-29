@@ -26,6 +26,7 @@ mod launcher;
 mod look;
 mod messages;
 mod modules;
+mod names;
 mod night;
 mod pins;
 #[cfg(test)]
@@ -42,6 +43,7 @@ pub use launcher::*;
 pub use look::*;
 pub use messages::*;
 pub use modules::*;
+pub use names::*;
 pub use night::*;
 pub use pins::*;
 
@@ -142,6 +144,8 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modules: Option<Modules>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<Names>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pins: Option<Pins>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys: Option<Keys>,
@@ -169,13 +173,14 @@ pub struct Settings {
 
 impl Settings {
     /// The section names, in the order the file and the pane list them.
-    pub const SECTIONS: [&'static str; 18] = [
+    pub const SECTIONS: [&'static str; 19] = [
         "wallpaper",
         "look",
         "idle",
         "bar",
         "messages",
         "modules",
+        "names",
         "pins",
         "keys",
         "alerts",
@@ -193,12 +198,13 @@ impl Settings {
     /// The sections with a system layer, which is every one but the
     /// wallpaper (its system default is the sway config's `bg` line) and the
     /// device names (a person's own).
-    pub const NIX_SECTIONS: [&'static str; 16] = [
+    pub const NIX_SECTIONS: [&'static str; 17] = [
         "look",
         "idle",
         "bar",
         "messages",
         "modules",
+        "names",
         "pins",
         "keys",
         "alerts",
@@ -233,6 +239,12 @@ impl Settings {
         self.modules
             .clone()
             .or_else(|| system().modules.clone())
+            .unwrap_or_default()
+    }
+    pub fn names(&self) -> Names {
+        self.names
+            .clone()
+            .or_else(|| system().names.clone())
             .unwrap_or_default()
     }
     pub fn pins(&self) -> Pins {
@@ -301,6 +313,7 @@ impl Settings {
             bar: Some(self.bar()),
             messages: Some(self.messages()),
             modules: Some(self.modules()),
+            names: Some(self.names()),
             pins: Some(self.pins()),
             keys: Some(self.keys()),
             alerts: Some(self.alerts()),
@@ -335,6 +348,7 @@ impl Settings {
             bar: Some(Bar::default()),
             messages: Some(Messages::default()),
             modules: Some(Modules::default()),
+            names: Some(Names::default()),
             pins: Some(Pins::default()),
             keys: Some(Keys::default()),
             alerts: Some(Alerts::default()),
@@ -357,6 +371,7 @@ impl Settings {
             idle: self.idle.map(Idle::sanitized),
             look: self.look.map(Look::sanitized),
             messages: self.messages.map(Messages::sanitized),
+            names: self.names.map(Names::sanitized),
             keys: self.keys.map(Keys::sanitized),
             alerts: self.alerts.map(Alerts::sanitized),
             night_light: self.night_light.map(NightLight::sanitized),
@@ -543,6 +558,7 @@ section!(Idle, idle, idle);
 section!(Bar, bar, bar);
 section!(Messages, messages, messages);
 section!(Modules, modules, modules);
+section!(Names, names, names);
 section!(Pins, pins, pins);
 section!(Keys, keys, keys);
 section!(Alerts, alerts, alerts);
