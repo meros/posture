@@ -121,7 +121,14 @@ For Poise, add this one:
 include /etc/poise/config.d/*.conf
 ```
 
-When a key is bound twice, the last line counts. Put the `include` above your own keys to keep them.
+When a key is bound twice, the last line counts. Put the `include` above your own keys to keep them, and
+bind a key that Posture also uses with `--no-warn`. Without it sway shows "There are errors in your config
+file" at every login:
+
+```
+bindsym --no-warn Mod4+d exec my-launcher
+```
+
 Home Manager's sway module starts the target without the include, but you still need it for the keys.
 
 **Turn off what Posture replaces.** Two programs doing the same job get in each other's way:
@@ -152,15 +159,21 @@ swayidle those are the events `lock` and `before-sleep`, and both can run `postu
 ## More than one user
 
 The module turns Posture on for everybody who logs in to sway or Poise on the computer. Each user has
-their own settings. Somebody who does not want it runs this once and logs in again:
+their own settings. Somebody who does not want it runs this once:
 
 ```sh
-systemctl --user mask posture posture-idle posture-polkit-agent
+systemctl --user mask --now posture posture-idle posture-polkit-agent
+swaymsg reload
 ```
 
 On sway, Posture's keys go away with it and sway's own bar comes back. On Poise its keys stay bound and do
-nothing, so bind them again in your config. `systemctl --user unmask` with the same names turns Posture on
-again.
+nothing, so bind them again in your config. This turns Posture on again:
+
+```sh
+systemctl --user unmask posture posture-idle posture-polkit-agent
+systemctl --user start posture posture-idle posture-polkit-agent
+swaymsg reload
+```
 
 ## Keys
 
