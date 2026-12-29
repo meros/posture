@@ -83,6 +83,7 @@ use gio::prelude::*;
 use gtk4::Application;
 use tokio::sync::oneshot;
 
+use posture_base_core::asking::Asking;
 use posture_model::{store, store::Elevate, store::Settings};
 use posture_ui::auth_field::Tone;
 use posture_ui::theme;
@@ -172,6 +173,8 @@ struct Session {
     /// biometric win followed by `granted`, a helper SUCCESS followed by a
     /// hangup) cannot approve or deny twice.
     settled: bool,
+    /// For as long as this request is open.
+    _asking: Asking,
 }
 
 impl Session {
@@ -451,6 +454,7 @@ fn start_polkit(
             refused: false,
             face: None,
             settled: false,
+            _asking: Asking::new(),
         });
     }
 
@@ -891,6 +895,7 @@ fn start_sudo(
             refused: false,
             face: None,
             settled: false,
+            _asking: Asking::new(),
         });
     }
 

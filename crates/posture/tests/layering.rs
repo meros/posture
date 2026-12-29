@@ -14,6 +14,9 @@
 //! 3. The crates in `GTK_FREE` do not reach GTK through our own crates
 //!    either: the processes they run as draw nothing.
 //! 4. No settings pane (a module in `crates/settings/src/panes/`) uses another.
+//! 5. Only the greeter speaks to the root fingerprint agent. Both are the
+//!    system's Posture, while a session may run another version of it, so what
+//!    those two say to each other needs no version.
 //!
 //! The manifests are parsed directly instead of through `cargo metadata`,
 //! which would want the registry inside the Nix build sandbox.
@@ -418,4 +421,34 @@ fn no_example_in_a_comment_waits_to_be_run() {
         }
     }
     assert!(found.is_empty(), "would never run: {found:#?}");
+}
+
+#[test]
+fn only_the_greeter_speaks_to_the_fingerprint_agent() {
+    fn sources(dir: &std::path::Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).expect("a source folder") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                sources(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+    let mut users = BTreeSet::new();
+    for name in manifests().into_keys() {
+        let mut files = Vec::new();
+        sources(&root().join("crates").join(&name).join("src"), &mut files);
+        if files.iter().any(|f| {
+            let text = std::fs::read_to_string(f).expect("a source file");
+            text.contains("fp::agent") || text.contains("/run/posture-fp")
+        }) {
+            users.insert(name);
+        }
+    }
+    // `posture` starts the agent itself.
+    assert_eq!(
+        users,
+        BTreeSet::from(["fp", "greet", "posture"].map(String::from))
+    );
 }
