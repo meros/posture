@@ -97,14 +97,45 @@ struct Counts {
     wakeups: u64,
 }
 
-/// The program: `posture-video [--socket PATH] [--speed N] [--state play|pause|hide] [--] FILE`.
+/// The program: `posture-video [--socket PATH] [--speed N] [--state play|pause|hide] [--] FILE`,
+/// or `posture-video --first-picture FILE`, which writes that picture as a PNG and plays nothing.
 pub fn main() -> ! {
-    let done = options(std::env::args_os().skip(1)).and_then(run);
+    let mut args = std::env::args_os().skip(1).peekable();
+    let done = if args.next_if(|a| a == "--first-picture").is_some() {
+        let file = args.next().ok_or("no file".to_string());
+        file.and_then(|f| first_picture(Path::new(&f)))
+    } else {
+        options(args).and_then(run)
+    };
     if let Err(why) = done {
         log::error!("{why}");
         std::process::exit(1);
     }
     std::process::exit(0)
+}
+
+/// The first picture of `file` as a PNG on the standard output, for the lock screen, the colours
+/// and wherever else a still is wanted. No unit holds this process, so it holds itself: a file made
+/// to keep a decoder busy or to fill the memory ends it.
+fn first_picture(file: &Path) -> Result<(), String> {
+    use std::io::Write;
+    for (what, most) in [(libc::RLIMIT_CPU, 20), (libc::RLIMIT_AS, 4 << 30)] {
+        let limit = libc::rlimit {
+            rlim_cur: most,
+            rlim_max: most,
+        };
+        // SAFETY: reads the one structure it is given.
+        unsafe { libc::setrlimit(what, &raw const limit) };
+    }
+    if let Err(e) = sandbox::only(file) {
+        log::warn!("it can read all of your files, as other programs do: no Landlock ({e})");
+    }
+    let mut decoder = Decoder::open(file, None, Who::Any)?;
+    let picture = decoder.next_picture()?;
+    let png = picture.png(decoder.info().pixel_aspect)?;
+    std::io::stdout()
+        .write_all(&png)
+        .map_err(|e| format!("write the picture: {e}"))
 }
 
 /// Play until the compositor goes, or fail with a reason for the log.

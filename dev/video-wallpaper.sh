@@ -164,6 +164,21 @@ ok "$(until_is green colour)" green "another picture shows while it is held"
 ok "$(until_is inactive unit ActiveState)" inactive "and the player is gone"
 unpanel
 
+echo "A video by itself"
+"${FFMPEG_BIN:-ffmpeg}" -v error -f lavfi -i "color=blue:s=640x400:r=30:d=2" -pix_fmt yuv420p "$W/a \"wave\".mp4"
+panel
+"$BIN" settings set wallpaper.path "$W/a \"wave\".mp4"
+ok $? 0 "it can be chosen"
+ok "$(until_is blue colour)" blue "it plays"
+still="$("$BIN" settings get wallpaper.path)"
+"${FFMPEG_BIN:-ffmpeg}" -v error -i "$still" -frames:v 1 -vf scale=1:1 -f rawvideo -pix_fmt rgb24 - | od -An -tu1 | grep -qE '^ +[0-9] +[0-9] +25[0-9]'
+ok $? 0 "its still is its first picture"
+echo no video > "$W/notes.mp4"
+"$BIN" settings set wallpaper.path "$W/notes.mp4" 2>/dev/null
+ok $? 2 "a file with no video is refused"
+ok "$("$BIN" settings get wallpaper.path)" "$still" "and the choice stays"
+unpanel
+
 others="$(systemctl --user list-units --all --plain --no-legend '*.service' '*.timer' '*.socket' | grep -cvE "^($UNIT|dbus\.)")"
 ok "$others" 0 "no other unit was started"
 

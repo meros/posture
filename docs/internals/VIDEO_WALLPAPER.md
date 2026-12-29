@@ -36,6 +36,10 @@ The shell starts it as the user unit `posture-wallpaper-video.service`
 access to all files but this one, the libraries and the card (Landlock, `crates/video/src/sandbox.rs`).
 Its unit takes away the network and limits the memory.
 
+**The still.** For the compositor, the lock screen and the colours a wallpaper is a picture. A video that
+is chosen by itself gets its first picture as a still (`crates/system/src/video_still.rs`), made by
+`posture-video --first-picture`: only the player opens video files.
+
 ## Why FFmpeg
 
 | | Processor time for a picture, 1080p30 | Comes with Posture anyway | Codecs |

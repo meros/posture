@@ -21,7 +21,8 @@
 //! video extension (`beach.jpg` and `beach.mp4`). Picking that still plays the
 //! video over it (`crate::video_wallpaper`); picking any other stops it, so
 //! the still shows. The still stays sway's `bg` either way: it is what the
-//! lock screen falls back to.
+//! lock screen falls back to. A video without a still gets one of its first
+//! picture (`crate::video_still`).
 
 use std::path::{Path, PathBuf};
 

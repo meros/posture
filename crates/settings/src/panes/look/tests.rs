@@ -2,7 +2,7 @@
 
 use posture_model::store::Look;
 
-use super::choices::{speed_index, speed_label, thumb_hint};
+use super::choices::{playing_line, speed_index, speed_label, thumb_hint};
 
 #[test]
 fn the_speed_ladder_reads_as_multiples_and_finds_the_nearest_rung() {
@@ -26,4 +26,27 @@ fn a_video_without_a_player_is_not_offered_as_one_that_plays() {
     let speed = |host| super::search(host).iter().any(|e| e.title == "Video speed");
     assert!(speed(Host::FULL));
     assert!(!speed(Host::BARE));
+}
+
+/// The processor never decodes without a word.
+#[test]
+fn the_page_says_who_decodes_the_video() {
+    use posture_system::video_wallpaper::Status;
+    use posture_ui::ui::Tone;
+    let status = |hardware, codec| -> Status {
+        serde_json::from_value(serde_json::json!({
+            "state": "play", "file": "/a.mp4", "codec": codec, "hardware": hardware, "shown": 1,
+        }))
+        .unwrap()
+    };
+    let (text, tone) = playing_line("a.mp4", Some(&status(true, "hevc")));
+    assert_eq!(text, "Plays a.mp4. The graphics card decodes it.");
+    assert_eq!(tone, Tone::Muted);
+    let (text, tone) = playing_line("a.mp4", Some(&status(false, "h264")));
+    assert!(
+        text.contains("H.264") && text.contains("processor"),
+        "{text}"
+    );
+    assert_eq!(tone, Tone::Warning);
+    assert_eq!(playing_line("a.mp4", None).1, Tone::Warning);
 }

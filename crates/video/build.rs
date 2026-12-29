@@ -26,8 +26,8 @@ fn main() {
             "av_(packet|frame|hwframe|hwdevice|buffer|strerror|seek|read|find_best|guess|log_set|dict)_.*\
              |av_(strerror|read_frame|seek_frame|find_best_stream|get_pix_fmt_name)\
              |avformat_(open_input|find_stream_info|close_input|alloc_context)\
-             |avcodec_(alloc_context3|free_context|open2|send_packet|receive_frame|flush_buffers\
-             |parameters_to_context|find_decoder|find_decoder_by_name|get_hw_config|get_name|get_hw_frames_parameters)\
+             |avcodec_(alloc_context3|free_context|open2|send_packet|receive_frame|send_frame|receive_packet|flush_buffers\
+             |parameters_to_context|find_decoder|find_decoder_by_name|find_encoder|get_hw_config|get_name|get_hw_frames_parameters)\
              |sws_(getContext|scale|freeContext|getCoefficients|setColorspaceDetails)\
              |vaSyncSurface",
         )

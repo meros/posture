@@ -15,9 +15,12 @@
 //! It lives here rather than beside the store because setting the
 //! wallpaper is the service's (`posture_system::wallpaper`).
 
+use std::path::Path;
+
 use serde_json::Value;
 
 use posture_model::store::Settings;
+use posture_model::wallpaper::is_video;
 use posture_system::{video_wallpaper, wallpaper};
 
 const USAGE: &str = "\
@@ -29,7 +32,7 @@ usage: posture settings                      the settings in force, as JSON
        posture settings apply                re-apply the saved wallpaper (for exec_always)
 
 sections and fields (crates/model/data/settings-defaults.json has every default):
-  wallpaper  path, mode (fill|fit|stretch|center|tile)
+  wallpaper  path (a picture, or a video), mode (fill|fit|stretch|center|tile)
   look       motion (full|reduced|off), tint (off|accents|full),
              video_speed (the animated wallpaper's speed, 0.1–4, 1 is its own)
   idle       dim_after_s, dim_level, lock_after_s, lock_dim_after_s, blank_after_s,
@@ -101,6 +104,11 @@ fn execute(words: &[&str]) -> Result<String, String> {
         }
         ["set", key, value] => {
             let mut settings = Settings::load_to_edit()?;
+            // A video is chosen by the still that stands for it.
+            let still = (*key == "wallpaper.path" && is_video(Path::new(value)))
+                .then(|| posture_system::video_still::still_for(Path::new(value)))
+                .transpose()?;
+            let value = still.as_ref().and_then(|s| s.to_str()).unwrap_or(value);
             settings.set(key, parse_value(value))?;
             settings.save();
             // The one section with a reader that does not follow the file:
