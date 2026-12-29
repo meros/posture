@@ -8,13 +8,14 @@ install Posture with the NixOS module, as [INSTALL.md](../../docs/INSTALL.md) sa
 | `live.sh COMMIT` | Installs one commit and restarts Posture on it, at once or at the unlock. Your apps stay open |
 | `live.sh --unmeasured COMMIT` | The same without measuring how it draws on this computer |
 | `live.sh --back` | Goes back one version, and to the system's own when there is none before |
+| `live.sh --status` | Says which version runs, and whether it was measured |
 | `live.sh --auto` | Finds the newest commit that passed, and installs it at a good moment. For a timer |
 
 ## What happens
 
 1. **Prepare**, while GitHub still tests: build the package, and run `dev/gate.sh --bin` on it when
-   `dev/changed.sh` says that it draws differently from the version in use. That waits for a calm computer on
-   mains power, and a notification says so. A commit that cannot be measured is not installed.
+   `dev/changed.sh` says that it draws differently from the version in use. That waits for a calm computer, and a
+   notification says so. On battery it does not wait: the commit is installed first and measured later.
 2. **Wait** until the workflows Checks and Main have passed on GitHub and a restart is safe. The screen must be
    open by logind and, on Poise, by the compositor. Nobody may be typing a password
    (`crates/base-core/src/asking.rs`, and polkit's helper for a version without that file), and `wf-recorder` may
@@ -28,6 +29,10 @@ Measured on a laptop in use: a build takes one to five minutes and the measureme
 GitHub's tests, which take 6 to 20. The first commit that installed itself ran **11 minutes after its merge and
 24 seconds after its tests had passed**. Behind a locked screen it is ready, and starts a few seconds after the
 unlock. The log says the time for each: `LIVE: <commit> after 11 s, 676 s after its merge`.
+
+**Measured later**: once the computer has mains power and is calm, the version in use is measured, one time for
+all commits since the last measured one. When it is too slow, it stays, and a notification names the commits that
+can be the reason. `live.sh --status` says what is not measured yet.
 
 ## What it needs
 
