@@ -84,6 +84,16 @@ pub fn slot_count() -> usize {
 
 /// The name a density scale for unnamed outputs is sent under.
 const DEFAULT: &str = "(scale from density)";
+
+/// `profile` for the log, which goes along with a report. The name a person
+/// gave it may say where they work.
+fn kind(profile: &str) -> &'static str {
+    if profile == DEFAULT {
+        "the scale from density"
+    } else {
+        "a saved profile"
+    }
+}
 /// The name a layout from the Displays tab is sent under.
 const BY_HAND: &str = "(arranged by hand)";
 
@@ -352,13 +362,13 @@ impl Engine {
         }
         match outcome {
             wayland::Outcome::Succeeded => {
-                log::info!("displays: profile {} applied", pending.profile);
+                log::info!("displays: {} applied", kind(&pending.profile));
                 if pending.profile != DEFAULT {
                     *self.current.borrow_mut() = Some(pending.profile);
                 }
             }
             wayland::Outcome::Failed => {
-                log::warn!("displays: profile {} refused", pending.profile);
+                log::warn!("displays: {} refused", kind(&pending.profile));
                 (self.notify)(
                     &format!("Display profile “{}” could not be applied", pending.profile),
                     "The compositor refused it. The displays are as they were.",
@@ -367,7 +377,7 @@ impl Engine {
             wayland::Outcome::Cancelled if !pending.retried => {
                 log::info!(
                     "displays: {} cancelled, outputs changed; again",
-                    pending.profile
+                    kind(&pending.profile)
                 );
                 if self.serial.get() == pending.serial {
                     self.retry.set(true);
@@ -378,7 +388,7 @@ impl Engine {
                 }
             }
             wayland::Outcome::Cancelled => {
-                log::warn!("displays: {} cancelled twice; left", pending.profile);
+                log::warn!("displays: {} cancelled twice; left", kind(&pending.profile));
             }
         }
         self.publish();
@@ -479,7 +489,7 @@ impl Engine {
         if let Some(reply) = before.and_then(|p| p.reply) {
             glib::idle_add_local_once(move || reply(Outcome::Cancelled));
         }
-        log::info!("displays: applying profile {name}");
+        log::info!("displays: applying {}", kind(name));
         self.sink.apply(id, self.serial.get(), heads, plans);
     }
 

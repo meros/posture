@@ -484,6 +484,17 @@ settings page, or run `posture settings nix <section>`, and paste the result. It
 keep them in a file of their own. The wallpaper and device names have no default for the whole
 computer.
 
+A configuration is often public, so the copy leaves some things out:
+
+- Your place on the map is copied in whole degrees. Sunrise and sunset move by a few minutes.
+- A screenshot folder in your home folder is copied as `~/…`, without your user name.
+- The wallpaper and the names you gave your devices are not in it.
+
+Display profiles are copied with the serial numbers of your screens, because a profile finds its screens
+by them. The page says so when it does. Take out the `serial` lines to match any screen of that model.
+What you typed yourself is copied as it is: the names of display profiles and workspaces, and the
+commands in `names.keys`.
+
 Glass is a separate option, `programs.posture.glass`, which writes `/etc/posture/glass.json`. It says
 only what differs from the glass that Posture ships, and *Copy as Nix* on the Glass page copies it:
 

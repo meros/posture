@@ -322,11 +322,8 @@ pub fn follow(video: Option<PathBuf>, speed: f64, turn: u64) {
     let text = std::fs::read_to_string(env()).unwrap_or_default();
     let old = VideoStart::read(&text);
     let player = player();
-    if let (Some(video), None) = (&video, &player) {
-        log::info!(
-            "wallpaper: this Posture has no {PLAYER}, so {} does not play",
-            video.display()
-        );
+    if video.is_some() && player.is_none() {
+        log::info!("wallpaper: this Posture has no {PLAYER}, so the video does not play");
     }
     let (Some(video), Some(player)) = (video, player) else {
         stop(there);

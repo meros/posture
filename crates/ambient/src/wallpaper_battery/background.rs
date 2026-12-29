@@ -47,7 +47,10 @@ pub(super) fn restore(pick: Option<&Wallpaper>, speed: f64) {
     };
     match posture_system::wallpaper::apply_blocking(&w, speed) {
         Ok(()) => remember_black(false),
-        Err(e) => log::warn!("wallpaper-battery: {e}"),
+        Err(e) => log::warn!(
+            "wallpaper-battery: {}",
+            posture_base_core::logring::unnamed(&e)
+        ),
     }
 }
 

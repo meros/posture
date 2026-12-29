@@ -35,7 +35,7 @@ pub fn is_video(path: &Path) -> bool {
 pub fn command(w: &Wallpaper) -> Option<String> {
     let path = w.path.to_str()?;
     if path.contains('"') {
-        log::warn!("wallpaper: refusing a path with a quote in it: {path}");
+        log::warn!("wallpaper: refusing a path with a quote in it");
         return None;
     }
     Some(format!("output * bg \"{path}\" {}", w.mode.as_str()))

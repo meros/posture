@@ -278,7 +278,7 @@ fn start_meter(
             Some(&attr),
             StreamFlags::PEAK_DETECT | StreamFlags::ADJUST_LATENCY | StreamFlags::DONT_MOVE,
         )
-        .map_err(|e| log::warn!("audio: meter on {source}: {e}"))
+        .map_err(|e| log::warn!("audio: no meter: {e}"))
         .ok()?;
     Some(stream)
 }

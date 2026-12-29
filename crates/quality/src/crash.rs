@@ -255,7 +255,8 @@ pub fn run(mut args: impl Iterator<Item = String>) {
 
 fn report(root: &Path, unit: &str) -> Result<String, String> {
     let home = super::home();
-    let panic = newest_panic();
+    // Before anything reads it: the title and the signature quote it.
+    let panic = newest_panic().map(|(path, note)| (path, super::redact(&note, &home)));
     let dump = coredump(unit);
     let journal = journal_tail(unit, &home);
 
@@ -266,7 +267,7 @@ fn report(root: &Path, unit: &str) -> Result<String, String> {
         .or_else(|| from_journal(&journal))
         .ok_or("nothing says why it stopped: no panic note, no core dump, no exit status")?;
     let crash = Crash {
-        panic: panic.as_ref().map(|(_, n)| super::redact(n, &home)),
+        panic: panic.as_ref().map(|(_, note)| note.clone()),
         stack: dump
             .as_deref()
             .map(|d| super::redact(&crashing_stack(d), &home)),
@@ -401,7 +402,8 @@ fn crashing_stack(info: &str) -> String {
     out.join("\n")
 }
 
-/// The unit's last journal lines, the home directory as `~`.
+/// The unit's last journal lines, the home directory as `~` and without the
+/// computer's name, which the journal puts in each.
 fn journal_tail(unit: &str, home: &str) -> Vec<String> {
     std::process::Command::new("journalctl")
         .args([
@@ -411,6 +413,7 @@ fn journal_tail(unit: &str, home: &str) -> Vec<String> {
             "--lines",
             &super::LOG_LINES.to_string(),
             "--no-pager",
+            "--no-hostname",
             "--output",
             "short-iso",
         ])
@@ -586,13 +589,8 @@ mod tests {
         }
         let root = store::root();
         for seen in 1..=2 {
-            let note = panics::note(
-                "index is 7",
-                "crates/bar/src/clock.rs:88:17",
-                "main",
-                "",
-                "",
-            );
+            let secret = super::super::home() + "/private";
+            let note = panics::note(&secret, "crates/bar/src/clock.rs:88:17", "main", "", "");
             std::fs::create_dir_all(panics::dir()).unwrap();
             std::fs::write(panics::dir().join(format!("{seen}.txt")), note).unwrap();
             report(&root, "posture-no-such.service").unwrap();
@@ -600,6 +598,11 @@ mod tests {
             assert_eq!(all.len(), 1);
             assert_eq!((all[0].entry.kind, all[0].entry.seen), (Kind::Crash, seen));
             assert!(newest_panic().is_none(), "the note is used up");
+            for file in ["report.md", "report.json"] {
+                let text = std::fs::read_to_string(all[0].dir.join(file)).unwrap();
+                assert!(!text.contains(&secret), "{file}: {text}");
+                assert!(text.contains("~/private"), "{file}: {text}");
+            }
         }
         let leak = leak_signature("", "1530");
         file(&root, Kind::Leak, &leak, &Crash::default(), &[]).unwrap();

@@ -5,6 +5,7 @@
 //! or a file), the server's name, a certificate of one's own, the name for
 //! strangers, and `everybody`.
 
+use posture_base_core::logring::unnamed;
 use posture_devices::network::company::{Authority, Company, Method};
 use posture_devices::network::{NmResult, join};
 
@@ -52,7 +53,7 @@ fn main() {
     match ended {
         NmResult::Success => println!("joined"),
         NmResult::Failure(why) => {
-            log::info!("network: {why}");
+            log::info!("network: {}", unnamed(&why));
             println!("{why}");
         }
     }

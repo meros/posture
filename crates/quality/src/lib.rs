@@ -28,13 +28,17 @@ pub fn rev() -> &'static str {
 /// How many log lines a report or a crash carries.
 pub const LOG_LINES: usize = 80;
 
-/// The home directory as `~`, so a line someone copies out of a report does
-/// not carry the account's name. The rest of a line is what the log said.
+/// The home directory as `~`, and its name out of other paths
+/// (`/run/media/<name>/…`), so a line someone copies out of a report does not
+/// carry the account's name there. The rest of a line is what the log said.
 pub fn redact(line: &str, home: &str) -> String {
-    if home.len() > 1 {
-        line.replace(home, "~")
-    } else {
-        line.to_string()
+    if home.len() <= 1 {
+        return line.to_string();
+    }
+    let line = line.replace(home, "~");
+    match home.rsplit('/').next() {
+        Some(name) if !name.is_empty() => line.replace(&format!("/{name}/"), "/…/"),
+        _ => line,
     }
 }
 
@@ -71,6 +75,11 @@ mod tests {
         assert_eq!(
             redact("could not read /home/ada/.config/x", "/home/ada"),
             "could not read ~/.config/x"
+        );
+        // The account's name is in other paths too.
+        assert_eq!(
+            redact("/run/media/ada/disk and /etc/x", "/home/ada"),
+            "/run/media/…/disk and /etc/x"
         );
         // An empty or root home redacts nothing rather than every slash.
         assert_eq!(redact("/etc/x", "/"), "/etc/x");

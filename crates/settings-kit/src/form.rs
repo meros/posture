@@ -424,12 +424,14 @@ pub fn footer(buttons: &[&gtk4::Button]) -> (gtk4::Box, gtk4::Label) {
 }
 
 /// "Copy as Nix": `render` on click, into the clipboard, and the status line
-/// says where to paste it. What it copies is an option of Posture's NixOS
-/// module, so the button shows on NixOS and nowhere else.
+/// says `says`: where to paste it, and what personal is in it. What it copies
+/// is an option of Posture's NixOS module, so the button shows on NixOS and
+/// nowhere else.
 pub fn copy_button(
     status: &gtk4::Label,
     hint: &str,
     render: impl Fn() -> Option<String> + 'static,
+    says: impl Fn() -> String + 'static,
 ) -> gtk4::Button {
     let button = action_button("Copy as Nix", hint);
     button.set_visible(posture_host::Host::here().nixos);
@@ -441,7 +443,7 @@ pub fn copy_button(
         match gtk4::gdk::Display::default() {
             Some(display) => {
                 display.clipboard().set_text(&text);
-                status.set_text("Copied. Paste it into your NixOS configuration");
+                status.set_text(&says());
             }
             None => log::warn!("settings: no display, cannot reach the clipboard"),
         }
@@ -458,9 +460,12 @@ pub fn reset_footer(
     sections: &'static [&'static str],
 ) -> (gtk4::Box, gtk4::Label) {
     let (footer, status) = footer(&[&reset.button, &reset.undo]);
-    let copy = copy_button(&status, copy_hint, move || {
-        posture_model::store::current().as_nix(sections)
-    });
+    let copy = copy_button(
+        &status,
+        copy_hint,
+        move || posture_model::store::current().as_nix(sections),
+        move || posture_model::store::current().nix_says(sections),
+    );
     // Beside Reset, in the row `footer` built.
     if let Some(row) = reset.button.parent().and_downcast::<gtk4::Box>() {
         row.append(&copy);

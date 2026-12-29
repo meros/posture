@@ -104,6 +104,18 @@ pub struct Daylight {
 impl Daylight {
     pub const MAX_OFFSET_M: i16 = 180;
 
+    /// With the place in whole degrees, to share: up to 80 km off, which
+    /// moves sunrise by a few minutes.
+    pub(super) fn rounded(self) -> Daylight {
+        // Adding zero makes the -0 that a rounded -0.4 is a plain 0.
+        let whole = |degrees: Option<f64>| degrees.map(|d| d.round() + 0.0);
+        Daylight {
+            latitude: whole(self.latitude),
+            longitude: whole(self.longitude),
+            ..self
+        }
+    }
+
     fn default_day_from_h() -> u8 {
         7
     }

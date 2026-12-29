@@ -1,5 +1,7 @@
 //! Notification popups, quiet hours, and what a screenshot becomes.
 
+use std::path::{Path, PathBuf};
+
 use serde::{Deserialize, Serialize};
 
 use super::yes;
@@ -206,4 +208,19 @@ pub struct Capture {
     /// Open the annotation editor on every shot, instead of from the card.
     #[serde(default)]
     pub annotate: bool,
+}
+
+impl Capture {
+    /// With a folder under `home` as `~/…`, to share: the home folder has
+    /// the account's name in it, and another person's is another.
+    pub(super) fn under_home(self, home: Option<PathBuf>) -> Capture {
+        let inside = home.and_then(|home| {
+            let rest = Path::new(&self.folder).strip_prefix(home).ok()?;
+            Some(Path::new("~").join(rest).to_str()?.to_string())
+        });
+        Capture {
+            folder: inside.unwrap_or(self.folder),
+            ..self
+        }
+    }
 }

@@ -489,8 +489,17 @@ impl Settings {
     /// last are the sections alone, for a config that has them in a file of
     /// their own. `None` for the wallpaper, which the sway config owns, and
     /// for a name that is not a section.
+    ///
+    /// Many people have their configuration in a public repository, so what
+    /// is personal is made less so: [`Daylight::rounded`] and
+    /// [`Capture::under_home`]. [`Settings::nix_says`] tells the person.
     pub fn as_nix(&self, sections: &[&str]) -> Option<String> {
-        let all = serde_json::to_value(self.effective()).ok()?;
+        let all = serde_json::to_value(Settings {
+            daylight: Some(self.daylight().rounded()),
+            capture: Some(self.capture().under_home(posture_base_core::paths::home())),
+            ..self.effective()
+        })
+        .ok()?;
         let mut out = String::from("programs.posture.settings = {\n");
         for section in sections {
             if !Self::NIX_SECTIONS.contains(section) {
@@ -501,7 +510,37 @@ impl Settings {
         out.push_str("};\n");
         Some(out)
     }
+
+    /// What to say once [`Settings::as_nix`] of `sections` is copied.
+    pub fn nix_says(&self, sections: &[&str]) -> String {
+        let copied = if self.nix_has_serials(sections) {
+            "Copied, with the serial numbers of your screens."
+        } else {
+            "Copied."
+        };
+        let place = if self.nix_rounds_place(sections) {
+            " Your place is rounded."
+        } else {
+            ""
+        };
+        format!("{copied}{place} {NIX_PASTE}")
+    }
+
+    /// Whether [`Settings::as_nix`] of `sections` names screens by their
+    /// serial numbers.
+    pub fn nix_has_serials(&self, sections: &[&str]) -> bool {
+        sections.contains(&"displays") && self.displays().has_serials()
+    }
+
+    /// Whether [`Settings::as_nix`] of `sections` has a place in it, which
+    /// it rounds.
+    pub fn nix_rounds_place(&self, sections: &[&str]) -> bool {
+        sections.contains(&"daylight") && self.daylight().latitude.is_some()
+    }
 }
+
+/// Where a copy goes: the end of what every "Copy as Nix" says.
+pub const NIX_PASTE: &str = "Paste it into your NixOS configuration";
 
 /// A JSON value as Nix would have it written, its later lines indented by
 /// `indent` spaces. An attrset and a list of attrsets (`displays.profiles`)
