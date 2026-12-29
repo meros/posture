@@ -18,6 +18,7 @@ use std::path::Path;
 
 use zbus::zvariant::{OwnedValue, Value};
 
+use super::join::copy_of;
 use super::model;
 use super::snapshot::{Settings, owned};
 use posture_base_core::dbus;
@@ -216,17 +217,9 @@ impl Company {
         if let Some(why) = self.missing() {
             return Err(why.into());
         }
-        let mut settings: Settings = HashMap::new();
-        for (name, section) in before.into_iter().flatten() {
-            let copy = settings.entry(name.clone()).or_default();
-            for (key, v) in section {
-                copy.insert(key.clone(), v.try_clone().map_err(|e| e.to_string())?);
-            }
-        }
+        let mut settings = before.map_or_else(|| Ok(HashMap::new()), copy_of)?;
         let connection = settings.entry("connection".into()).or_default();
-        for key in ["uuid", "timestamp", "permissions"] {
-            connection.remove(key);
-        }
+        connection.remove("permissions");
         if !connection.contains_key("id") {
             connection.insert("id".into(), owned(Value::from(self.ssid.as_str()))?);
         }

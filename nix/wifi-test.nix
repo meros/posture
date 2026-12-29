@@ -172,6 +172,24 @@ pkgs.testers.runNixOSTest {
             assert saved() == [], saved()
             assert on_disk() == [], on_disk()
 
+    with subtest("a saved password stays until another one works"):
+        shown = "nmcli -s -g 802-11-wireless-security.psk,connection.zone connection show Kitchen"
+        assert join("Kitchen", "hunter22", hidden=False) == "joined"
+        machine.succeed("nmcli connection modify Kitchen connection.zone home")
+        said = join("Kitchen", "hunter23", hidden=False)
+        assert said == "Wrong password", said
+        assert saved() == ["Kitchen"] and on_disk() == ["Kitchen.nmconnection"], f"{saved()} {on_disk()}"
+        assert sorted(machine.succeed(shown).split()) == ["home", "hunter22"], machine.succeed(shown)
+        assert join("Kitchen", hidden=False) == "joined"
+        # What it is given is saved: the right one takes the place of a wrong one.
+        machine.succeed("nmcli connection modify Kitchen 802-11-wireless-security.psk hunter23")
+        assert join("Kitchen", "hunter22", hidden=False) == "joined"
+        assert saved() == ["Kitchen"], saved()
+        assert sorted(machine.succeed(shown).split()) == ["home", "hunter22"], machine.succeed(shown)
+        machine.succeed("systemctl restart NetworkManager")
+        is_up("Kitchen")
+        machine.succeed("nmcli connection delete Kitchen")
+
     with subtest("hidden networks are joined, and come back after a restart"):
         for name, password, security in [
             ("Attic", "hunter22", "WPA2"),

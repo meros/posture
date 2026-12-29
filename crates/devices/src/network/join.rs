@@ -106,10 +106,26 @@ fn new_connection(
     Ok(settings)
 }
 
-/// Join `ssid` with `password`. A network already saved keeps its stored
-/// connection (its metered flag, its auto-connect, its name) and only gets
-/// the new password; a new one is saved once it is up. It ends when `stop` is
-/// set.
+/// A saved connection to make another of: all its choices, without what tells
+/// the two apart.
+pub(super) fn copy_of(settings: &Settings) -> Result<Settings, String> {
+    let mut copy: Settings = HashMap::new();
+    for (name, section) in settings {
+        let to = copy.entry(name.clone()).or_default();
+        for (key, v) in section {
+            to.insert(key.clone(), v.try_clone().map_err(|e| e.to_string())?);
+        }
+    }
+    let connection = copy.entry("connection".into()).or_default();
+    connection.remove("uuid");
+    connection.remove("timestamp");
+    Ok(copy)
+}
+
+/// Join `ssid` with `password`, and save it once it is up. A new password for
+/// a saved network is tried on a copy of it, which takes its place only once
+/// it is up: a mistyped one costs nobody the right one. It ends when `stop`
+/// is set.
 pub fn join(
     ssid: &str,
     password: &str,
@@ -151,12 +167,18 @@ fn join_on(
                 .or_default()
                 .insert("hidden".into(), owned(Value::from(true))?);
         }
-        secure(&mut st.settings, security, password)?;
-        if hide || !password.is_empty() {
-            update(conn, &st.path, &st.settings)?;
+        if password.is_empty() {
+            secure(&mut st.settings, security, password)?;
+            if hide {
+                update(conn, &st.path, &st.settings)?;
+            }
+            return nm::activate(conn, &st.path, stop);
         }
-        return nm::activate(conn, &st.path, stop)
-            .map_err(|e| said_to_a_typed_password(e, password));
+        let mut settings = copy_of(&st.settings)?;
+        secure(&mut settings, security, password)?;
+        add(conn, &settings, stop).map_err(|e| said_to_a_typed_password(e, password))?;
+        return delete(conn, &st.path)
+            .map_err(|e| format!("Connected, but the old password is still saved: {e}"));
     }
 
     add(
@@ -209,6 +231,12 @@ fn add(conn: &Connection, settings: &Settings, stop: &AtomicBool) -> Result<(), 
         .map_err(|e| format!("Connected, but it is not saved: {}", nm::dbus_message(&e)))
 }
 
+fn delete(conn: &Connection, path: &str) -> Result<(), String> {
+    nm::proxy(conn, path, nm::IFACE_CONNECTION)?
+        .call("Delete", &())
+        .map_err(|e| nm::dbus_message(&e))
+}
+
 /// Sign in to a company network. What it replaces ([`Company::replaces`]) goes
 /// only once the new one is up: a wrong password costs nobody the right one.
 /// It ends when `stop` is set.
@@ -234,12 +262,10 @@ fn sign_in_on(
     let since = now();
     add(conn, &settings, stop).map_err(|e| company.why(e, since))?;
     for before in before {
-        nm::proxy(conn, &before.path, nm::IFACE_CONNECTION)?
-            .call::<_, _, ()>("Delete", &())
-            .map_err(|e| {
-                let why = company.without_secrets(nm::dbus_message(&e));
-                format!("Connected, but the old sign-in is still saved: {why}")
-            })?;
+        delete(conn, &before.path).map_err(|e| {
+            let why = company.without_secrets(e);
+            format!("Connected, but the old sign-in is still saved: {why}")
+        })?;
     }
     Ok(())
 }
