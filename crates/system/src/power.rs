@@ -8,9 +8,8 @@
 //! `energy / power_now` division when it has them.
 //!
 //! The profile is power-profiles-daemon's where that runs (settable), and
-//! otherwise what the firmware and the CPU say (read-only): on this host
-//! auto-cpufreq owns both, and power-profiles-daemon is off because the two
-//! fight.
+//! otherwise what the firmware and the CPU say (read-only), for a computer
+//! where something else owns both, such as TLP or auto-cpufreq.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -44,14 +43,17 @@ fn read_sysfs(path: &str) -> Option<String> {
 pub const POWER_SUPPLY: &str = "/sys/class/power_supply";
 
 /// One entry of [`POWER_SUPPLY`]: a battery, the AC adapter, a USB-C
-/// source, a peripheral's battery.
+/// source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Supply {
     pub path: PathBuf,
     /// The `type` file, trimmed: "Battery", "Mains", "USB".
     pub kind: String,
-    /// The `online` file is "1". A battery has no such file.
+    /// The `online` file is "1".
     pub online: bool,
+    /// What a battery's `status` file says; [`ChargeState::Unknown`] for the
+    /// rest.
+    pub state: ChargeState,
 }
 
 impl Supply {
@@ -60,8 +62,11 @@ impl Supply {
     }
 }
 
-/// Every power supply, read once, by name (BAT0 before BAT1), so each
-/// question about them is asked of one snapshot instead of a fresh scan.
+/// Every power supply of the computer, read once, by name (BAT0 before BAT1),
+/// so each question about them is asked of one snapshot instead of a fresh
+/// scan. The battery in a wireless mouse or a headset is not among them: the
+/// kernel lists it here too, with an `online` file that says the mouse is
+/// connected, and would make a desktop PC look like a laptop.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Supplies(pub Vec<Supply>);
 
@@ -71,14 +76,18 @@ impl Supplies {
     pub fn scan(root: &Path) -> std::io::Result<Supplies> {
         let mut all: Vec<Supply> = fs::read_dir(root)?
             .flatten()
-            .map(|e| {
+            .filter_map(|e| {
                 let path = e.path();
                 let read = |f: &str| fs::read_to_string(path.join(f)).unwrap_or_default();
-                Supply {
+                let supply = Supply {
                     kind: read("type").trim().to_string(),
                     online: read("online").trim() == "1",
-                    path,
-                }
+                    state: ChargeState::parse(read("status").trim()),
+                    path: path.clone(),
+                };
+                // Only of batteries: a USB-C charger can say "Device" too.
+                let of_a_device = read("scope").trim().eq_ignore_ascii_case("Device");
+                (!(supply.is_battery() && of_a_device)).then_some(supply)
             })
             .collect();
         all.sort_by(|a, b| a.path.cmp(&b.path));
@@ -98,16 +107,12 @@ impl Supplies {
         Some(mains.any(|s| s.online))
     }
 
-    /// A battery exists and no supply is online. Deliberately not
-    /// `!on_ac()`, which reads a machine with no supply at all (a desktop)
-    /// as off AC.
+    /// The computer runs on its battery. Where no charger is listed (some ARM
+    /// laptops) the battery's own word decides; a computer without a battery
+    /// is never on one.
     pub fn on_battery(&self) -> bool {
-        self.battery().is_some() && !self.on_ac()
-    }
-
-    /// Any supply is online.
-    pub fn on_ac(&self) -> bool {
-        self.0.iter().any(|s| s.online)
+        self.battery()
+            .is_some_and(|b| !self.mains_online().unwrap_or(b.state.plugged()))
     }
 }
 
@@ -658,10 +663,36 @@ mod tests {
             if let Some(o) = online {
                 fs::write(d.join("online"), format!("{o}\n")).unwrap();
             }
+            // As the kernel does for what is in a mouse or a headset.
+            if dir.starts_with("hid") {
+                fs::write(d.join("scope"), "Device\n").unwrap();
+            }
+            if dir.ends_with("charging") {
+                fs::write(d.join("status"), "Charging\n").unwrap();
+            }
         }
         let s = Supplies::scan(&root).unwrap();
         fs::remove_dir_all(&root).unwrap();
         s
+    }
+
+    #[test]
+    fn the_battery_of_a_mouse_is_not_the_computers() {
+        let mouse = ("hidpp_battery_0", "Battery", Some("1"));
+        let pc = supplies("mouse", &[mouse]);
+        assert_eq!(pc, Supplies::default());
+        assert!(!pc.on_battery());
+        // On a laptop it is no charger either.
+        let laptop = supplies(
+            "mouse-laptop",
+            &[("AC", "Mains", Some("0")), ("BAT0", "Battery", None), mouse],
+        );
+        assert!(laptop.on_battery());
+    }
+
+    #[test]
+    fn a_laptop_that_lists_no_charger_asks_its_battery() {
+        assert!(!supplies("arm", &[("bat-charging", "Battery", None)]).on_battery());
     }
 
     #[test]
@@ -678,7 +709,6 @@ mod tests {
         assert!(s.battery().unwrap().path.ends_with("BAT0"));
         assert_eq!(s.mains_online(), Some(false));
         assert!(s.on_battery());
-        assert!(!s.on_ac());
     }
 
     #[test]
@@ -693,7 +723,6 @@ mod tests {
         );
         assert_eq!(s.mains_online(), Some(true));
         assert!(!s.on_battery());
-        assert!(s.on_ac());
     }
 
     #[test]
@@ -702,7 +731,6 @@ mod tests {
         assert_eq!(none.battery(), None);
         assert_eq!(none.mains_online(), None);
         assert!(!none.on_battery());
-        assert!(!none.on_ac());
         // Only a battery: no mains to ask about.
         let only = supplies("only", &[("BAT0", "Battery", None)]);
         assert_eq!(only.mains_online(), None);

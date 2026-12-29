@@ -27,9 +27,6 @@ impl World for Fake {
     fn on_battery(&self) -> bool {
         self.battery
     }
-    fn on_ac(&self) -> bool {
-        !self.battery
-    }
     fn no_lock(&self) -> bool {
         self.no_lock
     }
@@ -939,4 +936,18 @@ fn power_source_and_unlocked_lock_idle_behave_cleanly() {
         [Effect::Power("power-source", Power::On)]
     );
     assert!(s.lock_dim_at.expect("re-armed") > first);
+}
+
+/// A desktop PC has neither a battery nor a charger, and is not "on battery"
+/// for that: it once went to sleep in the middle of a download.
+#[test]
+fn only_a_computer_on_its_battery_suspends() {
+    for battery in [false, true] {
+        let mut w = Fake::new();
+        w.battery = battery;
+        let mut s = state(&w);
+        let out = step(&mut s, Input::Event(Ev::Idled(Timeout::Suspend)), &w);
+        let suspends = out.iter().any(|e| matches!(e, Effect::Suspend));
+        assert_eq!(suspends, battery);
+    }
 }

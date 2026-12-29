@@ -52,10 +52,10 @@ const AWAY_QUIET: Duration = Duration::from_secs(10);
 /// What the rules read from the machine, at the moment they read it.
 pub(crate) trait World {
     fn now(&self) -> Instant;
-    /// A battery exists and nothing is charging it.
+    /// A battery exists and nothing is charging it. There is no "on AC"
+    /// beside it: a desktop PC lists no supply at all, so its answer would
+    /// be no.
     fn on_battery(&self) -> bool;
-    /// Any supply reports online=1.
-    fn on_ac(&self) -> bool;
     /// The No Lock switch is armed.
     fn no_lock(&self) -> bool;
     /// The No Sleep switch is armed.
@@ -675,8 +675,8 @@ fn event(s: &mut State, ev: Ev, w: &impl World, out: &mut Vec<Effect>) {
             // another VT.
             if !s.session_active {
                 log::info!("idle.suspend: session inactive — skip");
-            } else if w.on_ac() {
-                log::info!("idle.suspend: on AC — skip");
+            } else if !w.on_battery() {
+                log::info!("idle.suspend: not on battery — skip");
             } else if w.no_sleep() {
                 // No Sleep's inhibitor covers logind's *lid* handling, and
                 // this tier is not logind's. Without this the second path
