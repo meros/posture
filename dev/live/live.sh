@@ -141,7 +141,7 @@ look() {
     case $code in
         0) ;;
         1) attempt_failed "$sha" "it could not be built, or it draws too slowly here"; return 0 ;;
-        *) return 1 ;;
+        *) [[ -z "$target" ]] || waits "$sha"; return 1 ;;
     esac
     [[ -n "$target" ]] || { sleep "$(jq -n "$POLL * 15")"; return 0; }
     # Then look again: a night behind the lock screen can bring a newer one.
@@ -189,7 +189,7 @@ prepare() {
     if [[ -n "$draws" ]]; then
         measure "$store" "$sha" || code=$?
         # 2: no GPU. 3: the computer was busy.
-        case $code in 0) ;; 1) return 1 ;; *) waits "$sha"; return 2 ;; esac
+        case $code in 0) ;; 1) return 1 ;; *) say "$(short "$sha") could not be measured: the computer is busy"; return 2 ;; esac
     fi
     echo "ready $store" >"$STATE/$sha"
 }
@@ -230,12 +230,12 @@ measure() {
     (cd "$tree" && dev/gate.sh --bin "$1/bin/posture") 9>&-
 }
 
-# Said once: a computer that is never calm would hold every change back without a word.
+# Commit $1 has passed and only its measurements are missing: said once until the next install, or every
+# change would be held back without a word.
 waits() {
-    say "$(short "$1") could not be measured: the computer is busy"
-    [[ ! -e "$STATE/$1.waits" ]] || return 0
-    : >"$STATE/$1.waits"
-    tell normal "A Posture update waits" "It is measured when the computer is calm. At once: dev/live/live.sh --unmeasured $(short "$1")"
+    [[ ! -e "$STATE/waits" ]] || return 0
+    : >"$STATE/waits"
+    tell normal "A Posture update waits" "It draws differently and is measured first, on mains power while the computer is calm. At once: dev/live/live.sh --unmeasured $(short "$1")"
 }
 
 # Why a restart would lock the owner out or disturb them. Nothing when it would not.
@@ -305,6 +305,7 @@ install() {
         read -r used commit <<<"$(in_use)"
         [[ "$used" == "$store" ]] || { say "a system switch brought $(short "$commit") meanwhile, which runs now"; return 1; }
         echo live >"$STATE/$sha"
+        rm -f "$STATE/waits"
         nix-env --profile "$PROFILE" --delete-generations "+$KEEP" 2>/dev/null || true
         # What runs next comes from the checkout. One that stands on a branch stays.
         [[ "$(git -C "$CHECKOUT" symbolic-ref --short HEAD 2>/dev/null)" != main ]] \
