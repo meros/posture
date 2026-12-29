@@ -359,7 +359,7 @@ mod tests {
                     // the case the pid exists for.
                     node(serde_json::json!({
                         "type": "workspace",
-                        "name": "5:t2a",
+                        "name": "5:chat",
                         "num": 5,
                         "nodes": [
                             node(serde_json::json!({"id": 20, "app_id": "Alacritty", "pid": 500})),
@@ -368,7 +368,7 @@ mod tests {
                     })),
                     node(serde_json::json!({
                         "type": "workspace",
-                        "name": "9:t3a",
+                        "name": "9:docs",
                         "num": 9,
                         "nodes": [node(serde_json::json!({
                             "id": 22, "app_id": "Alacritty", "pid": 600, "focused": true,
@@ -415,7 +415,7 @@ mod tests {
             }
         });
         assert_eq!(seen[0], (10, Some("1".into())));
-        assert_eq!(seen.last(), Some(&(22, Some("9:t3a".into()))));
+        assert_eq!(seen.last(), Some(&(22, Some("9:docs".into()))));
         let first_kitty = walk(&t, &mut |n, ws| {
             if n.app_id.as_deref() == Some("kitty") {
                 ControlFlow::Break((n.id, ws.map(str::to_string)))
@@ -472,9 +472,9 @@ mod tests {
     fn a_notification_with_a_pid_goes_to_the_terminal_its_sender_runs_in() {
         let t = tree();
         let at = |pid| window_of_pid(&t, pid, parent).map(|t| (t.con_id, t.workspace));
-        assert_eq!(at(503), Some((20, Some("5:t2a".into()))));
+        assert_eq!(at(503), Some((20, Some("5:chat".into()))));
         // Not the focused terminal, and not the other program's.
-        assert_eq!(at(603), Some((22, Some("9:t3a".into()))));
+        assert_eq!(at(603), Some((22, Some("9:docs".into()))));
         // A program that has ended owns nothing: no guess.
         assert_eq!(at(999), None);
     }

@@ -674,22 +674,6 @@ pub fn run() {
                 }
             });
         }
-        // The store resolves a
-        // notification's sender-pid hint to task + visibility here,
-        // where the sway model lives.
-        {
-            let sway = sway.clone();
-            store_activate
-                .borrow_mut()
-                .set_task_resolver(Box::new(move |pid| {
-                    let snap = sway.snapshot();
-                    let ws =
-                        posture_system::pid_workspace::workspace_of_pid(pid, &snap.pid_workspaces)?;
-                    let task = posture_system::pid_workspace::task_of_name(&ws)?;
-                    let visible = snap.workspaces.iter().any(|w| w.name == ws && w.visible);
-                    Some(posture_notifyd::store::TaskRef { task, visible })
-                }));
-        }
         let bar = BarManager::new(
             app,
             sway.clone(),

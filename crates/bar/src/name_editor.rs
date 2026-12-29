@@ -20,7 +20,7 @@ use gtk4::prelude::*;
 use gtk4_layer_shell::{KeyboardMode, LayerShell as _};
 
 use super::popover::{self, close_card};
-use posture_base_core::sway::workspace::label_for_name;
+use posture_base_core::sway::workspace::label as workspace_label;
 use posture_label::Mode;
 use posture_ui::ui;
 
@@ -229,7 +229,7 @@ impl Editor {
         let Some(button) = self.button.upgrade() else {
             return;
         };
-        let mark = label_for_name(&self.workspace);
+        let mark = workspace_label(&self.workspace);
         self.title.set_label(&format!("Name workspace {mark}"));
         let current = posture_label::name_of(&self.workspace).unwrap_or_default();
         self.entry.set_text(&current);

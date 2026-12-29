@@ -160,8 +160,8 @@ light, with chroma capped at 0.10 and 0.05.
 | warning | `#fabd2f` / `#b57614` | `#9a5b04` / `#b57614` |
 | danger | `#fb6a5a` / `#cc241d` | `#9d0006` / `#cc241d` |
 
-**Categorical** colours mark identity and nothing else: the task a workspace belongs to, the app a
-notification came from. The text tone is then lifted to a lightness of at least 0.80 in dark mode,
+**Categorical** colours mark identity and nothing else: the app a notification
+came from. The text tone is then lifted to a lightness of at least 0.80 in dark mode,
 or lowered to at most 0.50 in light.
 
 | Slot | dark text / fill | light text / fill |
@@ -615,5 +615,5 @@ beside the rule with its reason; no file is excused.
 | accent text or an icon | `--accent` from 15 px bold, otherwise `--fg` |
 | hover and press | the state overlay (§3.3), never another fill |
 | a warning or an error | `--warning`, `--danger`, with `-bg` or `-tint` for the ground |
-| a task or an app | `--cat-1` to `--cat-6` |
+| an app | `--cat-1` to `--cat-6` |
 | a shadow under a glass card | none: the compositor would frost it |

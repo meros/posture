@@ -97,7 +97,7 @@ button.ui-btn.ui-on-wallpaper {
     transition: color var(--motion-state);
 }
 
-/* A small uppercase label that names what follows: a sender, a task, a
+/* A small uppercase label that names what follows: a sender, a
    group, a sheet's section. Tracked out because caps at caption size run
    together otherwise. The caller uppercases the text. */
 .ui-overline {

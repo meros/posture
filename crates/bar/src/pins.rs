@@ -201,7 +201,7 @@ fn rows(ui: &Rc<Ui>, scenes: &[(String, Option<posture_jump::jump::scene::Scene>
         let side = ui::vbox(3);
         side.set_valign(gtk4::Align::Center);
         let label = ui::text(
-            &posture_base_core::sway::workspace::label_for_name(name),
+            &posture_base_core::sway::workspace::label(name),
             ui::Text::Body,
             ui::Tone::Fg,
         );

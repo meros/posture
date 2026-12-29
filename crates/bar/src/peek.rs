@@ -136,7 +136,7 @@ fn show(
     workspace: String,
     scene: posture_jump::jump::scene::Scene,
 ) {
-    let label = posture_base_core::sway::workspace::label_for_name(&workspace);
+    let label = posture_base_core::sway::workspace::label(&workspace);
     let mut view = View::new(&label, "click to go");
     view.set_scale(posture_jump::jump::card::device_scale(button));
     view.show_scene(Some(scene));

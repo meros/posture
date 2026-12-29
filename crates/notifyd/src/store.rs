@@ -16,20 +16,6 @@ type ReplyCb = dyn Fn(u32, &str);
 /// An xdg-activation token for the sender of an invoked action.
 type TokenCb = dyn Fn(u32, &str);
 
-/// Where the process behind a notification is (its `sender-pid` hint):
-/// which task it belongs to, and whether its workspace is showing on any output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TaskRef {
-    /// Task number 1–4 (the workspace ":tN" infix).
-    pub task: u8,
-    /// The session's workspace is visible on some output right now.
-    pub visible: bool,
-}
-
-/// pid → session location, injected from app.rs where the sway and task
-/// services live — the store itself stays UI-agnostic.
-type TaskResolver = Box<dyn Fn(i32) -> Option<TaskRef>>;
-
 /// Single source of truth for all notification state.
 ///
 /// Lives on the GTK main thread behind `Rc<RefCell<…>>`.
@@ -60,7 +46,6 @@ pub struct NotificationStore {
     on_action: Slots<ActionCb>,
     on_token: Slots<TokenCb>,
     on_reply: Slots<ReplyCb>,
-    task_resolver: Option<TaskResolver>,
 }
 
 /// Deferred callbacks that must be fired after releasing the store's `RefCell`.
@@ -136,15 +121,7 @@ impl NotificationStore {
             on_action: Slots::new(),
             on_token: Slots::new(),
             on_reply: Slots::new(),
-            task_resolver: None,
         }
-    }
-
-    /// Inject the pid → session resolver. Runs inside `add`
-    /// while the store's `RefCell` borrow is held, so it must not call
-    /// back into the store.
-    pub fn set_task_resolver(&mut self, resolver: TaskResolver) {
-        self.task_resolver = Some(resolver);
     }
 
     // ── Observer registration ────────────────────────────────────────────
@@ -238,17 +215,6 @@ impl NotificationStore {
     /// Add or replace a notification. Returns `(assigned_id, pending_callbacks)`.
     /// Caller **must** call `pending.fire()` after releasing the borrow.
     pub fn add(&mut self, mut notif: Notification) -> (u32, PendingCallbacks) {
-        // Resolve the sender-pid hint ONCE, now — attribution and
-        // suppression must reflect where the process was when the notification arrived, not when it
-        // renders. An unresolvable pid stays unattributed (normal rules).
-        if let Some(pid) = notif.sender_pid
-            && let Some(resolver) = &self.task_resolver
-            && let Some(task_ref) = resolver(pid)
-        {
-            notif.task = Some(task_ref.task);
-            notif.suppressed = task_ref.visible;
-        }
-
         // A synchronous tag means "this supersedes my previous one": volume
         // and brightness OSDs, and this machine's own scripts, all send one.
         // Resolved into `replaces_id` so there is a single replacement path
@@ -465,12 +431,6 @@ impl NotificationStore {
         if self.dnd_enabled && notif.urgency != Urgency::Critical {
             return false;
         }
-        // A program on a visible workspace already shows its state
-        // on screen — a card about it is noise there. The
-        // notification still enters history; Critical always pops.
-        if notif.suppressed && notif.urgency != Urgency::Critical {
-            return false;
-        }
         // Muted from a card. Critical overrides, on the same reasoning as
         // DND: muting an app is about its chatter, not about emergencies.
         if notif.urgency != Urgency::Critical && self.is_muted(&notif.app_name) {
@@ -613,77 +573,6 @@ mod tests {
         store.all().iter().find(|n| n.id == id).unwrap().clone()
     }
 
-    #[test]
-    fn visible_session_is_suppressed_but_kept_in_history() {
-        let mut store = NotificationStore::new();
-        store.set_task_resolver(Box::new(|_| {
-            Some(TaskRef {
-                task: 2,
-                visible: true,
-            })
-        }));
-        let stored = add_one(&mut store, notif(Some(300), Urgency::Normal));
-        assert_eq!(stored.task, Some(2));
-        assert!(!store.should_popup(&stored));
-        assert_eq!(store.all().len(), 1);
-    }
-
-    #[test]
-    fn background_session_is_attributed_and_delivered() {
-        let mut store = NotificationStore::new();
-        store.set_task_resolver(Box::new(|_| {
-            Some(TaskRef {
-                task: 3,
-                visible: false,
-            })
-        }));
-        let stored = add_one(&mut store, notif(Some(300), Urgency::Normal));
-        assert_eq!(stored.task, Some(3));
-        assert!(store.should_popup(&stored));
-    }
-
-    #[test]
-    fn no_hint_never_consults_the_resolver() {
-        let calls = Rc::new(std::cell::Cell::new(0u32));
-        let mut store = NotificationStore::new();
-        let counter = calls.clone();
-        store.set_task_resolver(Box::new(move |_| {
-            counter.set(counter.get() + 1);
-            Some(TaskRef {
-                task: 1,
-                visible: true,
-            })
-        }));
-        let stored = add_one(&mut store, notif(None, Urgency::Normal));
-        assert_eq!(calls.get(), 0);
-        assert_eq!(stored.task, None);
-        assert!(store.should_popup(&stored));
-    }
-
-    #[test]
-    fn critical_is_attributed_but_never_suppressed() {
-        let mut store = NotificationStore::new();
-        store.set_task_resolver(Box::new(|_| {
-            Some(TaskRef {
-                task: 4,
-                visible: true,
-            })
-        }));
-        let stored = add_one(&mut store, notif(Some(300), Urgency::Critical));
-        assert_eq!(stored.task, Some(4));
-        assert!(store.should_popup(&stored));
-    }
-
-    #[test]
-    fn unresolvable_pid_follows_normal_rules() {
-        let mut store = NotificationStore::new();
-        store.set_task_resolver(Box::new(|_| None));
-        let stored = add_one(&mut store, notif(Some(300), Urgency::Normal));
-        assert_eq!(stored.task, None);
-        assert!(!stored.suppressed);
-        assert!(store.should_popup(&stored));
-    }
-
     fn presenting(store: &mut NotificationStore) {
         store.context_mut().set_signals(crate::context::Signals {
             sharing: true,
@@ -730,14 +619,6 @@ mod tests {
         let _ = store.close(a.id, CloseReason::Dismissed);
         let summary = store.context_mut().set_signals(Default::default()).unwrap();
         assert_eq!(summary.total(), 1);
-    }
-
-    #[test]
-    fn without_a_resolver_the_hint_is_inert() {
-        let mut store = NotificationStore::new();
-        let stored = add_one(&mut store, notif(Some(300), Urgency::Normal));
-        assert_eq!(stored.task, None);
-        assert!(store.should_popup(&stored));
     }
 
     #[test]

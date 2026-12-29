@@ -21,7 +21,7 @@
 
 .ui-cat-6 { color: var(--cat-6); }
 
-/* Precision 6 px geometric task pip: mathematically round and optically
+/* Precision 6 px geometric pip: mathematically round and optically
    centred at every DPI, without oversized glyph metrics. */
 .ui-dot {
     min-width: 6px;
@@ -191,8 +191,7 @@ button.ui-mark:hover .ui-faint {
     color: var(--fg);
 }
 
-/* Selection is a step on the fill ladder, achromatic: hue is spoken for by
-   task identity (the categorical tones). `current` is what a screen shows
+/* Selection is a step on the fill ladder, achromatic. `current` is what a screen shows
    (a soft floating capsule); `focused` is current on the screen holding
    input, stepped up with a crisp hairline rim and full ink. The weight
    never changes with selection: a bolder label is wider, so every segment
