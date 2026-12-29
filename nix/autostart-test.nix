@@ -98,7 +98,7 @@ pkgs.testers.runNixOSTest {
                 return False
             # A sway of its own at every login.
             session = json.loads(note)["socket"]
-            return session != before
+            return session not in ("", before)
 
         retry(there, timeout_seconds=180)
         machine.succeed(alice("systemctl --user is-active posture"))

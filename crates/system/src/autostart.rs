@@ -290,7 +290,11 @@ fn see() -> Option<Seen> {
     let mut seen = seen(&unit, &session, &target, monotonic()?);
     if let Some(login) = &mut seen.login {
         login.logind = logind_session();
-        login.socket = std::env::var("SWAYSOCK").unwrap_or_default();
+        // Not `$SWAYSOCK`: a Posture that systemd restarts between two logins
+        // is given the one of the compositor that is gone.
+        login.socket = posture_base_core::sway::ipc::live_socket()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default();
         seen.socket_age = std::fs::metadata(&login.socket)
             .and_then(|m| m.modified())
             .ok()
