@@ -50,6 +50,7 @@ pkgs.testers.runNixOSTest {
   };
 
   testScript = ''
+    import json
     import shlex
 
 
@@ -82,9 +83,10 @@ pkgs.testers.runNixOSTest {
         """Sway as it is without Posture: its own bar and keys, and none of Posture's programs."""
         machine.sleep(10)
         machine.fail("pgrep -u kim -f '[b]in/.*posture'")
-        machine.fail(sway("-r -t get_config") + " | grep -q 'nop posture'")
-        mode = machine.succeed(sway("-r -t get_bar_config bar-0") + " | grep -o '\"mode\": *\"[a-z]*\"'")
-        assert "dock" in mode, mode
+        config = machine.succeed(sway("-r -t get_config"))
+        assert "bindsym" in config and "nop posture" not in config, config
+        bar = json.loads(machine.succeed(sway("-r -t get_bar_config bar-0")))
+        assert bar["mode"] == "dock", bar
 
 
     LOCK = kim("loginctl lock-session $(loginctl show-user kim -P Display)")
@@ -139,7 +141,8 @@ pkgs.testers.runNixOSTest {
         )
         log_in_again()
         machine.wait_until_succeeds(kim("systemctl --user is-active posture"), timeout=120)
-        machine.succeed(sway("-r -t get_config") + " | grep -q 'nop posture toggle'")
+        config = machine.succeed(sway("-r -t get_config"))
+        assert "nop posture toggle" in config, config
         machine.sleep(5)
         machine.screenshot("own-config")
         # Bound twice, and the user's own line is the last.
