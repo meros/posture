@@ -6,13 +6,15 @@
 //! saved, also when Posture ended in the middle of it.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::{FutureExt, StreamExt};
 use zbus::blocking::Connection;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
-use super::snapshot::{Settings, find_stored, owned, update};
+use super::company::{Company, is_company};
+use super::snapshot::{Settings, owned, stored_wifi, update};
 use super::{NmResult, model, nm};
 use posture_base_core::dbus;
 
@@ -20,6 +22,8 @@ use posture_base_core::dbus;
 /// not there, or a password that is not taken, within half a minute; an
 /// address takes up to 45 seconds more.
 const PATIENCE: Duration = Duration::from_secs(80);
+/// What a join that was given up ends with; whoever gave it up is not told.
+const GIVEN_UP: &str = "Given up";
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 
 const WIRELESS: &str = "802-11-wireless";
@@ -104,10 +108,17 @@ fn new_connection(
 
 /// Join `ssid` with `password`. A network already saved keeps its stored
 /// connection (its metered flag, its auto-connect, its name) and only gets
-/// the new password; a new one is saved once it is up.
-pub fn join(ssid: &str, password: &str, security: &str, hidden: bool) -> NmResult {
+/// the new password; a new one is saved once it is up. It ends when `stop` is
+/// set.
+pub fn join(
+    ssid: &str,
+    password: &str,
+    security: &str,
+    hidden: bool,
+    stop: &AtomicBool,
+) -> NmResult {
     match dbus::system() {
-        Ok(conn) => join_on(&conn, ssid, password, security, hidden).into(),
+        Ok(conn) => join_on(&conn, ssid, password, security, hidden, stop).into(),
         Err(e) => NmResult::Failure(e),
     }
 }
@@ -118,8 +129,21 @@ fn join_on(
     password: &str,
     security: &str,
     hidden: bool,
+    stop: &AtomicBool,
 ) -> Result<(), String> {
-    if let Some(mut st) = find_stored(conn, |s| s.ssid == ssid) {
+    let (companies, others): (Vec<_>, Vec<_>) = stored_wifi(conn)
+        .into_iter()
+        .filter(|s| s.saved.ssid == ssid)
+        .partition(|s| s.saved.company.is_some());
+    // One password for everybody is not how such a network works. What is
+    // typed there would be saved as one, and tried on any access point with
+    // the same name.
+    let company = is_company(security) || !companies.is_empty();
+    let nothing_saved = companies.is_empty() && others.is_empty();
+    if company && (nothing_saved || !password.is_empty()) {
+        return Err("A company network needs a user name".into());
+    }
+    if let Some(mut st) = companies.into_iter().chain(others).next() {
         let hide = hidden && !is_hidden(&st.settings);
         if hide {
             st.settings
@@ -131,11 +155,20 @@ fn join_on(
         if hide || !password.is_empty() {
             update(conn, &st.path, &st.settings)?;
         }
-        return nm::activate_by_id(conn, &st.saved.id)
+        return nm::activate(conn, &st.path, stop)
             .map_err(|e| said_to_a_typed_password(e, password));
     }
 
-    let settings = new_connection(ssid, password, security, hidden)?;
+    add(
+        conn,
+        &new_connection(ssid, password, security, hidden)?,
+        stop,
+    )
+    .map_err(|e| said_to_a_typed_password(e, password))
+}
+
+/// Join a network that is not saved, and save it once it is up.
+fn add(conn: &Connection, settings: &Settings, stop: &AtomicBool) -> Result<(), String> {
     let device = nm::devices(conn)
         .into_iter()
         .find(|d| d.device_type == nm::DEVICE_TYPE_WIFI)
@@ -146,6 +179,9 @@ fn join_on(
     let options = HashMap::from([("persist", Value::from("volatile"))]);
 
     let states = DeviceStates::of(conn, &device)?;
+    if stop.load(Ordering::Relaxed) {
+        return Err(GIVEN_UP.into());
+    }
     let (stored, active, _): (
         OwnedObjectPath,
         OwnedObjectPath,
@@ -153,31 +189,66 @@ fn join_on(
     ) = nm::proxy(conn, nm::MANAGER_PATH, nm::IFACE_MANAGER)?
         .call(
             "AddAndActivateConnection2",
-            &(&settings, &device_path, &root, options),
+            &(settings, &device_path, &root, options),
         )
         .map_err(|e| nm::dbus_message(&e))?;
 
-    let up = until_up(conn, active.as_str(), states);
+    let up = until_up(conn, active.as_str(), states, stop);
     let connection = nm::proxy(conn, stored.as_str(), nm::IFACE_CONNECTION)?;
-    match up {
-        Ok(()) => {
-            let unchanged: HashMap<&str, HashMap<&str, Value>> = HashMap::new();
-            let options: HashMap<&str, Value> = HashMap::new();
-            connection
-                .call::<_, _, HashMap<String, OwnedValue>>(
-                    "Update2",
-                    &(unchanged, TO_DISK, options),
-                )
-                .map(|_| ())
-                .map_err(|e| format!("Connected, but it is not saved: {}", nm::dbus_message(&e)))
-        }
-        Err(e) => {
-            // One that is still trying. Any other is already gone, and then
-            // this says so to nobody.
-            let _ = connection.call::<_, _, ()>("Delete", &());
-            Err(said_to_a_typed_password(e, password))
-        }
+    if up.is_err() {
+        // One that is still trying. Any other is already gone, and then
+        // this says so to nobody.
+        let _ = connection.call::<_, _, ()>("Delete", &());
+        return up;
     }
+    let unchanged: HashMap<&str, HashMap<&str, Value>> = HashMap::new();
+    let options: HashMap<&str, Value> = HashMap::new();
+    connection
+        .call::<_, _, HashMap<String, OwnedValue>>("Update2", &(unchanged, TO_DISK, options))
+        .map(|_| ())
+        .map_err(|e| format!("Connected, but it is not saved: {}", nm::dbus_message(&e)))
+}
+
+/// Sign in to a company network. What it replaces ([`Company::replaces`]) goes
+/// only once the new one is up: a wrong password costs nobody the right one.
+/// It ends when `stop` is set.
+pub fn sign_in(company: &Company, stop: &AtomicBool) -> NmResult {
+    let login = posture_base_core::user::current().unwrap_or_default();
+    match dbus::system() {
+        Ok(conn) => sign_in_on(&conn, company, &login, stop).into(),
+        Err(e) => NmResult::Failure(e),
+    }
+}
+
+fn sign_in_on(
+    conn: &Connection,
+    company: &Company,
+    login: &str,
+    stop: &AtomicBool,
+) -> Result<(), String> {
+    let before: Vec<_> = stored_wifi(conn)
+        .into_iter()
+        .filter(|s| s.saved.ssid == company.ssid && company.replaces(&s.settings, login))
+        .collect();
+    let settings = company.connection(login, before.first().map(|b| &b.settings))?;
+    let since = now();
+    add(conn, &settings, stop).map_err(|e| company.why(e, since))?;
+    for before in before {
+        nm::proxy(conn, &before.path, nm::IFACE_CONNECTION)?
+            .call::<_, _, ()>("Delete", &())
+            .map_err(|e| {
+                let why = company.without_secrets(nm::dbus_message(&e));
+                format!("Connected, but the old sign-in is still saved: {why}")
+            })?;
+    }
+    Ok(())
+}
+
+/// Seconds since the epoch.
+pub(super) fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 fn is_hidden(settings: &Settings) -> bool {
@@ -252,6 +323,7 @@ pub(super) fn until_up(
     conn: &Connection,
     active: &str,
     mut states: DeviceStates,
+    stop: &AtomicBool,
 ) -> Result<(), String> {
     let deadline = Instant::now() + PATIENCE;
     let mut why = None;
@@ -266,6 +338,11 @@ pub(super) fn until_up(
                 return Err(why.map_or("Could not connect".into(), model::failure_text));
             }
             _ => {}
+        }
+        if stop.load(Ordering::Relaxed) {
+            // It may have come up or ended by itself since.
+            let _ = nm::deactivate(conn, active);
+            return Err(GIVEN_UP.into());
         }
         std::thread::sleep(LOOK_EVERY);
     }

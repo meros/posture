@@ -6,6 +6,7 @@
 //! machine to take one. `POSTURE_NET_FIXTURE=<name>` makes the section
 //! draw one of these instead, with every action turned into a no-op.
 
+use super::company::{Authority, Company};
 use super::model::{Activation, Details, Metered, SavedNetwork, Snapshot};
 use super::tailscale::{Peer, Status};
 use super::{ActiveConnection, ConnectivityState, NetworkInterface, VpnConnection, WifiNetwork};
@@ -63,6 +64,7 @@ fn base() -> Snapshot {
         }),
         connectivity: ConnectivityState::Full,
         portal_uri: Some("http://nmcheck.gnome.org/check_network_status.txt".into()),
+        iwd: false,
         networks: vec![
             wifi("Example 5G", 82, "WPA3", 5180, true, true),
             wifi("Example", 74, "WPA2", 2437, true, false),
@@ -77,18 +79,24 @@ fn base() -> Snapshot {
                 ssid: "Example 5G".into(),
                 autoconnect: true,
                 last_used: 1_790_400_000,
+                company: None,
+                unchecked: false,
             },
             SavedNetwork {
                 id: "Example".into(),
                 ssid: "Example".into(),
                 autoconnect: true,
                 last_used: 1_790_300_000,
+                company: None,
+                unchecked: false,
             },
             SavedNetwork {
                 id: "SJ Resenär".into(),
                 ssid: "SJ Resenär".into(),
                 autoconnect: false,
                 last_used: 1_780_000_000,
+                company: None,
+                unchecked: false,
             },
         ],
         vpns: vec![
@@ -141,6 +149,29 @@ pub fn snapshot(name: &str) -> Snapshot {
             s.networks[0].in_use = false;
             s.wifi_state = 30;
             s.wifi_reason = 8;
+        }
+        // A company's networks: one new, one saved that nobody checks.
+        "company" | "company-iwd" => {
+            s.iwd = name == "company-iwd";
+            let staff = wifi("Example Staff", 71, "WPA2 802.1X", 5220, false, false);
+            let guests = wifi("Example Guests", 58, "WPA2 802.1X", 5260, true, false);
+            s.networks.splice(1..1, [staff, guests]);
+            s.saved.insert(
+                1,
+                SavedNetwork {
+                    id: "Example Guests".into(),
+                    ssid: "Example Guests".into(),
+                    autoconnect: true,
+                    last_used: 1_790_350_000,
+                    company: Some(Company {
+                        ssid: "Example Guests".into(),
+                        user: "user".into(),
+                        authority: Authority::Unchecked,
+                        ..Default::default()
+                    }),
+                    unchecked: true,
+                },
+            );
         }
         "portal" => {
             s.active = ActiveConnection::Wifi {

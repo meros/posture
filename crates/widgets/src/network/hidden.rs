@@ -7,14 +7,16 @@ use std::rc::Rc;
 use gtk4::prelude::*;
 use gtk4::{Button, DropDown, Entry, PasswordEntry, Revealer, RevealerTransitionType, Spinner};
 
+use posture_devices::network::company::is_company;
 use posture_devices::network::model::{Failure, Snapshot};
 use posture_ui::ui;
 
-use super::wifi::{Ask, password_entry};
+use super::company::{CompanyFields, IN_IWD};
+use super::wifi::{Ask, on_escape, password_entry};
 
 /// The choices of Security, and the label each has on a listed network. A
 /// password's is WPA2's, which takes WPA3 as well (`network::join`).
-const SECURITY: [(&str, &str); 2] = [("Password", "WPA2"), ("Open", "")];
+const SECURITY: [(&str, &str); 3] = [("Password", "WPA2"), ("Open", ""), ("Company", "802.1X")];
 
 /// A network's name is at most this many bytes.
 const LONGEST_NAME: usize = 32;
@@ -27,6 +29,9 @@ pub struct HiddenForm {
     name: Entry,
     security: DropDown,
     password: PasswordEntry,
+    company: Rc<CompanyFields>,
+    /// iwd is in the supplicant's place.
+    iwd: Cell<bool>,
     note: gtk4::Label,
     spinner: Spinner,
     join: Button,
@@ -55,9 +60,33 @@ fn ask_for(name: &str, password: &str, security: &str, snap: &Snapshot) -> Optio
     })
 }
 
+/// A form's revealer, which scrolls the page once it is open: the form's end,
+/// with Join, may be below what the page shows.
+pub fn revealer_in_view() -> Revealer {
+    let form = ui::revealer(
+        RevealerTransitionType::SlideDown,
+        posture_tokens::motion::EXPAND,
+    );
+    form.connect_child_revealed_notify(|form| {
+        if form.is_child_revealed() {
+            // The page has the form's last size after the next layout.
+            let frames = Cell::new(0);
+            form.add_tick_callback(move |form, _| {
+                frames.set(frames.get() + 1);
+                if frames.get() < 3 {
+                    return gtk4::glib::ControlFlow::Continue;
+                }
+                show_whole(form);
+                gtk4::glib::ControlFlow::Break
+            });
+        }
+    });
+    form
+}
+
 /// Scroll the page around `form` as little as shows all of it, or its start
 /// when it is taller than the page.
-pub fn show_whole(form: &impl IsA<gtk4::Widget>) {
+fn show_whole(form: &impl IsA<gtk4::Widget>) {
     let Some(page) = form
         .ancestor(gtk4::ScrolledWindow::static_type())
         .and_downcast::<gtk4::ScrolledWindow>()
@@ -82,10 +111,7 @@ impl HiddenForm {
             ui::Size::Small,
         );
         let root = ui::vbox(0);
-        let form = ui::revealer(
-            RevealerTransitionType::SlideDown,
-            posture_tokens::motion::EXPAND,
-        );
+        let form = revealer_in_view();
         let card = ui::group(0);
         let fields = ui::vbox(4);
         ui::pad(&fields, 4);
@@ -100,6 +126,9 @@ impl HiddenForm {
         let password = password_entry();
         let password_field = ui::field("Password", &password).root;
         fields.append(&password_field);
+        let company = CompanyFields::new();
+        company.root.set_visible(false);
+        fields.append(&company.root);
 
         let note = ui::text("", ui::Text::Label, ui::Tone::Danger);
         note.set_xalign(0.0);
@@ -116,21 +145,6 @@ impl HiddenForm {
         end.append(&join);
         fields.append(&end);
         form.set_child(Some(&card));
-        // Its end, with Join, may be below what the page shows.
-        form.connect_child_revealed_notify(|form| {
-            if form.is_child_revealed() {
-                // The page has the form's last size after the next layout.
-                let frames = Cell::new(0);
-                form.add_tick_callback(move |form, _| {
-                    frames.set(frames.get() + 1);
-                    if frames.get() < 3 {
-                        return gtk4::glib::ControlFlow::Continue;
-                    }
-                    show_whole(form);
-                    gtk4::glib::ControlFlow::Break
-                });
-            }
-        });
         root.append(&form);
 
         let this = Rc::new(HiddenForm {
@@ -140,6 +154,8 @@ impl HiddenForm {
             name,
             security,
             password,
+            company,
+            iwd: Cell::new(false),
             note,
             spinner,
             join,
@@ -163,10 +179,12 @@ impl HiddenForm {
         this.password.connect_changed(move |_| check());
         {
             let check = with(HiddenForm::check);
-            let field = password_field.downgrade();
+            let (field, company) = (password_field.downgrade(), this.company.root.downgrade());
             this.security.connect_selected_notify(move |d| {
-                if let Some(field) = field.upgrade() {
-                    field.set_visible(!SECURITY[d.selected() as usize].1.is_empty());
+                let security = SECURITY[d.selected() as usize].1;
+                if let (Some(field), Some(company)) = (field.upgrade(), company.upgrade()) {
+                    field.set_visible(!security.is_empty() && !is_company(security));
+                    company.set_visible(is_company(security));
                 }
                 check();
             });
@@ -177,13 +195,18 @@ impl HiddenForm {
                 let Some(form) = weak.upgrade() else { return };
                 if !form.join.is_sensitive() {
                     // Enter in the name, with the password still to come.
-                    if !form.is_open() && form.password.text().is_empty() {
+                    if !form.is_open() && !form.is_company() && form.password.text().is_empty() {
                         form.password.grab_focus();
                     }
                     return;
                 }
                 let name = form.name.text();
-                match ask_for(&name, &form.password.text(), form.security(), &snap()) {
+                let wanted = if form.is_company() {
+                    form.ask_to_sign_in(&name, &snap())
+                } else {
+                    ask_for(&name, &form.password.text(), form.security(), &snap())
+                };
+                match wanted {
                     Some(a) => {
                         *form.asked.borrow_mut() = Some(name.into());
                         ask(a);
@@ -196,7 +219,9 @@ impl HiddenForm {
         this.join.connect_clicked(move |_| g());
         let g = go.clone();
         this.name.connect_activate(move |_| g());
-        this.password.connect_activate(move |_| go());
+        let g = go.clone();
+        this.password.connect_activate(move |_| g());
+        this.company.connect(Rc::new(with(HiddenForm::check)), go);
 
         let leave: Rc<dyn Fn()> = {
             let weak = Rc::downgrade(&this);
@@ -211,23 +236,17 @@ impl HiddenForm {
         };
         let l = leave.clone();
         cancel.connect_clicked(move |_| l());
-        // Before the panel, for which Escape is the way out of the page.
-        let keys = gtk4::EventControllerKey::new();
-        keys.connect_key_pressed(move |_, key, _, _| {
-            if key != gtk4::gdk::Key::Escape {
-                return gtk4::glib::Propagation::Proceed;
-            }
-            leave();
-            gtk4::glib::Propagation::Stop
-        });
-        fields.add_controller(keys);
+        on_escape(&fields, leave);
         // Nobody finds a password here that somebody left.
         let weak = Rc::downgrade(&this);
         this.root.connect_unmap(move |_| {
-            if let Some(form) = weak.upgrade()
-                && form.asked.borrow().is_none()
-            {
+            let Some(form) = weak.upgrade() else { return };
+            if form.asked.borrow().is_none() {
                 form.shut();
+            } else {
+                // The join has them; the rest is there if it fails.
+                form.password.set_text("");
+                form.company.forget_password();
             }
         });
         this.check();
@@ -238,15 +257,37 @@ impl HiddenForm {
         SECURITY[self.security.selected() as usize].1
     }
 
+    fn is_company(&self) -> bool {
+        is_company(self.security())
+    }
+
+    /// The sign-in for a name typed here; `None` for the network in use.
+    fn ask_to_sign_in(&self, name: &str, snap: &Snapshot) -> Option<Ask> {
+        let listed = snap.networks.iter().find(|n| n.ssid == name);
+        if listed.is_some_and(|n| n.in_use) {
+            return None;
+        }
+        let company = self.company.read(name, listed.is_none());
+        Some(Ask::Company(Box::new(company)))
+    }
+
     fn is_open(&self) -> bool {
         self.security().is_empty()
     }
 
     fn check(&self) {
         let name = self.name.text();
+        let missing = if !self.is_company() || name.is_empty() {
+            None
+        } else if self.iwd.get() {
+            Some(IN_IWD)
+        } else {
+            self.company.read(&name, true).missing()
+        };
         let ready = !name.is_empty()
             && name.len() <= LONGEST_NAME
-            && (self.is_open() || !self.password.text().is_empty())
+            && missing.is_none()
+            && (self.is_open() || self.is_company() || !self.password.text().is_empty())
             && self.asked.borrow().is_none();
         self.join.set_sensitive(ready);
         if name.len() > LONGEST_NAME {
@@ -255,7 +296,7 @@ impl HiddenForm {
                 ui::Tone::Danger,
             );
         } else if self.asked.borrow().is_none() {
-            self.say("", ui::Tone::Danger);
+            self.say(missing.unwrap_or_default(), ui::Tone::Muted);
         }
     }
 
@@ -277,6 +318,7 @@ impl HiddenForm {
         self.opener.set_visible(true);
         self.name.set_text("");
         self.password.set_text("");
+        self.company.clear();
         self.security.set_selected(0);
         self.busy(false);
         self.check();
@@ -297,6 +339,7 @@ impl HiddenForm {
             self.name.upcast_ref::<gtk4::Widget>(),
             self.security.upcast_ref(),
             self.password.upcast_ref(),
+            self.company.root.upcast_ref(),
         ] {
             field.set_sensitive(!busy);
         }
@@ -305,6 +348,7 @@ impl HiddenForm {
     /// Draw the join it asked for: how far it is, or why it failed. One that
     /// is up closes the form.
     pub fn update(&self, snap: &Snapshot, joining: Option<&str>, failure: Option<&Failure>) {
+        self.iwd.set(snap.iwd);
         let Some(asked) = self.asked.borrow().clone() else {
             return;
         };
@@ -313,7 +357,9 @@ impl HiddenForm {
             self.busy(false);
             self.check();
             self.say(&f.text, ui::Tone::Danger);
-            if f.needs_password && !self.is_open() {
+            if self.is_company() {
+                self.company.grab_focus();
+            } else if f.needs_password && !self.is_open() {
                 self.password.grab_focus();
             } else {
                 self.name.grab_focus();

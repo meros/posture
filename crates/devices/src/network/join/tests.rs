@@ -11,6 +11,9 @@ const DEVICE: &str = "/org/freedesktop/NetworkManager/Devices/1";
 const ACTIVE: &str = "/org/freedesktop/NetworkManager/ActiveConnection/1";
 const NEW: &str = "/org/freedesktop/NetworkManager/Settings/1";
 const SAVED: &str = "/org/freedesktop/NetworkManager/Settings/2";
+const OTHER: &str = "/org/freedesktop/NetworkManager/Settings/3";
+/// Nobody gives up.
+static GO: AtomicBool = AtomicBool::new(false);
 
 /// What the fake was asked, and how a join there ends.
 #[derive(Default)]
@@ -20,7 +23,9 @@ struct Asked {
     persist: Option<String>,
     /// The reason a join fails with, or it comes up.
     fails: Option<u32>,
-    saved: Option<Settings>,
+    saved: Vec<Settings>,
+    /// A join neither comes up nor fails.
+    hangs: bool,
 }
 
 type Shared = Arc<Mutex<Asked>>;
@@ -78,6 +83,11 @@ impl Manager {
         (path(NEW), path(ACTIVE), HashMap::new())
     }
 
+    fn deactivate_connection(&self, active: OwnedObjectPath) {
+        assert_eq!(active.as_str(), ACTIVE);
+        self.0.lock().unwrap().calls.push("deactivate".into());
+    }
+
     async fn activate_connection(
         &self,
         connection: OwnedObjectPath,
@@ -100,8 +110,8 @@ struct Stored(Shared);
 #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings")]
 impl Stored {
     fn list_connections(&self) -> Vec<OwnedObjectPath> {
-        let saved = self.0.lock().unwrap().saved.is_some();
-        saved.then(|| path(SAVED)).into_iter().collect()
+        let saved = self.0.lock().unwrap().saved.len();
+        [SAVED, OTHER][..saved].iter().map(|p| path(p)).collect()
     }
 }
 
@@ -136,7 +146,10 @@ struct Active(Shared);
 impl Active {
     #[zbus(property)]
     fn state(&self) -> u32 {
-        if self.0.lock().unwrap().fails.is_some() {
+        let asked = self.0.lock().unwrap();
+        if asked.hangs {
+            1
+        } else if asked.fails.is_some() {
             4
         } else {
             2
@@ -150,7 +163,7 @@ struct One(Shared, &'static str);
 impl One {
     fn get_settings(&self) -> Settings {
         let asked = self.0.lock().unwrap();
-        let saved = asked.saved.as_ref().unwrap();
+        let saved = &asked.saved[usize::from(self.1 == "other")];
         let copy = |v: &OwnedValue| v.try_clone().unwrap();
         saved
             .iter()
@@ -187,11 +200,11 @@ impl One {
 /// The fake, and a connection to it. The first has to stay.
 fn network_manager(
     fails: Option<u32>,
-    saved: Option<Settings>,
+    saved: impl IntoIterator<Item = Settings>,
 ) -> (Shared, Connection, Connection) {
     let shared: Shared = Arc::new(Mutex::new(Asked {
         fails,
-        saved,
+        saved: saved.into_iter().collect(),
         ..Default::default()
     }));
     let s = shared.clone();
@@ -207,6 +220,7 @@ fn network_manager(
             .and_then(|b| b.serve_at(ACTIVE, Active(s.clone())))
             .and_then(|b| b.serve_at(NEW, One(s.clone(), "new")))
             .and_then(|b| b.serve_at(SAVED, One(s.clone(), "saved")))
+            .and_then(|b| b.serve_at(OTHER, One(s.clone(), "other")))
             .unwrap()
             .build();
         let client = zbus::connection::Builder::unix_stream(b).p2p().build();
@@ -231,7 +245,7 @@ fn calls(shared: &Shared) -> Vec<String> {
 #[test]
 fn a_hidden_network_is_asked_for_by_name_and_kept_once_it_is_up() {
     let (asked, _server, conn) = network_manager(None, None);
-    join_on(&conn, "Attic", "hunter22", "WPA2", true).unwrap();
+    join_on(&conn, "Attic", "hunter22", "WPA2", true, &GO).unwrap();
     let s = sent(&asked);
     assert!(is_hidden(&s));
     let ssid = Vec::<u8>::try_from(s[WIRELESS]["ssid"].try_clone().unwrap()).unwrap();
@@ -249,11 +263,11 @@ fn a_hidden_network_is_asked_for_by_name_and_kept_once_it_is_up() {
 #[test]
 fn an_open_network_has_no_security_and_a_listed_one_is_not_hidden() {
     let (asked, _server, conn) = network_manager(None, None);
-    join_on(&conn, "Attic", "", "", true).unwrap();
+    join_on(&conn, "Attic", "", "", true, &GO).unwrap();
     let s = sent(&asked);
     assert!(is_hidden(&s) && !s.contains_key(SECURITY));
     assert!(!s[WIRELESS].contains_key("security"));
-    join_on(&conn, "Attic", "", "", false).unwrap();
+    join_on(&conn, "Attic", "", "", false, &GO).unwrap();
     assert!(!is_hidden(&sent(&asked)));
 }
 
@@ -264,7 +278,7 @@ fn a_join_that_fails_leaves_nothing_saved_and_says_why() {
         (53, "The network did not answer"),
     ] {
         let (asked, _server, conn) = network_manager(Some(reason), None);
-        let e = join_on(&conn, "Attic", "hunter22", "WPA2", true).unwrap_err();
+        let e = join_on(&conn, "Attic", "hunter22", "WPA2", true, &GO).unwrap_err();
         assert_eq!(e, words);
         assert_eq!(calls(&asked), ["add", "delete new"]);
     }
@@ -273,7 +287,7 @@ fn a_join_that_fails_leaves_nothing_saved_and_says_why() {
 #[test]
 fn a_password_too_short_is_said_before_anything_is_asked() {
     let (asked, _server, conn) = network_manager(None, None);
-    let e = join_on(&conn, "Attic", "hunter2", "WPA2", true).unwrap_err();
+    let e = join_on(&conn, "Attic", "hunter2", "WPA2", true, &GO).unwrap_err();
     assert_eq!(e, "The password has at least 8 characters");
     assert!(calls(&asked).is_empty());
 }
@@ -282,7 +296,7 @@ fn a_password_too_short_is_said_before_anything_is_asked() {
 fn a_saved_network_is_joined_and_not_saved_twice() {
     let saved = || Some(new_connection("Attic", "", "", false).unwrap());
     let (asked, _server, conn) = network_manager(None, saved());
-    join_on(&conn, "Attic", "hunter22", "WPA2", true).unwrap();
+    join_on(&conn, "Attic", "hunter22", "WPA2", true, &GO).unwrap();
     // It is hidden now, and has the password.
     let s = sent(&asked);
     assert!(is_hidden(&s));
@@ -292,7 +306,7 @@ fn a_saved_network_is_joined_and_not_saved_twice() {
 
     // Nothing new to say: only joined.
     let (asked, _server, conn) = network_manager(None, saved());
-    join_on(&conn, "Attic", "", "", false).unwrap();
+    join_on(&conn, "Attic", "", "", false, &GO).unwrap();
     assert_eq!(calls(&asked), [activate]);
 }
 
@@ -309,4 +323,117 @@ fn a_wpa3_join_carries_its_key() {
     is(&s, "key-mgmt", "none");
     is(&s, "wep-key0", "abcde");
     is(&of("OWE", ""), "key-mgmt", "owe");
+}
+
+fn company() -> Company {
+    Company {
+        ssid: "Campus".into(),
+        user: "ada@example.org".into(),
+        password: "sesame-41".into(),
+        server: "wifi.example.org".into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_company_network_is_never_saved_with_one_password_for_all() {
+    let (asked, _server, conn) = network_manager(None, None);
+    assert!(join_on(&conn, "Campus", "sesame-41", "WPA2 802.1X", false, &GO).is_err());
+    assert!(join_on(&conn, "Campus", "", "WPA2 802.1X", false, &GO).is_err());
+    assert!(calls(&asked).is_empty());
+
+    // Nor when an access point with its name asks for a password only.
+    let saved = company().connection("ada", None).ok();
+    let (asked, _server, conn) = network_manager(None, saved);
+    assert!(join_on(&conn, "Campus", "sesame-41", "WPA2", false, &GO).is_err());
+    assert!(calls(&asked).is_empty());
+    // The saved one is joined as it is.
+    join_on(&conn, "Campus", "", "WPA2 802.1X", false, &GO).unwrap();
+    assert_eq!(calls(&asked), [format!("activate {SAVED}")]);
+}
+
+#[test]
+fn a_sign_in_without_a_check_is_refused_before_anything_is_sent() {
+    let (asked, _server, conn) = network_manager(None, None);
+    let mut c = company();
+    c.server.clear();
+    assert!(sign_in_on(&conn, &c, "ada", &GO).is_err());
+    c = company();
+    c.authority = crate::network::company::Authority::File;
+    assert!(sign_in_on(&conn, &c, "ada", &GO).is_err());
+    assert!(calls(&asked).is_empty());
+    sign_in_on(&conn, &company(), "ada", &GO).unwrap();
+    assert_eq!(calls(&asked), ["add", "keep new 1"]);
+    let s = sent(&asked);
+    assert_eq!(text(&s, SECURITY, "key-mgmt").as_deref(), Some("wpa-eap"));
+}
+
+#[test]
+fn a_saved_sign_in_is_replaced_only_by_one_that_works() {
+    let saved = || company().connection("ada", None).ok();
+    let (asked, _server, conn) = network_manager(Some(53), saved());
+    assert!(sign_in_on(&conn, &company(), "ada", &GO).is_err());
+    assert_eq!(calls(&asked), ["add", "delete new"]);
+    let (asked, _server, conn) = network_manager(None, saved());
+    sign_in_on(&conn, &company(), "ada", &GO).unwrap();
+    assert_eq!(calls(&asked), ["add", "keep new 1", "delete saved"]);
+}
+
+#[test]
+fn a_sign_in_replaces_every_one_of_its_own_and_no_other() {
+    let mine = || company().connection("ada", None).ok().unwrap();
+    let for_all = || {
+        let c = Company {
+            everybody: true,
+            ..company()
+        };
+        c.connection("ada", None).ok().unwrap()
+    };
+    let deleted = |saved: Vec<Settings>| {
+        let (asked, _server, conn) = network_manager(None, saved);
+        sign_in_on(&conn, &company(), "ada", &GO).unwrap();
+        let calls = calls(&asked).into_iter();
+        calls
+            .filter(|c| c.starts_with("delete"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        deleted(vec![mine(), mine()]),
+        ["delete saved", "delete other"]
+    );
+    assert_eq!(deleted(vec![for_all(), mine()]), ["delete other"]);
+    let home = new_connection("Campus", "hunter22", "WPA2", false).unwrap();
+    assert_eq!(deleted(vec![home, mine()]), ["delete other"]);
+}
+
+#[test]
+fn a_password_is_not_put_beside_a_sign_in_whichever_was_saved_first() {
+    let home = new_connection("Campus", "hunter22", "WPA2", false).unwrap();
+    let own = company().connection("ada", None).ok().unwrap();
+    let (asked, _server, conn) = network_manager(None, [home, own]);
+    assert!(join_on(&conn, "Campus", "sesame-41", "WPA2", false, &GO).is_err());
+    assert!(calls(&asked).is_empty());
+}
+
+#[test]
+fn a_join_given_up_is_neither_begun_nor_kept() {
+    let given_up = AtomicBool::new(true);
+    let saved = company().connection("ada", None).ok();
+    let (asked, _server, conn) = network_manager(None, saved);
+    assert!(sign_in_on(&conn, &company(), "ada", &given_up).is_err());
+    assert!(calls(&asked).is_empty());
+
+    let (asked, _server, conn) = network_manager(None, None);
+    asked.lock().unwrap().hangs = true;
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            while calls(&asked).is_empty() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            stop.store(true, Ordering::Relaxed);
+        });
+        assert!(join_on(&conn, "Attic", "hunter22", "WPA2", true, &stop).is_err());
+    });
+    assert_eq!(calls(&asked), ["add", "deactivate", "delete new"]);
 }

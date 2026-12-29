@@ -17,6 +17,7 @@
 //! on a path that is idle except when the panel is open.
 
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 
 use super::join::{DeviceStates, until_up};
 use posture_base_core::dbus::{self, as_string};
@@ -53,10 +54,10 @@ pub const DEVICE_STATE_DISCONNECTED: u32 = 30;
 
 /// `NM_802_11_AP_SEC_*` bits, for turning an access point's flags into the
 /// short label the list draws.
-const AP_SEC_PAIR_WEP40: u32 = 0x1;
-const AP_SEC_PAIR_WEP104: u32 = 0x2;
 const AP_SEC_KEY_MGMT_PSK: u32 = 0x100;
 const AP_SEC_KEY_MGMT_802_1X: u32 = 0x200;
+/// `NM_802_11_AP_SEC_KEY_MGMT_EAP_SUITE_B_192`.
+const AP_SEC_KEY_MGMT_EAP_192: u32 = 0x2000;
 const AP_SEC_KEY_MGMT_SAE: u32 = 0x400;
 const AP_SEC_KEY_MGMT_OWE: u32 = 0x800;
 
@@ -132,7 +133,7 @@ pub fn security_label(flags: u32, wpa: u32, rsn: u32) -> String {
     }
     if rsn & AP_SEC_KEY_MGMT_SAE != 0 {
         parts.push("WPA3");
-    } else if rsn & (AP_SEC_KEY_MGMT_PSK | AP_SEC_KEY_MGMT_802_1X) != 0 {
+    } else if rsn & (AP_SEC_KEY_MGMT_PSK | AP_SEC_KEY_MGMT_802_1X | AP_SEC_KEY_MGMT_EAP_192) != 0 {
         parts.push("WPA2");
     }
     if rsn & AP_SEC_KEY_MGMT_OWE != 0 {
@@ -141,12 +142,16 @@ pub fn security_label(flags: u32, wpa: u32, rsn: u32) -> String {
     if (wpa | rsn) & AP_SEC_KEY_MGMT_802_1X != 0 {
         parts.push("802.1X");
     }
-    if parts.is_empty()
-        && flags & AP_FLAGS_PRIVACY != 0
-        && (wpa | rsn) & (AP_SEC_PAIR_WEP40 | AP_SEC_PAIR_WEP104) == 0
-    {
+    if (wpa | rsn) & (AP_SEC_KEY_MGMT_802_1X | AP_SEC_KEY_MGMT_EAP_192) == AP_SEC_KEY_MGMT_EAP_192 {
+        parts.push(super::company::ONLY_192);
+    }
+    if parts.is_empty() && wpa | rsn == 0 && flags & AP_FLAGS_PRIVACY != 0 {
         // Privacy set with no key management at all is the original WEP.
         parts.push("WEP");
+    }
+    if parts.is_empty() && wpa | rsn != 0 {
+        // A key management of a later day. It is not open, nor WEP.
+        parts.push("WPA2");
     }
 
     parts.join(" ")
@@ -316,13 +321,17 @@ pub fn activate_by_id(conn: &Connection, id: &str) -> Result<(), String> {
         .find(|(_, name, _)| name == id)
         .map(|(path, _, _)| path)
         .ok_or_else(|| format!("no connection named {id}"))?;
+    activate(conn, &path, &AtomicBool::new(false))
+}
 
+/// Bring up the stored connection at `path`, until `stop` is set.
+pub fn activate(conn: &Connection, path: &str, stop: &AtomicBool) -> Result<(), String> {
     let wifi_dev = devices(conn)
         .into_iter()
         .find(|d| d.device_type == DEVICE_TYPE_WIFI)
         .map(|d| d.path);
 
-    let target = ObjectPath::try_from(path.as_str()).map_err(|e| e.to_string())?;
+    let target = ObjectPath::try_from(path).map_err(|e| e.to_string())?;
     let root = ObjectPath::try_from("/").map_err(|e| e.to_string())?;
     let dev = match &wifi_dev {
         Some(p) => ObjectPath::try_from(p.as_str()).map_err(|e| e.to_string())?,
@@ -333,7 +342,7 @@ pub fn activate_by_id(conn: &Connection, id: &str) -> Result<(), String> {
     let active_path: OwnedObjectPath = proxy(conn, MANAGER_PATH, IFACE_MANAGER)?
         .call("ActivateConnection", &(&target, &dev, &root))
         .map_err(|e| dbus_message(&e))?;
-    until_up(conn, active_path.as_str(), states)
+    until_up(conn, active_path.as_str(), states, stop)
 }
 
 /// Deactivate whichever active connection carries this id.
@@ -342,8 +351,12 @@ pub fn deactivate_by_id(conn: &Connection, id: &str) -> Result<(), String> {
         .into_iter()
         .find(|path| prop::<String>(conn, path, IFACE_ACTIVE, "Id").as_deref() == Some(id))
         .ok_or_else(|| format!("{id} is not active"))?;
+    deactivate(conn, &active)
+}
 
-    let target = ObjectPath::try_from(active.as_str()).map_err(|e| e.to_string())?;
+/// End an active connection.
+pub fn deactivate(conn: &Connection, active: &str) -> Result<(), String> {
+    let target = ObjectPath::try_from(active).map_err(|e| e.to_string())?;
     proxy(conn, MANAGER_PATH, IFACE_MANAGER)?
         .call::<_, _, ()>("DeactivateConnection", &(&target,))
         .map_err(|e| dbus_message(&e))
@@ -394,6 +407,7 @@ pub fn dbus_message(error: &zbus::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::network::company::{is_beyond, is_company};
 
     #[test]
     fn an_open_network_has_no_security_label() {
@@ -435,5 +449,16 @@ mod tests {
     #[test]
     fn privacy_without_key_management_is_wep() {
         assert_eq!(security_label(AP_FLAGS_PRIVACY, 0, 0), "WEP");
+    }
+
+    #[test]
+    fn a_company_network_of_192_bits_is_one_and_not_wep() {
+        let label = security_label(AP_FLAGS_PRIVACY, 0, AP_SEC_KEY_MGMT_EAP_192);
+        assert_eq!(label, "WPA2 802.1X 192-bit");
+        assert!(is_company(&label) && is_beyond(&label));
+        // One that takes both is an ordinary one.
+        let both = AP_SEC_KEY_MGMT_EAP_192 | AP_SEC_KEY_MGMT_802_1X;
+        assert_eq!(security_label(AP_FLAGS_PRIVACY, 0, both), "WPA2 802.1X");
+        assert_eq!(security_label(AP_FLAGS_PRIVACY, 0, 0x4000), "WPA2");
     }
 }
