@@ -407,6 +407,12 @@ impl State {
         s.filled = Some(size);
     }
 
+    /// Whether the compositor shows YUV with these colours as they are: it can be told, or they are
+    /// what every driver takes YUV for that nobody says anything about.
+    pub fn shows(&self, c: Colours) -> bool {
+        self.representation(c).is_some() || (matches!(c.matrix, 5 | 6) && !c.full_range)
+    }
+
     fn representation(&self, c: Colours) -> Option<(crs::Coefficients, crs::Range)> {
         let matrix = match c.matrix {
             1 => crs::Coefficients::Bt709,
@@ -434,6 +440,7 @@ impl State {
         let Memory::Surface(surface) = picture.memory() else {
             return Ok((self.copied(screen, picture, info)?, None));
         };
+        let coded = (!picture.rgb).then_some(info.colours);
         let key = BufferKey {
             screen,
             generation: self.generation,
@@ -441,7 +448,7 @@ impl State {
         };
         if let Some(shown) = self.buffers.get_mut(&key) {
             shown.picture = Some(picture.clone());
-            return Ok((shown.buffer.clone(), Some(info.colours)));
+            return Ok((shown.buffer.clone(), coded));
         }
         let d = picture.dmabuf()?;
         if !self.takes(d.fourcc, d.modifier) {
@@ -469,7 +476,7 @@ impl State {
             picture: Some(picture.clone()),
         };
         self.buffers.insert(key, shown);
-        Ok((buffer, Some(info.colours)))
+        Ok((buffer, coded))
     }
 
     /// A copy in shared memory, in RGB: for a picture that the processor decoded, or a compositor

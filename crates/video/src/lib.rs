@@ -70,6 +70,8 @@ pub enum Wanted {
 struct Player {
     options: Options,
     card: Option<PathBuf>,
+    /// The card cannot make RGB of its pictures.
+    as_coded: bool,
     decoder: Option<Decoder>,
     /// Kept for [`Player::status`] while there is no decoder.
     info: Option<Info>,
@@ -153,6 +155,7 @@ pub fn run(options: Options) -> Result<(), String> {
     let mut player = Player {
         options,
         card,
+        as_coded: false,
         decoder: None,
         info: None,
         shown: None,
@@ -211,10 +214,25 @@ impl Player {
                 }
                 Err(why) => return Err(why),
             };
-            if self.info.as_ref() != Some(decoder.info()) {
-                log::info!("{:?}", decoder.info());
+            let info = decoder.info().clone();
+            let first = if info.hardware && !self.as_coded && !desktop.state.shows(info.colours) {
+                match decoder.use_rgb(first) {
+                    Ok(first) => first,
+                    Err(why) => {
+                        log::warn!(
+                            "the colours may be a little off: the compositor cannot be told how they are coded, and the graphics card does not change them ({why})"
+                        );
+                        self.as_coded = true;
+                        continue;
+                    }
+                }
+            } else {
+                first
+            };
+            if self.info.as_ref() != Some(&info) {
+                log::info!("{info:?}, in RGB: {}", first.rgb);
             }
-            self.info = Some(decoder.info().clone());
+            self.info = Some(info);
             self.decoder = Some(decoder);
             desktop.state.new_decoder();
             self.next = Some(Rc::new(first));

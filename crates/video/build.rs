@@ -7,6 +7,7 @@ fn main() {
     for (lib, least) in [
         ("libavformat", "60"),
         ("libavcodec", "60"),
+        ("libavfilter", "9"),
         ("libavutil", "58"),
         ("libswscale", "7"),
         ("libva", "1.0"),
@@ -28,6 +29,8 @@ fn main() {
              |avformat_(open_input|find_stream_info|close_input|alloc_context)\
              |avcodec_(alloc_context3|free_context|open2|send_packet|receive_frame|send_frame|receive_packet|flush_buffers\
              |parameters_to_context|find_decoder|find_decoder_by_name|find_encoder|get_hw_config|get_name|get_hw_frames_parameters)\
+             |avfilter_(graph_alloc|graph_free|graph_alloc_filter|graph_config|get_by_name|init_str|link)\
+             |av_(buffersrc_parameters_alloc|buffersrc_parameters_set|buffersrc_add_frame|buffersink_get_frame|free)\
              |sws_(getContext|scale|freeContext|getCoefficients|setColorspaceDetails)\
              |vaSyncSurface",
         )

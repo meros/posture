@@ -17,6 +17,10 @@ flowchart LR
 
 - **No drawing of its own.** The player has no EGL and no RGB. The compositor scales and crops
   (`wp_viewporter`) and converts the colours, which the player names with `wp_color_representation`.
+- **The right colours everywhere.** sway's usual renderer cannot be told how a video's colours are coded,
+  and would show HD video with the wrong reds and greens. There the card's video unit makes RGB of each
+  picture first. The picture stays on the card; it costs about 10 ms/s and 10 MB more at 1080p, 30/s, and
+  no time of the 3D engine.
 - **One decoder for all screens.** Each screen has a surface and shows the same pictures.
 - **No wake-up without a picture.** The next picture goes out when the compositor asked for one and it
   is due. One that nobody can see is not asked for, so the player then sleeps. After ten seconds the

@@ -22,6 +22,11 @@ if [ -z "${PSTR_SESSION:-}" ]; then
 fi
 . "$(dirname "$0")/private-session.sh"
 
+# One run at a time: the user managers of two would share a control group, and
+# the one that stops its player would end the other's.
+exec 9>"/tmp/pstr-video-wallpaper-$UID.lock"
+flock 9
+
 BIN="${POSTURE_BIN:-target/debug/posture}" KEEP=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -63,6 +68,8 @@ keep() { [ -z "$KEEP" ] || { mkdir -p "$KEEP"; "$GRIM_BIN" "$KEEP/$1.png"; }; }
 says() { printf status | timeout 2 "$SOCAT_BIN" -t 2 - "UNIX-CONNECT:$SOCK" 2>/dev/null | sed -n "s/.*\"$1\":\"\{0,1\}\([^,}\"]*\).*/\1/p"; }
 # How often the player has gone to sleep, all threads together.
 sleeps() { cat /proc/"$(unit MainPID)"/task/*/status | awk '/^voluntary/ { n += $2 } END { print n + 0 }'; }
+# Never 0, which stands for this script and all that it started.
+crash() { [ "${1:-0}" -gt 1 ] && kill -SEGV "$1"; }
 panel() { env "$@" "$BIN" >>"$W/panel.log" 2>&1 & PANEL=$!; }
 unpanel() { kill "$PANEL"; wait "$PANEL" 2>/dev/null; }
 
@@ -137,7 +144,7 @@ ok "$(unit MainPID)" "$pid" "a restarted shell leaves it alone"
 "$BIN" settings set look.video_speed 2
 ok "$(until_is 2.0 says speed)" 2.0 "a new speed reaches it"
 ok "$(unit MainPID)" "$pid" "without a restart"
-kill -SEGV "$pid"
+crash "$pid"
 ok "$(until_is blue colour)" blue "it comes back after a crash"
 ok "$(until_is 2.0 says speed)" 2.0 "at the speed set"
 unpanel
@@ -155,7 +162,7 @@ ok "$(until_is false says decoding)" false "its decoder goes"
 ok "$(colour)" blue "and its picture stays"
 before="$(sleeps)"; sleep 5
 ok "$(($(sleeps) - before))" 0 "it does not wake once in five seconds"
-kill -SEGV "$(unit MainPID)"
+crash "$(unit MainPID)"
 sleep 3
 ok "$(until_is pause says state)" pause "a crash does not start it again"
 ok "$(until_is blue colour)" blue "with its picture there"
@@ -173,7 +180,18 @@ ok "$(until_is blue colour)" blue "it plays"
 still="$("$BIN" settings get wallpaper.path)"
 "${FFMPEG_BIN:-ffmpeg}" -v error -i "$still" -frames:v 1 -vf scale=1:1 -f rawvideo -pix_fmt rgb24 - | od -An -tu1 | grep -qE '^ +[0-9] +[0-9] +25[0-9]'
 ok $? 0 "its still is its first picture"
+# In HD, whose colours are coded another way than those of a small video: sway
+# takes every video for a small one, so the player has to see to it.
+exact() { "$GRIM_BIN" -g "200,100 1x1" -t ppm - 2>/dev/null | tail -c 3 | od -An -tu1; }
+near() { echo "$1 $2" | awk '{ for (i = 1; i <= 3; i++) { d = $i - $(i + 3); if (d > 8 || d < -8) { print "off by " d; exit } } print "right" }'; }
+"${FFMPEG_BIN:-ffmpeg}" -v error -f lavfi -i "color=0xc03030:s=1280x720:r=30:d=2" -vf scale=out_color_matrix=bt709:out_range=tv \
+  -pix_fmt yuv420p -colorspace bt709 -color_range tv "$W/hd.mp4"
+"$BIN" settings set wallpaper.path "$W/hd.mp4"
+until_is red_enough eval 'set -- $(exact); [ "${1:-0}" -gt 150 ] && echo red_enough' >/dev/null
+sleep 1
+ok "$(near "$(exact)" "192 48 48")" right "the colours of an HD video are right"
 echo no video > "$W/notes.mp4"
+still="$("$BIN" settings get wallpaper.path)"
 "$BIN" settings set wallpaper.path "$W/notes.mp4" 2>/dev/null
 ok $? 2 "a file with no video is refused"
 ok "$("$BIN" settings get wallpaper.path)" "$still" "and the choice stays"
@@ -185,6 +203,6 @@ ok "$others" 0 "no other unit was started"
 if [ "$failed" = 1 ]; then
   systemctl --user list-units --all --plain --no-legend "*.service" "*.timer" "*.socket"
   echo "--- panel"; grep -i wallpaper "$W/panel.log" | tail -40
-  echo "--- systemd"; tail -20 "$W/systemd.log"
+  echo "--- systemd"; tail -${PSTR_LOG_LINES:-20} "$W/systemd.log"
 fi
 exit "$failed"

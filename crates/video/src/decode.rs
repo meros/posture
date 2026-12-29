@@ -112,6 +112,8 @@ pub struct Picture {
     frame: *mut ffi::AVFrame,
     /// Since the start of the first round, at the file's own speed.
     pub at: Duration,
+    /// Its colours are plain RGB, whatever the file has.
+    pub rgb: bool,
 }
 
 impl Drop for Picture {
@@ -119,6 +121,115 @@ impl Drop for Picture {
         // SAFETY: made by `av_frame_alloc`, and only this owns it.
         unsafe { ffi::av_frame_free(&mut self.frame) };
     }
+}
+
+/// The card's own unit for this makes RGB of its pictures, for a compositor that cannot be told how
+/// the colours of a video are coded. The pictures stay on the card.
+struct ToRgb {
+    graph: *mut ffi::AVFilterGraph,
+    from: *mut ffi::AVFilterContext,
+    to: *mut ffi::AVFilterContext,
+    /// The decoder's surfaces that it was made for.
+    surfaces: *const u8,
+}
+
+impl Drop for ToRgb {
+    fn drop(&mut self) {
+        // SAFETY: made by FFmpeg, and only this owns it with all that is in it.
+        unsafe { ffi::avfilter_graph_free(&mut self.graph) };
+    }
+}
+
+impl ToRgb {
+    /// For pictures like `frame`, which is in a surface.
+    fn new(frame: &ffi::AVFrame) -> Result<ToRgb, String> {
+        // Not every driver makes both.
+        ToRgb::with(frame, c"format=bgr0:out_range=full")
+            .or_else(|_| ToRgb::with(frame, c"format=bgra:out_range=full"))
+    }
+
+    fn with(frame: &ffi::AVFrame, format: &CStr) -> Result<ToRgb, String> {
+        // SAFETY: every pointer comes from FFmpeg and is checked before use; the graph is freed
+        // with `made`, and it owns its filters.
+        unsafe {
+            let graph = ffi::avfilter_graph_alloc();
+            let mut made = ToRgb {
+                graph,
+                from: ptr::null_mut(),
+                to: ptr::null_mut(),
+                surfaces: surfaces(frame),
+            };
+            let add = |name: &CStr| {
+                let filter = ffi::avfilter_get_by_name(name.as_ptr());
+                let at = if filter.is_null() || graph.is_null() {
+                    ptr::null_mut()
+                } else {
+                    ffi::avfilter_graph_alloc_filter(graph, filter, name.as_ptr())
+                };
+                if at.is_null() {
+                    Err(format!("this FFmpeg has no {}", name.to_string_lossy()))
+                } else {
+                    Ok(at)
+                }
+            };
+            let (from, scale, to) = (add(c"buffer")?, add(c"scale_vaapi")?, add(c"buffersink")?);
+            let like = ffi::av_buffersrc_parameters_alloc();
+            if like.is_null() {
+                return Err("no memory".to_string());
+            }
+            (*like).format = frame.format;
+            (*like).width = frame.width;
+            (*like).height = frame.height;
+            ((*like).time_base.num, (*like).time_base.den) = (1, 1000);
+            (*like).hw_frames_ctx = frame.hw_frames_ctx;
+            let set = ffi::av_buffersrc_parameters_set(from, like);
+            ffi::av_free(like.cast());
+            check("take the card's pictures", set)?;
+            (*scale).extra_hw_frames = HELD;
+            for (filter, how) in [(from, None), (scale, Some(format)), (to, None)] {
+                let how = how.map_or(ptr::null(), CStr::as_ptr);
+                check("set the colours up", ffi::avfilter_init_str(filter, how))?;
+            }
+            check("set the colours up", ffi::avfilter_link(from, 0, scale, 0))?;
+            check("set the colours up", ffi::avfilter_link(scale, 0, to, 0))?;
+            check(
+                "set the colours up",
+                ffi::avfilter_graph_config(graph, ptr::null_mut()),
+            )?;
+            (made.from, made.to) = (from, to);
+            Ok(made)
+        }
+    }
+
+    fn convert(&self, picture: Picture) -> Result<Picture, String> {
+        // SAFETY: the filters live as long as self. The source takes over what the frame refers to.
+        unsafe {
+            let c = picture.colours();
+            let f = &mut *picture.frame;
+            // A guess where the file says nothing, which the card would make its own way.
+            (f.colorspace, f.color_primaries, f.color_trc) = (c.matrix, c.primaries, c.transfer);
+            check(
+                "change the colours",
+                ffi::av_buffersrc_add_frame(self.from, picture.frame),
+            )?;
+            let done = Picture {
+                frame: ffi::av_frame_alloc(),
+                at: picture.at,
+                rgb: true,
+            };
+            check(
+                "change the colours",
+                ffi::av_buffersink_get_frame(self.to, done.frame),
+            )?;
+            Ok(done)
+        }
+    }
+}
+
+/// Says which set of surfaces `frame` is from.
+fn surfaces(frame: &ffi::AVFrame) -> *const u8 {
+    // SAFETY: null, or a reference that lives as long as the frame.
+    unsafe { frame.hw_frames_ctx.as_ref() }.map_or(ptr::null(), |r| r.data)
 }
 
 /// The dmabuf behind a surface.
@@ -361,6 +472,8 @@ impl Dmabuf {
             .collect::<Result<Vec<_>, _>>()?;
         let layers = &d.layers[..d.nb_layers as usize];
         let fourcc = match layers {
+            // The card's RGB has a byte that it may not fill: nothing of a video is see-through.
+            [one] if one.format == fourcc(b"AR24") => fourcc(b"XR24"),
             [one] => one.format,
             // The brightness and the colour apart: 8 bits each, or 16.
             [y, _] if y.format == fourcc(b"R8  ") => NV12,
@@ -411,6 +524,9 @@ pub struct Decoder {
     drained: bool,
     /// Pictures of this round, to notice a file that has none.
     given: u64,
+    /// [`Decoder::use_rgb`] was asked for.
+    rgb: bool,
+    to_rgb: Option<ToRgb>,
 }
 
 impl Drop for Decoder {
@@ -495,6 +611,8 @@ impl Decoder {
             first: None,
             drained: false,
             given: 0,
+            rgb: false,
+            to_rgb: None,
         };
         // SAFETY: every pointer comes from FFmpeg and is checked before use; `d` frees what was
         // made when a step fails.
@@ -629,6 +747,7 @@ impl Decoder {
             let mut picture = Picture {
                 frame: ffi::av_frame_alloc(),
                 at: Duration::ZERO,
+                rgb: false,
             };
             loop {
                 let got = ffi::avcodec_receive_frame(self.codec, picture.frame);
@@ -636,7 +755,7 @@ impl Decoder {
                     self.given += 1;
                     picture.at = self.time_of(&*picture.frame);
                     self.look_at(&picture);
-                    return Ok(picture);
+                    return self.coloured(picture);
                 }
                 if got == EOF {
                     self.start_again()?;
@@ -647,6 +766,25 @@ impl Decoder {
                 }
             }
         }
+    }
+
+    /// From here on the card gives its pictures in RGB. `picture` is the last one before.
+    pub fn use_rgb(&mut self, picture: Picture) -> Result<Picture, String> {
+        self.rgb = true;
+        self.coloured(picture)
+    }
+
+    fn coloured(&mut self, picture: Picture) -> Result<Picture, String> {
+        if !self.rgb || !matches!(picture.memory(), Memory::Surface(_)) {
+            return Ok(picture);
+        }
+        // SAFETY: the frame is valid as long as the picture.
+        let frame = unsafe { &*picture.frame };
+        let to_rgb = match self.to_rgb.take() {
+            Some(t) if t.surfaces == surfaces(frame) => t,
+            _ => ToRgb::new(frame)?,
+        };
+        self.to_rgb.insert(to_rgb).convert(picture)
     }
 
     /// Give the decoder the next piece of the file.
