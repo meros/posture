@@ -434,7 +434,7 @@ fn a_marked_row_stands_as_an_unmarked_one() {
 #[test]
 fn a_marks_press_puts_the_systems_value_back() {
     posture_ui::gtk_test::run("settings mark press", || {
-        const KEY: &str = "idle.dim_after_s";
+        const KEY: &str = "idle.lock_after_s";
         let system = posture_model::store::Settings::default();
         let section = SettingsSection::new();
         section.show("idle");
