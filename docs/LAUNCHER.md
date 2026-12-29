@@ -57,7 +57,29 @@ between workspaces.
 
 `>` runs the rest of the line in your `$SHELL`. `Enter` hands it to the compositor, so what you start
 keeps running after the launcher closes. `Ctrl+Enter` keeps the launcher open and shows the output
-there; `Ctrl+C`, `Esc` or editing the line stops the command.
+there; `Ctrl+C`, `Esc` or editing the line stops the command. Both run it in your home folder, with the
+`PATH` your compositor was started with.
+
+The list under the line completes the word at the cursor, also in the middle of a line:
+
+- The first word is a command: a program on that `PATH`, or one the shell has built in. So is the word
+  after `|`, `;`, `&&`, `sudo`, `env`, `exec` and the like.
+- Every other word is a file or a folder. After `cd` only folders are listed. A relative path counts from
+  your home folder, or from the folder of a `cd folder &&` before it.
+- `~`, `$HOME` and other variables are read as the shell reads them, and stay as you typed them.
+- Hidden files are listed once the name starts with a dot. Upper and lower case only matter when both
+  give a match.
+- Names with spaces, quotes or other special characters are written so that the shell reads the same name.
+
+`Tab` writes as much as all matches have in common, then goes through them. `Enter` on a chosen match
+takes it and does not run the line. The grey text after the cursor is what `Right` adds.
+
+Nothing you type is run to complete it: a word with `$(…)` in it gets no matches. A folder that does not
+answer, such as a network drive that is away, gives none either, and does not hold up the launcher.
+Aliases are not offered, because a shell that runs one command does not know them.
+
+On an empty line you see the commands you ran from here since you logged in, the last one first. They are
+kept in memory only, and the history of your shell is not read: both can hold secrets.
 
 ## Keys
 
@@ -66,12 +88,14 @@ there; `Ctrl+C`, `Esc` or editing the line stops the command.
 | `Up`, `Down`, or `Ctrl+P`, `Ctrl+N` | Move through the results |
 | `Enter` | Open, run or switch the selected row |
 | `Alt+1` to `Alt+9` | Pick a row by its number |
-| `Right`, with the cursor at the end of the text | More for the selected row: its windows, a duration, a slider |
-| `Tab` | The windows of the selected app. After `>`, accept the suggested command |
+| `Right`, with the cursor at the end of the text | More for the selected row: its windows, a duration, a slider. After `>`, take the grey text |
+| `Tab`, `Shift+Tab` | The windows of the selected app. After `>`, complete the word, then go through the matches |
+| `Up` on an empty line after `>` | The command before |
+| `Ctrl+Enter` after `>` | Run the command and show its output here |
 | `Shift+Enter` | Open the selected setting in the settings. In the calculator, copy and close |
 | `Ctrl+,` | Open the settings |
 | `F6` | Put the cursor back in the field from inside a page |
-| `Esc` | Go back one step, then close |
+| `Esc` | Close the list of matches after `>`, go back one step, then close |
 
 ## Where the results come from
 
@@ -86,7 +110,7 @@ Posture finds most results without help from another program:
   functions; it is never run as code.
 
 The rest comes from [elephant](https://github.com/abenz1267/elephant), the search daemon behind the
-Walker launcher. It is optional. When it runs, it adds commands on your `PATH`, clipboard matches,
+Walker launcher. It is optional. When it runs, it adds clipboard matches,
 app actions, web search, files, bookmarks, emoji, and unit and currency conversion. Without it those
 rows are absent, and "Search the web" opens DuckDuckGo in your browser. Posture's own clipboard
 history is the page `:clip`. It works without elephant and stays in memory, while elephant keeps a

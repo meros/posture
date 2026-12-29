@@ -124,7 +124,7 @@ impl Results {
         let is_quake_prefix = text.starts_with('>');
 
         if is_quake_prefix || cards.phase_ctrl.phase() == Phase::QuakeCurtain {
-            cards.quake.update(snap);
+            cards.quake.follow();
         }
         if is_calc_prefix
             || signals.natural_calc

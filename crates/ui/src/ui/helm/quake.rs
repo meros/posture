@@ -1,24 +1,26 @@
-//! Flush-top QuakeCurtain shell runner chrome for Aperture Phase V3 (Phase 4).
+//! The command card (`>`): a card that hangs from the top of the screen, as
+//! wide as it, at most 40 % of its height, with round corners at its foot
+//! only (`Card::FlushTop`).
 //!
-//! Full-width (`100vw`), flush-top (`top: 0`, `Card::FlushTop` -> `[0, 0, R, R]`
-//! per-corner glass radii) curtain capped at `40vh`:
-//! - Top header band (`52 px`) where `#viewfinder` docks seamlessly without
-//!   overlapping glass outlines.
-//! - Split interior: `72%` unwrapped monospace live stdout/stderr stream well
-//!   with `$ cmd` + `Tab` ghost completion bar and live exit/running badge,
-//!   plus `28%` right history/runner shard rail (`Alt+1..5`).
+//! The field docks into its header. Below it stands either a list, of what
+//! can complete the line or of earlier commands, or what a command that runs
+//! here writes. A line of keys is at its foot.
 
+use gtk4::accessible::{Property, State};
+use gtk4::pango;
 use gtk4::prelude::*;
 
+use super::search_sheet::{HintLine, MedallionTone, hint_line, search_list, search_medallion};
 use super::viewfinder::alt_keycap;
 use crate::ui::card::{self, Card};
-use crate::ui::class::{swap, toggle};
-use crate::ui::text::{Tone, overline};
-use crate::ui::{hbox, separator, vbox};
+use crate::ui::class::swap;
+use crate::ui::text::{Text, Tone, text};
+use crate::ui::{hbox, row, set_instant, set_selected, vbox};
 
-/// Live execution state shown in the QuakeCurtain stream header badge.
+/// How the command that runs here is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QuakeStatus {
+    /// None has run for this line: nothing is said.
     Idle,
     Running,
     Success,
@@ -28,37 +30,31 @@ pub enum QuakeStatus {
 
 const STATUS_CLASSES: [&str; 4] = ["running", "ok", "failed", "stopped"];
 
-/// Flush-top QuakeCurtain (`Card::FlushTop`) mounted in `SpatialStage`.
 #[derive(Clone)]
 pub struct QuakeCurtainCard {
     pub root: gtk4::Box,
-    pub header_band: gtk4::Box,
-    pub body: gtk4::Box,
-    pub stream_pane: gtk4::Box,
-    pub prompt_cmd: gtk4::Label,
-    pub prompt_ghost: gtk4::Label,
-    pub prompt_tab: gtk4::Label,
-    pub status_badge: gtk4::Label,
-    pub scroller: gtk4::ScrolledWindow,
-    pub text_view: gtk4::TextView,
+    /// The rows ([`quake_row`]).
+    pub list: gtk4::Box,
+    pub list_scroller: gtk4::ScrolledWindow,
+    list_pane: gtk4::Overlay,
+    note: gtk4::Label,
+    pub output: gtk4::ScrolledWindow,
     pub buffer: gtk4::TextBuffer,
     pub stderr_tag: gtk4::TextTag,
     pub meta_tag: gtk4::TextTag,
-    pub rail_pane: gtk4::Box,
-    pub shards_box: gtk4::Box,
-    pub footer: gtk4::Label,
+    pub status_badge: gtk4::Label,
+    pub keys: HintLine,
 }
 
-/// One history or runner shard row in the right `28%` rail (`Alt+1..5`).
+/// One row of the list. It is filled again for another line, not built again.
 #[derive(Clone)]
-pub struct QuakeShard {
+pub struct QuakeRow {
     pub root: gtk4::Box,
-    pub keycap: gtk4::Label,
-    pub cmd: gtk4::Label,
-    pub meta: gtk4::Label,
+    icon: gtk4::Label,
+    title: gtk4::Label,
+    note: gtk4::Label,
 }
 
-/// Construct the flush-top QuakeCurtain (`Card::FlushTop`, `[0, 0, R, R]` radii).
 pub fn quake_curtain() -> QuakeCurtainCard {
     let root = vbox(0);
     root.set_widget_name("quake-curtain");
@@ -66,60 +62,34 @@ pub fn quake_curtain() -> QuakeCurtainCard {
     root.add_css_class("ui-quake");
     root.set_overflow(gtk4::Overflow::Hidden);
 
-    // Reserved top band matching `#viewfinder` (`52 px`) so `#viewfinder` docks
-    // cleanly at `top: 0` above a subtle hairline divider.
+    // The field stands here, over the card.
     let header_band = hbox(0);
     header_band.add_css_class("ui-quake-header");
     header_band.set_hexpand(true);
 
-    let body = hbox(4);
+    let body = vbox(2);
     body.add_css_class("ui-quake-body");
     body.set_hexpand(true);
     body.set_vexpand(true);
 
-    // ── Left 72%: Live monospace stdout/stderr stream pane ──
-    let stream_pane = vbox(2);
-    stream_pane.add_css_class("ui-quake-stream-pane");
-    stream_pane.set_hexpand(true);
-    stream_pane.set_vexpand(true);
+    let list = vbox(1);
+    list.set_halign(gtk4::Align::Start);
+    list.set_accessible_role(gtk4::AccessibleRole::ListBox);
+    list.update_property(&[Property::Label("Suggestions")]);
+    let list_scroller = gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .vscrollbar_policy(gtk4::PolicyType::External)
+        .vexpand(true)
+        .child(&list)
+        .build();
+    let list_pane = search_list(&list_scroller);
+    list_pane.set_vexpand(true);
 
-    let prompt_bar = hbox(2);
-    prompt_bar.add_css_class("ui-quake-prompt");
-    prompt_bar.set_valign(gtk4::Align::Center);
-
-    let sigil = gtk4::Label::new(Some("$"));
-    sigil.add_css_class("ui-quake-sigil");
-
-    let cmd_join = hbox(0);
-    let prompt_cmd = gtk4::Label::new(Some(""));
-    prompt_cmd.add_css_class("ui-quake-cmd");
-    prompt_cmd.set_xalign(0.0);
-    prompt_cmd.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-
-    let prompt_ghost = gtk4::Label::new(None);
-    prompt_ghost.add_css_class("ui-quake-ghost");
-    prompt_ghost.set_xalign(0.0);
-    prompt_ghost.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-    prompt_ghost.set_visible(false);
-    cmd_join.append(&prompt_cmd);
-    cmd_join.append(&prompt_ghost);
-
-    let prompt_tab = gtk4::Label::new(Some("Tab"));
-    prompt_tab.add_css_class("ui-quake-tab-cap");
-    prompt_tab.set_visible(false);
-
-    let spacer = hbox(0);
-    spacer.set_hexpand(true);
-
-    let status_badge = gtk4::Label::new(Some("Ready"));
-    status_badge.add_css_class("ui-quake-status");
-    status_badge.set_valign(gtk4::Align::Center);
-
-    prompt_bar.append(&sigil);
-    prompt_bar.append(&cmd_join);
-    prompt_bar.append(&prompt_tab);
-    prompt_bar.append(&spacer);
-    prompt_bar.append(&status_badge);
+    let note = text("", Text::Body, Tone::Faint);
+    note.set_xalign(0.5);
+    note.set_vexpand(true);
+    note.set_valign(gtk4::Align::Center);
+    note.set_visible(false);
 
     let buffer = gtk4::TextBuffer::new(None);
     let stderr_tag = buffer
@@ -128,7 +98,6 @@ pub fn quake_curtain() -> QuakeCurtainCard {
     let meta_tag = buffer
         .create_tag(Some("meta"), &[])
         .expect("create meta text tag");
-
     let text_view = gtk4::TextView::builder()
         .buffer(&buffer)
         .editable(false)
@@ -140,88 +109,50 @@ pub fn quake_curtain() -> QuakeCurtainCard {
         .vexpand(true)
         .build();
     text_view.add_css_class("ui-quake-view");
-
-    let scroller = gtk4::ScrolledWindow::builder()
+    text_view.update_property(&[Property::Label("Output")]);
+    let output = gtk4::ScrolledWindow::builder()
         .hscrollbar_policy(gtk4::PolicyType::Automatic)
         .vscrollbar_policy(gtk4::PolicyType::Automatic)
-        .propagate_natural_width(false)
-        .propagate_natural_height(false)
         .hexpand(true)
         .vexpand(true)
         .min_content_height(0)
         .child(&text_view)
         .build();
-    scroller.add_css_class("ui-quake-scroll");
+    output.add_css_class("ui-quake-scroll");
+    output.set_visible(false);
 
-    let footer = gtk4::Label::new(Some(
-        "Enter exec · Ctrl+Enter stream · Ctrl+C stop · Tab complete · Alt+1..5 history",
-    ));
-    footer.add_css_class("ui-quake-footer");
-    footer.set_xalign(0.0);
-    footer.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    let status_badge = gtk4::Label::new(None);
+    status_badge.add_css_class("ui-quake-status");
+    status_badge.set_valign(gtk4::Align::Center);
+    status_badge.set_visible(false);
+    let keys = hint_line();
+    keys.root.append(&status_badge);
 
-    stream_pane.append(&prompt_bar);
-    stream_pane.append(&scroller);
-    stream_pane.append(&footer);
-
-    // ── Vertical hairline divider ──
-    let divider = separator(gtk4::Orientation::Vertical);
-
-    // ── Right 28%: History & runner shards rail ──
-    let rail_pane = vbox(2);
-    rail_pane.add_css_class("ui-quake-rail");
-    rail_pane.set_hexpand(false);
-    rail_pane.set_vexpand(true);
-    rail_pane.set_overflow(gtk4::Overflow::Hidden);
-
-    let rail_head = hbox(2);
-    rail_head.add_css_class("ui-quake-rail-head");
-    let rail_title = overline("History · Runner", Tone::Faint);
-    rail_title.set_hexpand(true);
-    rail_title.set_xalign(0.0);
-    let rail_keys = gtk4::Label::new(Some("Alt+1..5"));
-    rail_keys.add_css_class("ui-quake-rail-keys");
-    rail_head.append(&rail_title);
-    rail_head.append(&rail_keys);
-
-    let shards_box = vbox(1);
-    shards_box.set_hexpand(true);
-    shards_box.set_vexpand(true);
-
-    rail_pane.append(&rail_head);
-    rail_pane.append(&shards_box);
-
-    body.append(&stream_pane);
-    body.append(&divider);
-    body.append(&rail_pane);
-
+    body.append(&list_pane);
+    body.append(&note);
+    body.append(&output);
+    body.append(&keys.root);
     root.append(&header_band);
     root.append(&body);
 
     let card = QuakeCurtainCard {
         root,
-        header_band,
-        body,
-        stream_pane,
-        prompt_cmd,
-        prompt_ghost,
-        prompt_tab,
-        status_badge,
-        scroller,
-        text_view,
+        list,
+        list_scroller,
+        list_pane,
+        note,
+        output,
         buffer,
         stderr_tag,
         meta_tag,
-        rail_pane,
-        shards_box,
-        footer,
+        status_badge,
+        keys,
     };
     refresh_quake_tag_colors(&card);
     card
 }
 
-/// Sync the `TextBuffer`'s semantic `stderr` and `meta` tag colours to the
-/// active dark/light theme tokens (`theme::paint()`).
+/// Give the output's colours the values of the theme that is shown.
 pub fn refresh_quake_tag_colors(card: &QuakeCurtainCard) {
     let inputs = crate::theme::shown();
     let paint = crate::theme::paint();
@@ -231,27 +162,7 @@ pub fn refresh_quake_tag_colors(card: &QuakeCurtainCard) {
     card.meta_tag.set_foreground(Some(&s.neutral[10].css()));
 }
 
-/// Update the live prompt bar's typed command and optional `Tab` ghost suffix.
-pub fn set_quake_prompt(card: &QuakeCurtainCard, cmd: &str, ghost_suffix: Option<&str>) {
-    if card.prompt_cmd.label() != cmd {
-        card.prompt_cmd.set_label(cmd);
-    }
-    match ghost_suffix {
-        Some(suffix) if !suffix.is_empty() => {
-            if card.prompt_ghost.label() != suffix {
-                card.prompt_ghost.set_label(suffix);
-            }
-            card.prompt_ghost.set_visible(true);
-            card.prompt_tab.set_visible(true);
-        }
-        _ => {
-            card.prompt_ghost.set_visible(false);
-            card.prompt_tab.set_visible(false);
-        }
-    }
-}
-
-/// Update the QuakeCurtain status pill text and semantic tone.
+/// Say `label` of the command that runs here.
 pub fn set_quake_status(card: &QuakeCurtainCard, status: QuakeStatus, label: &str) {
     if card.status_badge.label() != label {
         card.status_badge.set_label(label);
@@ -264,41 +175,78 @@ pub fn set_quake_status(card: &QuakeCurtainCard, status: QuakeStatus, label: &st
         QuakeStatus::Stopped => Some("stopped"),
     };
     swap(&card.status_badge, STATUS_CLASSES, class);
+    card.status_badge.set_visible(class.is_some());
 }
 
-/// Construct one interactive history/runner shard row (`slot_number` in `1..=5`).
-pub fn quake_shard(slot_number: usize, cmd_text: &str, meta_text: &str) -> QuakeShard {
-    let root = hbox(2);
-    root.add_css_class("ui-quake-shard");
-    root.set_hexpand(true);
-    root.set_cursor_from_name(Some("pointer"));
-
-    let keycap = alt_keycap(slot_number);
-
-    let cmd = gtk4::Label::new(Some(cmd_text));
-    cmd.add_css_class("ui-quake-shard-cmd");
-    cmd.set_hexpand(true);
-    cmd.set_xalign(0.0);
-    cmd.set_max_width_chars(24);
-    cmd.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-
-    let meta = gtk4::Label::new(Some(meta_text));
-    meta.add_css_class("ui-quake-shard-meta");
-    meta.set_xalign(1.0);
-
-    root.append(&keycap);
-    root.append(&cmd);
-    root.append(&meta);
-
-    QuakeShard {
-        root,
-        keycap,
-        cmd,
-        meta,
+/// Show what a command writes, or the list again.
+pub fn show_quake_output(card: &QuakeCurtainCard, output: bool) {
+    card.output.set_visible(output);
+    card.list_pane.set_visible(!output);
+    if output {
+        card.note.set_visible(false);
     }
 }
 
-/// Highlight the keyboard-selected history/runner shard row.
-pub fn set_quake_shard_active(shard: &QuakeShard, active: bool) {
-    toggle(&shard.root, "active", active);
+/// A line of text in the place of an empty list; None for the list.
+pub fn set_quake_note(card: &QuakeCurtainCard, note: Option<&str>) {
+    if let Some(note) = note {
+        card.note.set_label(note);
+    }
+    card.note.set_visible(note.is_some());
+    card.list_pane.set_visible(note.is_none());
+}
+
+/// A row of the list, the `number`th, for [`set_quake_row`] to fill.
+pub fn quake_row(number: usize) -> QuakeRow {
+    let r = row("", "", "");
+    set_instant(&r.root, true);
+    r.root.set_accessible_role(gtk4::AccessibleRole::Option);
+    r.root.set_cursor_from_name(Some("pointer"));
+    let icon = gtk4::Label::new(None);
+    r.root
+        .prepend(&search_medallion(&icon, MedallionTone::Neutral, false));
+    let note = text("", Text::Caption, Tone::Faint);
+    note.set_ellipsize(pango::EllipsizeMode::End);
+    r.end.append(&note);
+    if number <= 9 {
+        r.end.append(&alt_keycap(number));
+    }
+    QuakeRow {
+        root: r.root,
+        icon,
+        title: r.title,
+        note,
+    }
+}
+
+/// Fill `row`: its glyph, its name with the first `typed` characters marked,
+/// what kind of thing it is, for a screen reader, and a note at its end.
+pub fn set_quake_row(row: &QuakeRow, icon: &str, name: &str, typed: usize, kind: &str, note: &str) {
+    row.icon.set_label(icon);
+    row.title.set_label(name);
+    let marked = name
+        .char_indices()
+        .nth(typed)
+        .map_or(name.len(), |(at, _)| at);
+    let attrs = pango::AttrList::new();
+    if marked > 0 {
+        let mut heavy = pango::AttrInt::new_weight(pango::Weight::Bold);
+        heavy.set_start_index(0);
+        heavy.set_end_index(marked as u32);
+        attrs.insert(heavy);
+    }
+    row.title.set_attributes(Some(&attrs));
+    row.note.set_label(note);
+    row.note.set_visible(!note.is_empty());
+    let mut label = format!("{name}, {kind}");
+    if !note.is_empty() {
+        label = format!("{label}, {note}");
+    }
+    row.root.update_property(&[Property::Label(&label)]);
+}
+
+/// Mark the row that Enter takes.
+pub fn set_quake_row_chosen(row: &QuakeRow, chosen: bool) {
+    set_selected(&row.root, chosen);
+    row.root.update_state(&[State::Selected(Some(chosen))]);
 }

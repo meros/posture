@@ -18,7 +18,8 @@ use crate::ui::hbox;
 pub struct Viewfinder {
     pub root: gtk4::Box,
     pub glyph: gtk4::Label,
-    pub ghost: gtk4::Label,
+    entry: gtk4::SearchEntry,
+    ghost: gtk4::Label,
     pub chip: gtk4::Label,
     pub cog: gtk4::Button,
 }
@@ -53,8 +54,16 @@ pub fn viewfinder(search_entry: &gtk4::SearchEntry) -> Viewfinder {
     let ghost = gtk4::Label::new(None);
     ghost.add_css_class("ui-viewfinder-ghost");
     ghost.set_valign(gtk4::Align::Center);
+    ghost.set_halign(gtk4::Align::Start);
     ghost.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    // Clear of the button that empties the field.
+    ghost.set_margin_end(posture_tokens::space(7));
+    ghost.set_can_target(false);
     ghost.set_visible(false);
+    let field = gtk4::Overlay::new();
+    field.set_hexpand(true);
+    field.set_child(Some(search_entry));
+    field.add_overlay(&ghost);
 
     let chip = gtk4::Label::new(None);
     chip.add_css_class("ui-viewfinder-chip");
@@ -74,14 +83,14 @@ pub fn viewfinder(search_entry: &gtk4::SearchEntry) -> Viewfinder {
     cog.set_focusable(false);
 
     root.append(&glyph);
-    root.append(search_entry);
-    root.append(&ghost);
+    root.append(&field);
     root.append(&chip);
     root.append(&cog);
 
     Viewfinder {
         root,
         glyph,
+        entry: search_entry.clone(),
         ghost,
         chip,
         cog,
@@ -116,16 +125,22 @@ pub fn set_viewfinder_chip(vf: &Viewfinder, text: Option<&str>) {
     }
 }
 
-/// Show or hide the inline `Tab` ghost completion cue inside `#viewfinder`.
+/// Show `text` in grey right after the cursor, as if it were typed; None for none.
 pub fn set_viewfinder_ghost(vf: &Viewfinder, text: Option<&str>) {
-    match text {
-        Some(t) if !t.is_empty() => {
-            if vf.ghost.label() != t {
-                vf.ghost.set_label(t);
-            }
+    let at = text.filter(|t| !t.is_empty()).and_then(|t| {
+        let field = vf.ghost.parent()?;
+        let typed = vf.entry.delegate().and_downcast::<gtk4::Text>()?;
+        let (cursor, _) = typed.compute_cursor_extents(vf.entry.position().max(0) as usize);
+        let point = gtk4::graphene::Point::new(cursor.x(), 0.0);
+        Some((t, typed.compute_point(&field, &point)?.x()))
+    });
+    match at {
+        Some((t, x)) => {
+            vf.ghost.set_label(t);
+            vf.ghost.set_margin_start(x.round().max(0.0) as i32);
             vf.ghost.set_visible(true);
         }
-        _ => vf.ghost.set_visible(false),
+        None => vf.ghost.set_visible(false),
     }
 }
 

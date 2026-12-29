@@ -76,13 +76,8 @@ pub fn providers(l: &Launcher, q: Query) -> Vec<&'static str> {
                 Vec::new()
             }
         }
-        Query::Command(cmd) => {
-            if l.commands && !cmd.is_empty() {
-                vec!["runner"]
-            } else {
-                Vec::new()
-            }
-        }
+        // Completed here (`crate::complete`).
+        Query::Command(_) => Vec::new(),
         Query::Plain(_) => PROVIDERS
             .iter()
             .filter(|(p, _)| *p != apps::PROVIDER)
@@ -579,9 +574,10 @@ pub fn sh_quote(cmd: &str) -> String {
     format!("'{}'", cmd.replace('\'', r"'\''"))
 }
 
-/// The sway command that runs `cmd` in `shell`. Sway leaves an `exec`
-/// line's quotes alone and hands it to `sh -c`; the command is then the
-/// compositor's child, not the panel's, and outlives a panel restart.
+/// The sway command that runs `cmd` in `shell`, in the home folder. Sway
+/// leaves an `exec` line's quotes alone and hands it to `sh -c`; the command
+/// is then the compositor's child, not the panel's, and outlives a panel
+/// restart.
 ///
 /// Before that it splits its command list at `;` and `,` and fills in its
 /// own `$variables`, and it does not read an escaped quote as a shell does:
@@ -589,9 +585,9 @@ pub fn sh_quote(cmd: &str) -> String {
 /// as octal escapes, which `printf` turns back in the shell.
 pub fn exec_line(shell: &str, cmd: &str) -> String {
     use std::fmt::Write as _;
-    let run = format!("exec {} -c {}", sh_quote(shell), sh_quote(cmd));
+    let run = format!("cd && exec {} -c {}", sh_quote(shell), sh_quote(cmd));
     if !cmd.contains(['\'', '"', '\\', '$', '\n']) {
-        return run;
+        return format!("exec {run}");
     }
     let mut octal = String::with_capacity(run.len() * 5);
     for b in run.bytes() {
@@ -696,7 +692,7 @@ mod tests {
         // Arithmetic the local calculator reads never reaches elephant.
         assert!(providers(&all, Query::Calc("2+2")).is_empty());
         assert_eq!(providers(&all, Query::Calc("5 usd in sek")), ["calc"]);
-        assert_eq!(providers(&all, Query::Command("ls")), ["runner"]);
+        assert!(providers(&all, Query::Command("ls")).is_empty());
         let no_apps = Launcher { apps: false, ..all };
         assert!(!wants_apps(&no_apps, Query::Empty) && !allows(&no_apps, apps::PROVIDER));
     }
@@ -900,7 +896,7 @@ mod tests {
         assert_eq!(sh_quote("it's"), r"'it'\''s'");
         assert_eq!(
             exec_line("/bin/zsh", "make; ls"),
-            "exec '/bin/zsh' -c 'make; ls'"
+            "exec cd && exec '/bin/zsh' -c 'make; ls'"
         );
         // Nothing the compositor would split at or fill in is left, and the
         // shell it hands the line to runs the command as typed.

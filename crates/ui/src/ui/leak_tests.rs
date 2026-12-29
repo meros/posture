@@ -259,11 +259,12 @@ fn the_other_blocks_are_freed_too() {
                 card::glass_radius(&q.root),
                 Some([0.0, 0.0, card_r, card_r])
             );
-            let s = quake_shard(1, "git status", "recent");
-            set_quake_shard_active(&s, true);
-            q.shards_box.append(&s.root);
-            set_quake_prompt(&q, "git st", Some("atus"));
+            let row = quake_row(1);
+            set_quake_row(&row, "󰉋", "Documents", 3, "Folder", "");
+            set_quake_row_chosen(&row, true);
+            q.list.append(&row.root);
             set_quake_status(&q, QuakeStatus::Running, "Running");
+            show_quake_output(&q, true);
             q.root
         };
         assert_freed("quake_curtain", root);

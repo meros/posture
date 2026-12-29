@@ -57,6 +57,8 @@ Tested together with Poise 0.10.0.
 
 - **Launcher and bar**: Launcher and control panel in one search field (`Super+Space`),
   and a bar with workspaces, tray, media, battery, and clock.
+- **Commands**: After `>` the launcher completes [commands, files and folders](LAUNCHER.md#commands) with
+  `Tab`. A command starts in your home folder.
 - **Pins**: A workspace or a part of a window stays in sight in a corner, live.
 - **Notifications**: Grouped notifications with quiet hours, held while you share your screen.
 - **Lock and idle**: Lock screen with password and fingerprint, idle manager, and a password

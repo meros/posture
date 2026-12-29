@@ -11,6 +11,7 @@
 //! | `sources.rs` | the query's prefix (`=`, `>`), which elephant providers the Launcher settings ask, the rows made locally (settings rows among them, from `posture_settings_kit::search`) |
 //! | `apps.rs` | the installed apps, from their desktop entries: finding one and starting it |
 //! | `calc.rs` | the `=` calculator |
+//! | `complete/` | completing commands, files and folders after `>` |
 //! | `frecency.rs` | what you launch, and the ranking it gives |
 //! | `windows.rs` | open windows as rows, from sway's tree |
 //!
@@ -24,6 +25,7 @@
 mod apps;
 mod calc;
 pub mod command_stream;
+pub mod complete;
 pub mod elephant;
 pub mod frecency;
 mod protobuf;
