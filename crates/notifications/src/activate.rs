@@ -119,7 +119,7 @@ pub fn activate(notif: &Notification, store: &StoreRef, then: impl FnOnce() + 's
     posture_base_core::sway::tree::focus_source(
         window_names(notif),
         notif.sender_pid,
-        posture_system::pid_workspace::parent_pid,
+        posture_system::parent_pid::parent_pid,
         pick,
         move |_focused| {
             if has_default {

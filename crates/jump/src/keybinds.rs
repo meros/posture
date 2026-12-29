@@ -30,7 +30,7 @@ use gtk4::gdk;
 use gtk4::prelude::*;
 
 use posture_base_core::sway::ipc;
-use posture_base_core::sway::workspace::generic_label;
+use posture_base_core::sway::workspace::label as workspace_label;
 use posture_model::store::Names;
 use posture_ui::shell::{Namespace, PerMonitor, Surface};
 
@@ -356,8 +356,8 @@ fn describe(command: &str) -> (Section, String, Option<&'static str>) {
                 Some("workspace"),
             )
         }
-        ["workspace", "number", arg] => (Section::Workspaces, generic_label(arg), None),
-        ["workspace", arg] => (Section::Workspaces, generic_label(arg), None),
+        ["workspace", "number", arg] => (Section::Workspaces, workspace_label(arg), None),
+        ["workspace", arg] => (Section::Workspaces, workspace_label(arg), None),
         ["move", "container", "to", "workspace", "number", _]
         | ["move", "container", "to", "workspace", _] => (
             Section::Workspaces,
@@ -579,9 +579,8 @@ fn join_same(rows: &mut Vec<Row>) {
 /// Put a section's rows in the order they will be read in.
 ///
 /// Config order is alphabetical by key, which scatters a family across the
-/// section: `Task 1`, `Find task`, `Task 3`, `Task 2`. Everywhere else the
-/// question is "what can I do", so rows sort by plain modifier first and then
-/// by description — which also lines up `Task 1..4` by number for free.
+/// section. Everywhere else the question is "what can I do", so rows sort by
+/// plain modifier first and then by description.
 ///
 /// Workspaces are the exception. That section is a lookup table answering
 /// "where does this key go", so it sorts by key, and its descriptions are
@@ -1134,8 +1133,8 @@ bindsym --no-warn Mod4+F1 nop posture keybinds
 
     #[test]
     fn a_workspace_row_has_the_bars_name() {
-        let config = "bindsym Mod4+b workspace number 19:wb\n";
+        let config = "bindsym Mod4+b workspace number 19:music\n";
         let rows = &sheet(&parse(config), &Names::default())[0].1;
-        assert_eq!(rows[0].label, "19:wb");
+        assert_eq!(rows[0].label, "19:music");
     }
 }

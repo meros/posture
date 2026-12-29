@@ -1,6 +1,5 @@
 //! The compositor's tree as our own types.
 
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
 use swayipc::{Node, NodeType};
@@ -93,20 +92,6 @@ pub(super) fn output_infos(root: &Node) -> Vec<OutputInfo> {
             })
         })
         .collect()
-}
-
-/// Walk the layout tree once, collecting a pid → workspace map.
-pub(super) fn index_tree(root: &Node) -> HashMap<i32, String> {
-    let mut pids = HashMap::new();
-    crate::sway::tree::for_each(root, |node, workspace| {
-        // The scratchpad is a pseudo-workspace named __i3_scratch; its
-        // views are off screen and must stay out of the task map.
-        let workspace = workspace.filter(|name| *name != "__i3_scratch");
-        if let (Some(pid), Some(ws)) = (node.pid, workspace) {
-            pids.insert(pid, ws.to_string());
-        }
-    });
-    pids
 }
 
 /// True when the focused node is fullscreen (`fullscreen_mode` 1 =

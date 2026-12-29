@@ -148,6 +148,24 @@ mod tests {
         done(&path);
     }
 
+    /// Fields a notification no longer has, in a file from before.
+    #[test]
+    fn a_file_with_fields_that_are_gone_still_loads() {
+        let path = scratch("gone");
+        store::store_add(&shell(&path), n("Mail", "one"));
+        let mut file: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let entry = &mut file["notifications"][0];
+        assert_eq!(entry["summary"], "one");
+        entry["task"] = 2.into();
+        entry["suppressed"] = true.into();
+        std::fs::write(&path, file.to_string()).unwrap();
+
+        let after = shell(&path);
+        assert_eq!(after.borrow().all()[0].summary, "one");
+        done(&path);
+    }
+
     #[test]
     fn what_comes_back_does_not_pop_up_again() {
         let path = scratch("popup");

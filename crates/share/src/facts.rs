@@ -248,7 +248,7 @@ fn window(found: Option<(scene::Window, String)>, title: String, apps: &Apps) ->
     let place = if ws.is_empty() || ws.starts_with("__") {
         "hidden".to_string()
     } else {
-        format!("workspace {}", workspace::label_for_name(&ws))
+        format!("workspace {}", workspace::label(&ws))
     };
     Facts {
         screen: false,

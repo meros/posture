@@ -396,7 +396,7 @@ impl Pins {
             let label = if pin.region {
                 pin.label
             } else {
-                posture_base_core::sway::workspace::label_for_name(&pin.workspace)
+                posture_base_core::sway::workspace::label(&pin.workspace)
             };
             if pinned {
                 self.announce(PIN_GLYPH, "PINNED", &label);
@@ -485,7 +485,7 @@ impl Pins {
             return;
         };
         let monitor = output.as_deref().and_then(layer::monitor_by_connector);
-        let label = posture_base_core::sway::workspace::label_for_name(&workspace);
+        let label = posture_base_core::sway::workspace::label(&workspace);
         let at = placement(self.inner.borrow().setting.corner);
         let parts = build_window(&app, monitor.as_ref(), &label, &at);
 
@@ -988,7 +988,7 @@ fn update(pin: &mut Pin, scene: Option<Scene>, show: bool) {
 fn region_label(app: &str, workspace: &str) -> String {
     format!(
         "{app} \u{00b7} {}",
-        posture_base_core::sway::workspace::label_for_name(workspace)
+        posture_base_core::sway::workspace::label(workspace)
     )
 }
 

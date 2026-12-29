@@ -353,9 +353,6 @@ fn notification_from(
         replaces_id,
         sender_pid,
         bus_name: None, // from the call's header, in `notify`
-        // Resolved by the store at add time (set_task_resolver).
-        task: None,
-        suppressed: false,
         held: false,
         icon,
         image,

@@ -10,8 +10,7 @@ use super::command::{names_sway, ordered_worker_loop_with};
 use super::connect::order_candidates;
 use super::keyboard::short_layout_code;
 use super::read::{
-    WL_MIRROR, focused_fullscreen, fullscreen_on_focused_output, index_tree, mirrored,
-    workspace_infos,
+    WL_MIRROR, focused_fullscreen, fullscreen_on_focused_output, mirrored, workspace_infos,
 };
 use super::*;
 
@@ -116,32 +115,6 @@ fn contract() -> Node {
             ],
         }))],
     })))
-}
-
-#[test]
-fn pid_map_covers_tiled_and_floating_views() {
-    let pids = index_tree(&contract());
-    assert_eq!(pids.get(&100).map(String::as_str), Some("1"));
-    assert_eq!(pids.get(&101).map(String::as_str), Some("1"));
-    assert_eq!(pids.get(&102).map(String::as_str), Some("2"));
-    assert_eq!(pids.len(), 3);
-}
-
-#[test]
-fn scratchpad_views_stay_out_of_the_pid_map() {
-    let root = tree(node(json!({
-        "type": "root",
-        "nodes": [node(json!({
-            "type": "output",
-            "name": "__i3",
-            "nodes": [node(json!({
-                "type": "workspace",
-                "name": "__i3_scratch",
-                "floating_nodes": [node(json!({"pid": 200, "name": "stash"}))],
-            }))],
-        }))],
-    })));
-    assert!(index_tree(&root).is_empty());
 }
 
 #[test]

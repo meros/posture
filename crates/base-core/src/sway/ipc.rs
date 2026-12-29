@@ -13,7 +13,6 @@
 //! skeleton in `crate::service`).
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use swayipc::Connection;
@@ -79,8 +78,6 @@ pub struct SwayState {
     pub workspaces: Vec<WorkspaceInfo>,
     /// Connected outputs in tree order; [`OutputInfo`] carries placement.
     pub outputs: Vec<OutputInfo>,
-    /// pid → workspace name for every view in the tree (task-pill lookup).
-    pub pid_workspaces: HashMap<i32, String>,
     /// The focused view is fullscreen — OSD interjections route to the
     /// center card instead of the bar (docs/internals/BAR.md).
     pub focused_fullscreen: bool,
