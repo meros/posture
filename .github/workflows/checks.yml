@@ -37,6 +37,8 @@ jobs:
         run: >-
           nix shell --inputs-from . nixpkgs#cargo nixpkgs#rustfmt nixpkgs#shellcheck
           -c dev/rules.sh
+      - name: The developer tool that installs main (dev/live)
+        run: nix shell --inputs-from . nixpkgs#python3 nixpkgs#jq -c dev/live/test-live.py
 
   # Beside each other, each with its own cache of compiled dependencies.
   # Only main writes it, so a pull request can read it and not change it.

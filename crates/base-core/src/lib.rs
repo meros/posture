@@ -5,6 +5,7 @@
 //! crates/posture/tests/layering.rs holds that. What needs a widget is in
 //! `posture_base_gtk`.
 
+pub mod asking;
 pub mod auth_providers;
 pub mod build;
 pub mod clients;
