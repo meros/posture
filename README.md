@@ -58,7 +58,7 @@ browsers, which mark ordinary messages as urgent.
 
 - **Bar** with workspaces, live previews on hover, tray, media, battery and clock.
 - **Pages** for network, Bluetooth, sound, displays, power, media and clipboard history. Posture's
-  history holds text only and is never written to disk.
+  history holds text and pictures, and is never written to disk.
 - **Displays** arranged on live pictures of your screens, and saved as profiles that apply themselves
   when those screens connect.
 - **Screenshots** of a region, window or screen, with mark-up and pixelation, **recording** of a region or
@@ -117,11 +117,12 @@ cost nothing.
 
 ## Install
 
-Posture installs with a NixOS module, on `nixos-unstable` with flakes:
+Posture installs with a NixOS module, on stable NixOS or `nixos-unstable`, with flakes:
 
 ```nix
 {
   inputs.posture.url = "github:meros/posture";
+  inputs.posture.inputs.nixpkgs.follows = "nixpkgs";
 
   # in your system's modules:
   #   posture.nixosModules.default
@@ -146,7 +147,7 @@ service exists. It does not test your password.
 
 ## Status
 
-Posture is young, and versions before 1.0 can change settings between releases. The
+Posture is young, and versions before 1.0 can change settings from one to the next. The
 [release notes](docs/RELEASE_NOTES.md) always say what to do. Keep your old session in the login screen
 until you trust the new one.
 
@@ -155,7 +156,8 @@ Know these limits before you start:
 - NixOS only. The Nix-built lock screen does not work with the PAM of other distributions.
 - Intel graphics is the reference platform. AMD and NVIDIA are [unverified](docs/INSTALL.md#what-you-need).
 - The interface is in English.
-- It takes about 1.2 GB in the Nix store, and Nix compiles it on your computer.
+- Nix compiles it on your computer, which takes some minutes, and it needs [up to 1.2 GB](docs/INSTALL.md#what-you-need)
+  in the Nix store. There is no binary cache and no release yet.
 
 The [roadmap](docs/ROADMAP.md) covers the gaps, and what Posture leaves out on purpose.
 

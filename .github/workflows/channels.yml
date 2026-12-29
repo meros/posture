@@ -7,8 +7,6 @@ on:
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
-  push:
-    branches: [nix-stranger-blockers]
 
 permissions:
   contents: read
@@ -22,6 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # The stable one is named: a new release is a line here.
         channel: [nixos-26.11, nixos-unstable]
     runs-on: ubuntu-24.04
     timeout-minutes: 90

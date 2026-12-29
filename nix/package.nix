@@ -140,6 +140,14 @@ let
   };
 in
 if fresh then
-  cargoNix.workspaceMembers.posture.build
+  cargoNix.workspaceMembers.posture.build.overrideAttrs (old: {
+    meta = (old.meta or { }) // {
+      description = "Desktop shell for Poise and sway: bar, launcher, notifications, lock screen and settings";
+      homepage = "https://github.com/meros/posture";
+      license = lib.licenses.mit;
+      platforms = lib.platforms.linux;
+      mainProgram = "posture";
+    };
+  })
 else
   throw "posture: Cargo.nix is older than Cargo.toml or Cargo.lock. Run dev/cargo-nix.sh and commit Cargo.nix and nix/cargo-nix.stamp."

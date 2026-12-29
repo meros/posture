@@ -14,6 +14,21 @@ let
   cfg = config.programs.posture;
   json = pkgs.formats.json { };
   keys = "${cfg.package}/share/posture/sway";
+
+  # Every sway on the computer reads /etc/sway/config.d, also that of somebody who has turned
+  # Posture off for themselves with `systemctl --user mask posture`. Sway expands an include like a
+  # shell, so theirs stays as it was: their own keys, and sway's bar.
+  unlessMasked =
+    file:
+    ''include $([ "$(readlink "$HOME/.config/systemd/user/posture.service")" = /dev/null ] || echo ${file})'';
+
+  # The C library that a package was built with, where one can be told.
+  libcOf = package: (package.stdenv or { }).cc.libc.version or null;
+  ours = libcOf cfg.package;
+  theirs = libcOf pkgs.hello;
+
+  autoLogin = config.services.displayManager.autoLogin.user or null;
+  autoLoginUser = config.users.users.${autoLogin};
   providers =
     lib.optionalAttrs (cfg.authProviders.face.socket != null) {
       face = {
@@ -32,12 +47,40 @@ in
   options.programs.posture = {
     enable = lib.mkEnableOption "Posture, a desktop shell for Poise and sway";
 
-    package = lib.mkOption {
-      type = lib.types.package;
-      default = self.packages.${pkgs.stdenv.hostPlatform.system}.posture;
-      defaultText = lib.literalExpression "posture.packages.\${system}.posture";
-      description = "The Posture package.";
+    package = lib.mkPackageOption self.packages.${pkgs.stdenv.hostPlatform.system} "posture" {
+      pkgsText = "posture.packages.\${system}";
     };
+
+    idle.enable =
+      lib.mkEnableOption ''
+        the idle manager, which dims, locks, turns the screen off and suspends on battery. It also
+        locks before every sleep and answers `loginctl lock-session`. Without it nothing does, unless
+        a program of yours takes its place
+      ''
+      // {
+        default = true;
+      };
+
+    polkitAgent.enable = lib.mkEnableOption "the password dialog for administrator rights" // {
+      default = true;
+    };
+
+    keys.enable =
+      lib.mkEnableOption ''
+        Posture's keys in `/etc/sway/config.d` and `/etc/poise/config.d`, for every user of this
+        computer who runs Posture. Turned off, bind your own (docs/COMMANDS.md)
+      ''
+      // {
+        default = true;
+      };
+
+    shareChooser.enable =
+      lib.mkEnableOption ''
+        Posture's chooser for what an app may share of the screen (docs/SHARING.md)
+      ''
+      // {
+        default = true;
+      };
 
     settings = lib.mkOption {
       inherit (json) type;
@@ -137,6 +180,34 @@ in
         }
       ];
 
+    warnings =
+      lib.optional (ours != null && theirs != null && lib.versionOlder ours theirs) ''
+        programs.posture.package was built with glibc ${ours}, and this system has ${theirs}. The lock
+        screen loads the system's PAM modules, and one that needs the newer glibc would refuse the
+        right password. Run `nix flake update posture`, or set
+        `inputs.posture.inputs.nixpkgs.follows = "nixpkgs"`.
+      ''
+      # Only where it is certain. A password can also be set on the computer itself.
+      ++
+        lib.optional
+          (
+            cfg.idle.enable
+            && autoLogin != null
+            && !config.users.mutableUsers
+            && lib.all (how: autoLoginUser.${how} or null == null) [
+              "password"
+              "hashedPassword"
+              "hashedPasswordFile"
+              "initialPassword"
+              "initialHashedPassword"
+            ]
+          )
+          ''
+            Posture locks the screen when it is left alone, and ${autoLogin}, who is logged in without a
+            password, has none to open it with. Set one, or turn the lock off with
+            `programs.posture.idle.enable = false`.
+          '';
+
     environment.systemPackages = [ cfg.package ];
 
     environment.etc = {
@@ -155,14 +226,22 @@ in
 
       # The keys. Sway's own default config includes this folder, and Poise's
       # built-in one its own; a config of the user's takes one line more.
-      "sway/config.d/posture.conf".source = "${keys}/posture.conf";
-      "poise/config.d/posture.conf".source = "${keys}/posture.conf";
+      "sway/config.d/posture.conf" = lib.mkIf cfg.keys.enable {
+        text = unlessMasked "${keys}/posture.conf" + "\n";
+      };
+      "poise/config.d/posture.conf" = lib.mkIf cfg.keys.enable { source = "${keys}/posture.conf"; };
       # What sway does not have, such as the workspace switcher.
-      "poise/config.d/posture-poise.conf".source = "${keys}/posture-poise.conf";
+      "poise/config.d/posture-poise.conf" = lib.mkIf cfg.keys.enable {
+        source = "${keys}/posture-poise.conf";
+      };
       # Posture brings the bar. This hides the one in sway's default config.
-      "sway/config.d/posture-bar.conf".text = ''
-        exec_always swaymsg -q bar bar-0 mode invisible
-      '';
+      "sway/config.d/posture-bar.conf".text =
+        unlessMasked (
+          pkgs.writeText "posture-hide-bar.conf" ''
+            exec_always swaymsg -q bar bar-0 mode invisible
+          ''
+        )
+        + "\n";
     }
     // lib.mapAttrs' (
       id: module:
@@ -211,19 +290,20 @@ in
 
     # Which screen or window an app may see (docs/SHARING.md). Before the
     # default of a compositor's module, after a line of the user's own.
-    xdg.portal.wlr.settings.screencast = {
+    xdg.portal.wlr.settings.screencast = lib.mkIf cfg.shareChooser.enable {
       chooser_type = lib.mkOverride 900 "dmenu";
       chooser_cmd = lib.mkOverride 900 "${lib.getExe' cfg.package "posture"} share";
     };
 
+    # A part that is turned off keeps its unit, which nothing starts.
     systemd.packages = [ cfg.package ];
     systemd.user.services =
       lib.genAttrs
-        [
-          "posture"
-          "posture-idle"
-          "posture-polkit-agent"
-        ]
+        (
+          [ "posture" ]
+          ++ lib.optional cfg.idle.enable "posture-idle"
+          ++ lib.optional cfg.polkitAgent.enable "posture-polkit-agent"
+        )
         (_: {
           # NixOS does not read a unit's [Install] section.
           wantedBy = [ "graphical-session.target" ];
