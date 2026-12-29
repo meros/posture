@@ -42,20 +42,13 @@ use crate::systemd::{Transient, Unit, Verb, dry_session};
 
 /// The folder whose pictures the Look pane offers. It need not exist; any
 /// other picture is reachable with Browse.
-pub fn candidates_dir() -> Option<PathBuf> {
-    Some(
-        posture_base_core::paths::home()?
-            .join("Pictures")
-            .join("wallpapers"),
-    )
+pub fn candidates_dir() -> PathBuf {
+    posture_base_core::paths::pictures_dir().join("wallpapers")
 }
 
 /// The images in the candidates directory, sorted by name.
 pub fn candidates() -> Vec<PathBuf> {
-    let Some(dir) = candidates_dir() else {
-        return Vec::new();
-    };
-    let Ok(entries) = std::fs::read_dir(&dir) else {
+    let Ok(entries) = std::fs::read_dir(candidates_dir()) else {
         return Vec::new();
     };
     let mut paths: Vec<PathBuf> = entries

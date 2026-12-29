@@ -52,9 +52,7 @@ impl WallpaperGroup {
         grid.add_css_class("settings-presets");
         group.append(&grid);
 
-        let folder = candidates_dir()
-            .map(|d| form::pretty_path(&d))
-            .unwrap_or_else(|| "~/Pictures/wallpapers".into());
+        let folder = form::pretty_path(&candidates_dir());
         let empty = form::note(&format!("Pictures in {folder} show up here."), Tone::Faint);
         empty.set_visible(false);
         group.append(&empty);
@@ -159,7 +157,8 @@ fn browse(button: &gtk4::Button, state: &Rc<State>) {
         .filters(&filters)
         .build();
     // Not made yet on a new computer: the dialog then opens where it likes.
-    if let Some(dir) = candidates_dir().filter(|d| d.is_dir()) {
+    let dir = candidates_dir();
+    if dir.is_dir() {
         dialog.set_initial_folder(Some(&gio::File::for_path(dir)));
     }
     let state = state.clone();

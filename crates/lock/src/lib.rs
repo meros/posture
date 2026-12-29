@@ -432,6 +432,8 @@ pub fn run(args: impl Iterator<Item = String>) -> ! {
     if prewarmed {
         warm_and_wait();
         refuse_without_pam();
+        // It may have waited for hours, and a setting may have changed.
+        posture_model::store::init();
     }
 
     // After the LOCK command, never before it: creating this arms the
@@ -445,6 +447,7 @@ pub fn run(args: impl Iterator<Item = String>) -> ! {
     let exit_code = Rc::new(RefCell::new(EXIT_ERROR));
     let surfaces = SurfaceSet::new();
     surfaces.set_crossfade(fade.enabled());
+    surfaces.set_clock_12h(!posture_model::store::with(|s| s.bar().clock_24h));
     // What turns a ramp value into a commit the compositor can act on.
     fade.set_ticker({
         let surfaces = surfaces.clone();
@@ -540,13 +543,13 @@ pub fn run(args: impl Iterator<Item = String>) -> ! {
                     }
                     Err(e) => {
                         let failures = gate.borrow_mut().finish(false);
-                        log::info!("password attempt {failures} failed: {e}");
+                        log::info!("password attempt {failures} failed: {}", e.why);
                         surfaces.set_verifying(false);
                         surfaces.set_status(
-                            &if failures == 1 {
-                                "Wrong password".to_string()
-                            } else {
-                                format!("Wrong password ({failures} attempts)")
+                            &match e.say {
+                                Some(say) => say.to_string(),
+                                None if failures == 1 => "Wrong password".to_string(),
+                                None => format!("Wrong password ({failures} attempts)"),
                             },
                             Tone::Error,
                         );

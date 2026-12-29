@@ -53,6 +53,33 @@ pub fn cache_dir() -> Option<PathBuf> {
     xdg_in(&env, "XDG_CACHE_HOME", ".cache")
 }
 
+/// The user's folder for pictures: `~/Bilder` where the desktop was set up in
+/// Swedish (`xdg-user-dirs`), else `~/Pictures`. Under `/tmp` without a home.
+pub fn pictures_dir() -> PathBuf {
+    user_dir(glib::UserDirectory::Pictures, "Pictures")
+}
+
+/// The user's folder for videos, as [`pictures_dir`].
+pub fn videos_dir() -> PathBuf {
+    user_dir(glib::UserDirectory::Videos, "Videos")
+}
+
+fn user_dir(which: glib::UserDirectory, unset: &str) -> PathBuf {
+    // A test has a home of its own, which GLib does not know.
+    let named = (!in_test())
+        .then(|| glib::user_special_dir(which))
+        .flatten();
+    named.unwrap_or_else(|| home().unwrap_or_else(|| "/tmp".into()).join(unset))
+}
+
+/// `path` for a label: `~/…` when it is in the home directory.
+pub fn shown(path: &Path) -> String {
+    match home().and_then(|h| path.strip_prefix(h).ok().map(Path::to_path_buf)) {
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.display().to_string(),
+    }
+}
+
 /// `$XDG_RUNTIME_DIR`. No fallback: a directory that stands in for it has
 /// none of its guarantees (mode 0700, emptied at logout), so each caller
 /// says what it uses instead, if anything.

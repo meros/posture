@@ -32,9 +32,10 @@ Tested together with Poise 0.10.0.
 - **`Super+Tab`**: The switcher is Poise's now, as `poise_workspace_switcher next`. The shipped keys
   for Poise have it. Take `posture-jump`, `posture jump` and the mode `posture-jump` out of a
   config of your own. On sway there is no switcher from Posture.
-
 - **`posture` with an unknown word**: In a terminal it now says so and ends with 2. It used to open or close
   the launcher. A key binding with an unknown word still does.
+- **Your own folders**: Screenshots, recordings and wallpapers follow your folders for pictures and videos
+  (`xdg-user-dirs`), such as `~/Bilder`. Files that are in `~/Pictures` and `~/Videos` stay there.
 
 ### What you get
 

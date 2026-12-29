@@ -23,6 +23,11 @@ use posture_settings_kit::{
 
 use super::View;
 
+/// Where shots land when no folder is set.
+fn default_folder() -> String {
+    form::pretty_path(&posture_base_core::paths::pictures_dir().join("Screenshots"))
+}
+
 fn describe(alerts: &Alerts, capture: &Capture) -> String {
     format!(
         "System default: {} popups, {}, {} at a time, quiet hours {}, by context {}; shots {} to {}",
@@ -47,9 +52,9 @@ fn describe(alerts: &Alerts, capture: &Capture) -> String {
             After::Copy => "copied",
         },
         if capture.folder.is_empty() {
-            "~/Pictures/Screenshots"
+            default_folder()
         } else {
-            capture.folder.as_str()
+            capture.folder.clone()
         },
     )
 }
@@ -233,14 +238,15 @@ impl AlertsPane {
             "What a screenshot becomes. The colour picker and recordings are not affected.",
         );
         let folder = gtk4::Entry::builder()
-            .placeholder_text("~/Pictures/Screenshots")
+            .placeholder_text(default_folder())
             .text(&capture.folder)
             .build();
         posture_ui::ui::entry::adopt(&folder, posture_ui::ui::FieldSize::Normal);
         let folder_row = form::kind_row("Folder", &folder);
-        folder_row.set_tooltip_text(Some(
-            "Where shots are saved. Empty is ~/Pictures/Screenshots; a ~ is your home.",
-        ));
+        folder_row.set_tooltip_text(Some(&format!(
+            "Where shots are saved. Empty is {}; a ~ is your home.",
+            default_folder()
+        )));
         capture_group.append(&folder_row);
         let after_labels: Vec<&str> = After::ALL.iter().map(|a| a.label()).collect();
         let (row_after, after) = dropdown_row(

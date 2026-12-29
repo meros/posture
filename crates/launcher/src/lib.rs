@@ -626,7 +626,8 @@ fn compose(state: &Rc<RefCell<LauncherState>>) {
     let off_computer = results.iter().all(|r| r.provider == "websearch");
     let forward = off_computer && s.no_match && s.only.is_none() && plain.is_some();
     if let (true, Some(text)) = (forward, &plain) {
-        results = sources::ways_forward(text, s.settings_host, s.daemon != Daemon::Absent);
+        let web = posture_model::store::with(|s| s.launcher().web_search);
+        results = sources::ways_forward(text, web, s.settings_host, s.daemon != Daemon::Absent);
     }
     let notice = if s.daemon == Daemon::Down {
         Some("Live results aren't answering. Showing apps, settings and actions.".to_string())

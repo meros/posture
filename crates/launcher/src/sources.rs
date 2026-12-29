@@ -482,23 +482,24 @@ fn settings_in(
 }
 
 /// What to try when nothing on the computer matched `text`: the
-/// web, the shell, settings (only in a host that opens them) and files
+/// web (with the "Web search" setting on), the shell, settings (only in a host that opens them) and files
 /// (only with elephant, which has the index).
-pub fn ways_forward(text: &str, settings: bool, files: bool) -> Vec<SearchResult> {
-    let mut out = vec![
-        row(
+pub fn ways_forward(text: &str, web: bool, settings: bool, files: bool) -> Vec<SearchResult> {
+    let mut out = Vec::new();
+    if web {
+        out.push(row(
             FORWARD,
             FORWARD_WEB.into(),
             "Search the web".into(),
             format!("For \u{201c}{text}\u{201d}"),
-        ),
-        row(
-            FORWARD,
-            FORWARD_RUN.into(),
-            "Run as a command".into(),
-            format!(">{text}"),
-        ),
-    ];
+        ));
+    }
+    out.push(row(
+        FORWARD,
+        FORWARD_RUN.into(),
+        "Run as a command".into(),
+        format!(">{text}"),
+    ));
     if settings {
         out.push(row(
             FORWARD,
@@ -605,7 +606,7 @@ mod tests {
     #[test]
     fn nothing_matched_offers_four_ways_forward() {
         let ids = |settings, files| -> Vec<String> {
-            ways_forward("qwzx", settings, files)
+            ways_forward("qwzx", true, settings, files)
                 .into_iter()
                 .map(|r| r.identifier)
                 .collect()
@@ -618,7 +619,9 @@ mod tests {
         assert_eq!(ids(false, true), [FORWARD_WEB, FORWARD_RUN, FORWARD_FILES]);
         // No elephant, no file index.
         assert_eq!(ids(false, false), [FORWARD_WEB, FORWARD_RUN]);
-        let run = &ways_forward("qwzx", true, true)[1];
+        // "Web search" is off: nothing typed goes to a search engine.
+        assert_eq!(ways_forward("qwzx", false, false, false).len(), 1);
+        let run = &ways_forward("qwzx", true, true, true)[1];
         assert_eq!(
             (run.text.as_str(), run.subtext.as_str()),
             ("Run as a command", ">qwzx")
