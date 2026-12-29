@@ -340,7 +340,7 @@ const NAMED: u32 = 55;
 const KIND: u32 = 40;
 
 /// What a query found: the apps it names, and those it only describes.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Found {
     pub named: Vec<SearchResult>,
     pub described: Vec<SearchResult>,

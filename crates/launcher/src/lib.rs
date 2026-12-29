@@ -19,8 +19,9 @@
 //! calculator result, the command row, a page by name) are made on the key's
 //! own frame, and the rows elephant gave for the query before are narrowed
 //! to the ones that still match, so the results follow the typing at once.
-//! Elephant's answer for the new query replaces them [`DEBOUNCE_MS`] later,
-//! on a worker, ranked by frecency (a hash lookup per row).
+//! [`DEBOUNCE_MS`] later two workers ask for the new ones: the apps and open
+//! windows, which show as soon as they are read, and elephant, whose rows join
+//! them when it answers. Both are ranked by frecency (a hash lookup per row).
 
 mod apps;
 mod calc;
@@ -97,8 +98,8 @@ pub struct SearchSnapshot {
     pub open_apps: Vec<String>,
     /// Quiet status notice (elephant not answering, or no local matches).
     pub notice: Option<String>,
-    /// `true` on the instant 0 ms local pass, `false` when async remote
-    /// results land.
+    /// `true` while elephant has yet to answer: the instant 0 ms local pass,
+    /// and the apps when they land before it. `false` for the full answer.
     pub is_local_pass: bool,
 }
 
@@ -745,6 +746,12 @@ impl WeakView {
     fn upgrade(&self) -> Option<(Rc<RefCell<LauncherState>>, OnActivate)> {
         Some((self.state.upgrade()?, self.on_activate.upgrade()?))
     }
+
+    /// The view, while `generation` is still its newest query.
+    fn current(&self, generation: u64) -> Option<(Rc<RefCell<LauncherState>>, OnActivate)> {
+        self.upgrade()
+            .filter(|(state, _)| state.borrow().query_generation == generation)
+    }
 }
 
 fn run_search(
@@ -775,109 +782,161 @@ fn run_search(
         notify_results(&state, &on_activate, false);
         return;
     }
-    let view = WeakView {
-        state: Rc::downgrade(&state),
-        on_activate: Rc::downgrade(&on_activate),
-    };
-    posture_base_core::spawn::spawn_work(
-        move || {
-            let (results, daemon) = if providers.is_empty() {
-                (Vec::new(), None)
-            } else {
-                // Twice what shows, so a frecent row just below the cut can
-                // rise into it.
-                match elephant::query(&asked, &providers, (MAX_VISIBLE_RESULTS * 2) as i32) {
-                    Ok(results) => (results, Some(Daemon::Up)),
-                    Err(e) => {
-                        let daemon = Daemon::from_error(&e);
-                        if daemon == Daemon::Down {
-                            log::warn!("Elephant query failed: {}", e);
-                        }
-                        (Vec::new(), Some(daemon))
+    let answer = Rc::new(RefCell::new(Answer {
+        query,
+        generation,
+        list_apps,
+        view: WeakView {
+            state: Rc::downgrade(&state),
+            on_activate: Rc::downgrade(&on_activate),
+        },
+        here: (!list_apps && !windows).then(Default::default),
+        elephant: providers.is_empty().then(Vec::new),
+    }));
+    // Two workers, so that the apps never wait for elephant: on a loaded
+    // computer it takes seconds.
+    if list_apps || windows {
+        let asked = asked.clone();
+        let answer = answer.clone();
+        posture_base_core::spawn::spawn_work(
+            move || {
+                let mut found = if list_apps {
+                    apps::search(&asked)
+                } else {
+                    apps::Found::default()
+                };
+                found.named = words(found.named);
+                found.described = words(found.described);
+                // An app already open offers its windows first.
+                let running = if windows {
+                    windows::running_windows(&asked, found.named.iter().chain(&found.described))
+                } else {
+                    Vec::new()
+                };
+                (running, found)
+            },
+            move |here| {
+                answer.borrow_mut().here = Some(here);
+                land(&answer.borrow());
+            },
+        );
+    }
+    if !providers.is_empty() {
+        posture_base_core::spawn::spawn_work(
+            // Twice what shows, so a frecent row just below the cut can
+            // rise into it.
+            move || match elephant::query(&asked, &providers, (MAX_VISIBLE_RESULTS * 2) as i32) {
+                Ok(results) => (words(results), Daemon::Up),
+                Err(e) => {
+                    let daemon = Daemon::from_error(&e);
+                    if daemon == Daemon::Down {
+                        log::warn!("Elephant query failed: {}", e);
+                    }
+                    (Vec::new(), daemon)
+                }
+            },
+            move |(results, daemon)| {
+                {
+                    let mut a = answer.borrow_mut();
+                    a.elephant = Some(results);
+                    // Whether elephant answered, when it was asked.
+                    if let Some((state, _)) = a.view.current(a.generation) {
+                        state.borrow_mut().daemon = daemon;
                     }
                 }
-            };
-            let mut found = if list_apps {
-                apps::search(&asked)
-            } else {
-                apps::Found::default()
-            };
-            // A subtitle is words, never a path.
-            let words = |rows: Vec<SearchResult>| -> Vec<SearchResult> {
-                rows.into_iter().map(sources::words_only).collect()
-            };
-            let results = words(results);
-            found.named = words(found.named);
-            found.described = words(found.described);
-            // An app already open offers its windows first.
-            let running = if windows {
-                windows::running_windows(&asked, found.named.iter().chain(&found.described))
-            } else {
-                Vec::new()
-            };
-            (running, found, results, daemon)
-        },
-        move |(mut running, found, results, daemon)| {
-            let Some((state, on_activate)) = view.upgrade() else {
-                return;
-            };
-            // A newer query superseded this one while it ran — drop the results.
-            if generation != state.borrow().query_generation {
-                return;
-            }
-            // Whether elephant answered, when it was asked.
-            if let Some(daemon) = daemon {
-                state.borrow_mut().daemon = daemon;
-            }
-            let l = launcher_settings();
-            let now = frecency::now();
-            let ranked = apps::with_others(found, results, |rows| {
-                if l.frecency {
-                    frecency::with(|f| f.rank(rows.clone(), now)).unwrap_or(rows)
-                } else {
-                    rows
-                }
-            });
-            let mut remote = if matches!(q_kind(&query), Kind::Empty) {
-                // The frecent rows first, then elephant's list without them.
-                let frecent = frecent_rows();
-                let seen: std::collections::HashSet<String> = frecent
-                    .iter()
-                    .map(|r| frecency::key(&r.provider, &r.identifier))
-                    .collect();
-                let mut rows = frecent;
-                rows.extend(
-                    ranked
-                        .into_iter()
-                        .filter(|r| !seen.contains(&frecency::key(&r.provider, &r.identifier))),
-                );
-                rows
-            } else {
-                ranked
-            };
-            if let Query::Command(cmd) = sources::parse(&query) {
-                remote.retain(|r| !sources::duplicates_run_row(r, cmd));
-            }
-            remote.truncate(MAX_VISIBLE_RESULTS);
-            running.extend(remote);
-            {
-                let mut s = state.borrow_mut();
-                // The first query after the start may have been placed before
-                // the apps were read: a setting named after one then led.
-                if list_apps && plain {
-                    place(&mut s, &query);
-                }
-                // A web search row is not a match on this computer.
-                s.no_match = running.iter().all(|r| r.provider == "websearch")
-                    && s.local.is_empty()
-                    && s.tail.is_empty();
-                s.remote = running;
-            }
-            compose(&state);
-            notify_results(&state, &on_activate, false);
-            log::debug!("launcher: {query:?} answered");
-        },
-    );
+                land(&answer.borrow());
+            },
+        );
+    }
+}
+
+/// A subtitle is words, never a path.
+fn words(rows: Vec<SearchResult>) -> Vec<SearchResult> {
+    rows.into_iter().map(sources::words_only).collect()
+}
+
+/// What has answered one query so far.
+struct Answer {
+    query: String,
+    generation: u64,
+    list_apps: bool,
+    view: WeakView,
+    /// The open windows and the apps, read here. `None` until they are.
+    here: Option<(Vec<SearchResult>, apps::Found)>,
+    /// Elephant's rows. `None` until it answers.
+    elephant: Option<Vec<SearchResult>>,
+}
+
+/// Show what has answered. The apps show without elephant, above its rows
+/// for the query before that still match; elephant's rows wait for the apps,
+/// which take milliseconds.
+fn land(answer: &Answer) {
+    let Some((mut rows, found)) = answer.here.clone() else {
+        return;
+    };
+    // A newer query superseded this one while it ran: drop the results.
+    let Some((state, on_activate)) = answer.view.current(answer.generation) else {
+        return;
+    };
+    let query = &answer.query;
+    // The first query after the start may have been placed before the apps
+    // were read: a setting named after one then led.
+    if answer.list_apps && matches!(sources::parse(query), Query::Plain(_)) {
+        place(&mut state.borrow_mut(), query);
+    }
+    let complete = answer.elephant.is_some();
+    let others = answer.elephant.clone().unwrap_or_else(|| {
+        let s = state.borrow();
+        let old = s.remote.iter();
+        old.filter(|r| r.provider != apps::PROVIDER && r.provider != WINDOW_PROVIDER)
+            .cloned()
+            .collect()
+    });
+    let l = launcher_settings();
+    let now = frecency::now();
+    let ranked = apps::with_others(found, others, |rows| {
+        if l.frecency {
+            frecency::with(|f| f.rank(rows.clone(), now)).unwrap_or(rows)
+        } else {
+            rows
+        }
+    });
+    let mut remote = if matches!(q_kind(query), Kind::Empty) {
+        // The frecent rows first, then the others without them.
+        let frecent = frecent_rows();
+        let seen: std::collections::HashSet<String> = frecent
+            .iter()
+            .map(|r| frecency::key(&r.provider, &r.identifier))
+            .collect();
+        let mut rows = frecent;
+        rows.extend(
+            ranked
+                .into_iter()
+                .filter(|r| !seen.contains(&frecency::key(&r.provider, &r.identifier))),
+        );
+        rows
+    } else {
+        ranked
+    };
+    if let Query::Command(cmd) = sources::parse(query) {
+        remote.retain(|r| !sources::duplicates_run_row(r, cmd));
+    }
+    remote.truncate(MAX_VISIBLE_RESULTS);
+    rows.extend(remote);
+    {
+        let mut s = state.borrow_mut();
+        // A web search row is not a match on this computer.
+        let nothing = rows.iter().all(|r| r.provider == "websearch")
+            && s.local.is_empty()
+            && s.tail.is_empty();
+        // Only a complete answer can say that nothing matched.
+        s.no_match = nothing && (complete || s.no_match);
+        s.remote = rows;
+    }
+    compose(&state);
+    notify_results(&state, &on_activate, !complete);
+    let part = if complete { "" } else { " but for elephant" };
+    log::debug!("launcher: {query:?} answered{part}");
 }
 
 /// `Query` borrows the text; the worker's callback needs only the kind.
@@ -1100,6 +1159,55 @@ mod tests {
             apps::install_for_test(&installed[..1]);
             assert_eq!(first("foot").0, sources::SETTING);
             assert_eq!(first("ghos").0, sources::SETTING);
+        });
+    }
+
+    /// Elephant takes seconds on a loaded computer. The apps show before it
+    /// answers, and stay first when it does.
+    #[test]
+    fn apps_do_not_wait_for_elephant() {
+        use std::io::Write;
+        use std::time::{Duration, Instant};
+        posture_ui::gtk_test::run("apps before elephant", || {
+            let dir = std::env::temp_dir().join(format!("pstr-elephant-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let path = dir.join("sock");
+            let _ = std::fs::remove_file(&path);
+            let slow = std::os::unix::net::UnixListener::bind(&path).unwrap();
+            *elephant::TEST_SOCKET.lock().unwrap() = Some(path);
+            apps::install_for_test(&[("steam.desktop", "Steam"), ("foot.desktop", "Foot")]);
+
+            let view = LauncherView::new();
+            let last = Rc::new(RefCell::new(None::<SearchSnapshot>));
+            {
+                let last = last.clone();
+                view.set_on_results(move |snap| *last.borrow_mut() = Some(snap.clone()));
+            }
+            let until = |done: &dyn Fn(&SearchSnapshot) -> bool| {
+                let end = Instant::now() + Duration::from_secs(2);
+                while !last.borrow().as_ref().is_some_and(done) {
+                    assert!(Instant::now() < end, "{:?}", last.borrow());
+                    glib::MainContext::default().iteration(false);
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            };
+            let steam_first = |s: &SearchSnapshot| {
+                let app = s.results.iter().find(|r| r.provider != WINDOW_PROVIDER);
+                app.is_some_and(|r| r.identifier == "steam.desktop")
+            };
+            view.entry().set_text("steam");
+            view.entry().emit_by_name::<()>("search-changed", &[]);
+            until(&steam_first);
+            assert!(last.borrow().as_ref().unwrap().is_local_pass);
+
+            // Now it answers, with nothing.
+            let (mut asked, _) = slow.accept().unwrap();
+            asked.write_all(&[255, 0, 0, 0, 0]).unwrap();
+            until(&|s| !s.is_local_pass);
+            assert!(steam_first(last.borrow().as_ref().unwrap()));
+
+            *elephant::TEST_SOCKET.lock().unwrap() = None;
+            let _ = std::fs::remove_dir_all(&dir);
         });
     }
 

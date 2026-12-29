@@ -8,6 +8,7 @@
 #   soak      the leak soak (dev/leak-soak.sh)
 #   drawing   the measurements that need a GPU and a calm computer (dev/gate.sh)
 #   scripts   a shell script, which must at least parse
+#   trials    the scripts of the VM tests (nix build .#test-scripts)
 #
 # A path that no line below names counts as `tests`, so a new kind of file is
 # checked until somebody says that it need not be.
@@ -15,12 +16,14 @@ set -euo pipefail
 from="${1:?usage: dev/changed.sh FROM TO}" to="${2:?usage: dev/changed.sh FROM TO}"
 
 # shellcheck disable=SC2034 # read through ${!kind}
-tests="" soak="" drawing="" scripts=""
+tests="" soak="" drawing="" scripts="" trials=""
 # Not `read < <(git …)`: a git that fails must fail this.
 paths="$(git -c core.quotePath=false diff --name-only --no-renames "$from" "$to")"
 # shellcheck disable=SC2034
 while IFS= read -r path; do
   case "$path" in *.sh | .githooks/*) scripts=1 ;; esac
+  # flake.lock brings the type checker, and what the scripts call.
+  case "$path" in *.nix | nix/* | flake.lock | .github/workflows/checks.yml) trials=1 ;; esac
   case "$path" in
     "") ;;
     # Read by the design lint and by crates/posture/tests/layering.rs.
@@ -45,6 +48,6 @@ while IFS= read -r path; do
     *) tests=1 ;;
   esac
 done <<<"$paths"
-for kind in tests soak drawing scripts; do
+for kind in tests soak drawing scripts trials; do
   [ -z "${!kind}" ] || echo "$kind"
 done
