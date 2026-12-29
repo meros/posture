@@ -52,7 +52,7 @@ const ALLOWED_GLIB_IN_CORE: &[(&str, &str)] = &[
 ];
 
 /// Crates that must not reach GTK at all, through any of our crates.
-const GTK_FREE: &[&str] = &["idle", "notifyd", "fp"];
+const GTK_FREE: &[&str] = &["idle", "video", "notifyd", "fp"];
 
 const GTK: &[&str] = &[
     "gtk4",

@@ -9,7 +9,7 @@
 //! clock that ticks at that rate on this side of the socket is GTK's.
 //!
 //! So the fade is a layer surface of its own: one per output, plain black,
-//! on the bottom layer with mpvpaper (`-l bottom`), mapped after it and so
+//! on the bottom layer with the video, mapped after it and so
 //! stacked above it, and below every window. It covers the whole output,
 //! bar included, takes no keyboard and has an empty input region, so the
 //! pointer reaches the desktop and the windows through it. Its opacity is
@@ -20,7 +20,7 @@
 //!
 //! Fully transparent, it is unmapped: nothing of it is on screen, and
 //! nothing ticks, in normal operation. It is lifted as soon as the picture
-//! under it is black (mpvpaper drawing black with no video track), so it is
+//! under it is black (sway's background black, the video off the screen), so it is
 //! only ever up during a transition.
 //!
 //! The worker thread drives it ([`Cmd`]) and is told when the curtain is up
@@ -41,8 +41,8 @@ use posture_ui::shell::{Namespace, PerMonitor, Surface};
 /// under it measures a mean of 0.7 of 255, against 0 for black), and not
 /// opaque to the compositor. A sheet that draws alpha 255 hides what is
 /// under it from sway, which then stops sending it frame callbacks:
-/// mpvpaper cannot draw the black that goes under the curtain, and the
-/// stale video frame it drew last shows for one refresh when the curtain
+/// a video player cannot draw the black that goes under the curtain, and
+/// the stale video frame it drew last shows for one refresh when the curtain
 /// lifts (measured in a nested sway: one frame at grey 148 in the middle of
 /// black at 0.999, none at 0.996 or 0.9). The window keeps the layer
 /// surfaces' near-unity opacity for the same reason (no `opaque()`).

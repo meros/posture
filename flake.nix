@@ -37,6 +37,9 @@
           # buffers through GBM.
           libglvnd
           libgbm
+          # The video wallpaper's player (crates/video). PipeWire brings the same FFmpeg along.
+          ffmpeg-headless
+          libva
         ];
 
       # One derivation per crate (nix/package.nix): a rebuild compiles only what changed.

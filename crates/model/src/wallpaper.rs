@@ -4,7 +4,7 @@
 //! are the service, `posture_system::wallpaper`, whose docs say how the
 //! pieces fit.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::store::{Wallpaper, WallpaperMode};
 
@@ -32,40 +32,67 @@ pub fn command(w: &Wallpaper) -> Option<String> {
 
 // ── The video unit's environment file ───────────────────────────────────
 
-/// The environment file's text for `video` played at `speed`.
-fn env_text(video: &Path, speed: f64) -> String {
-    format!("VIDEO={}\nSPEED={speed}\n", video.display())
+/// What a video wallpaper is meant to be doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VideoState {
+    #[default]
+    Play,
+    /// Stopped, its picture on the screen.
+    Pause,
+    /// Off the screen: what is behind it shows.
+    Hide,
 }
 
-/// The video an environment file's text names.
-fn env_video(text: &str) -> Option<&str> {
-    text.lines().find_map(|l| l.strip_prefix("VIDEO="))
+impl VideoState {
+    /// The word `posture-video` knows it by.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            VideoState::Play => "play",
+            VideoState::Pause => "pause",
+            VideoState::Hide => "hide",
+        }
+    }
+
+    fn named(name: &str) -> Option<VideoState> {
+        [VideoState::Play, VideoState::Pause, VideoState::Hide]
+            .into_iter()
+            .find(|s| s.as_str() == name)
+    }
 }
 
-/// What following `video` at `speed` does to a unit whose environment file
-/// reads `old`: the text to write, if it changed, and whether the unit
-/// restarts (otherwise it is only started, a no-op on a running one). Only
-/// another video restarts it. A speed alone does not: the player takes a
-/// new one over IPC (`ambient::wallpaper_battery`), and the file is for its
-/// next start.
-pub fn env_change(old: Option<&str>, video: &Path, speed: f64) -> (Option<String>, bool) {
-    let text = env_text(video, speed);
-    let same_video = old
-        .and_then(env_video)
-        .is_some_and(|v| Path::new(v) == video);
-    let write = (old != Some(text.as_str())).then_some(text);
-    (write, !same_video)
+/// The version of what Posture and its player say to each other. A player
+/// that was started with another one is replaced; an update that keeps it
+/// leaves the video playing.
+const PLAYER: &str = "PLAYER=1";
+
+/// How the player starts, also after a crash: the unit's environment file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VideoStart {
+    pub video: PathBuf,
+    pub speed: f64,
+    pub state: VideoState,
 }
 
-/// `text` with its speed line made `speed`, the video left as it is.
-pub fn with_speed(text: &str, speed: f64) -> String {
-    let mut out: String = text
-        .lines()
-        .filter(|l| !l.starts_with("SPEED="))
-        .map(|l| format!("{l}\n"))
-        .collect();
-    out.push_str(&format!("SPEED={speed}\n"));
-    out
+impl VideoStart {
+    pub fn text(&self) -> String {
+        format!(
+            "{PLAYER}\nVIDEO={}\nSPEED={}\nSTATE={}\n",
+            self.video.display(),
+            self.speed,
+            self.state.as_str()
+        )
+    }
+
+    /// `None` for a file of another player.
+    pub fn read(text: &str) -> Option<VideoStart> {
+        let value = |key: &str| text.lines().find_map(|l| l.strip_prefix(key));
+        text.lines().any(|l| l == PLAYER).then_some(())?;
+        Some(VideoStart {
+            video: value("VIDEO=")?.into(),
+            speed: value("SPEED=")?.parse().ok()?,
+            state: VideoState::named(value("STATE=")?)?,
+        })
+    }
 }
 
 // ── The config's own wallpaper ──────────────────────────────────────────
@@ -213,42 +240,20 @@ seat \"*\" {
         assert!(!is_image(Path::new("/x/noext")));
     }
 
-    /// The file names the video and its speed; only another video restarts
-    /// the unit, and a file already right is not written again.
     #[test]
-    fn the_environment_file_carries_the_speed_and_a_speed_alone_restarts_nothing() {
-        let beach = Path::new("/w/beach.mp4");
-        assert_eq!(env_text(beach, 0.5), "VIDEO=/w/beach.mp4\nSPEED=0.5\n");
-        assert_eq!(env_text(beach, 1.0), "VIDEO=/w/beach.mp4\nSPEED=1\n");
-        // Nothing yet: written, and started afresh.
-        let (write, restart) = env_change(None, beach, 1.0);
-        assert_eq!(write.as_deref(), Some("VIDEO=/w/beach.mp4\nSPEED=1\n"));
-        assert!(restart);
-        // The same file: left alone, and a running unit with it.
-        let (write, restart) = env_change(Some("VIDEO=/w/beach.mp4\nSPEED=1\n"), beach, 1.0);
-        assert_eq!((write, restart), (None, false));
-        // Another speed: written, but no restart.
-        let (write, restart) = env_change(Some("VIDEO=/w/beach.mp4\nSPEED=1\n"), beach, 2.0);
-        assert_eq!(write.as_deref(), Some("VIDEO=/w/beach.mp4\nSPEED=2\n"));
-        assert!(!restart);
-        // A file from before the speed, with the same video: no restart.
-        let (write, restart) = env_change(Some("VIDEO=/w/beach.mp4\n"), beach, 1.0);
-        assert!(write.is_some());
-        assert!(!restart);
-        // Another video: a restart.
-        let (_, restart) = env_change(Some("VIDEO=/w/waves.mp4\nSPEED=1\n"), beach, 1.0);
-        assert!(restart);
-    }
-
-    #[test]
-    fn a_new_speed_keeps_the_video_line() {
+    fn a_player_starts_as_the_one_before_it_was() {
+        let start = VideoStart {
+            video: "/w/a beach.mp4".into(),
+            speed: 0.5,
+            state: VideoState::Pause,
+        };
+        let text = start.text();
         assert_eq!(
-            with_speed("VIDEO=/w/beach.mp4\nSPEED=1\n", 0.75),
-            "VIDEO=/w/beach.mp4\nSPEED=0.75\n"
+            text,
+            "PLAYER=1\nVIDEO=/w/a beach.mp4\nSPEED=0.5\nSTATE=pause\n"
         );
-        assert_eq!(
-            with_speed("VIDEO=/w/beach.mp4\n", 2.0),
-            "VIDEO=/w/beach.mp4\nSPEED=2\n"
-        );
+        assert_eq!(VideoStart::read(&text), Some(start));
+        // The file mpvpaper was started with: that player goes.
+        assert_eq!(VideoStart::read("VIDEO=/w/beach.mp4\nSPEED=1\n"), None);
     }
 }

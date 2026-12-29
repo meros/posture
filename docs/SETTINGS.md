@@ -55,10 +55,10 @@ The page offers the pictures in `wallpapers` in your pictures folder (`~/Picture
 folder you make yourself, and "Browse…" takes one from anywhere.
 
 A picture with a video of the same name beside it (`beach.jpg` and `beach.mp4`, `.webm` or `.mkv`)
-stands for that video. Posture plays it with [mpvpaper](https://github.com/GhostNaN/mpvpaper), which
-you install yourself, on NixOS with `environment.systemPackages = [ pkgs.mpvpaper ];`. Pick the
-picture again if it was already chosen. Without mpvpaper the picture shows, and the page says what is
-missing. A video always fills the screen and has no sound.
+stands for that video, and Posture plays it. Pick the picture again if it was already chosen. A video
+always fills the screen, has no sound, and goes on where it was after windows have covered it. The
+graphics card decodes H.264, HEVC, VP9 and AV1 where it can. Otherwise the processor does, which costs
+far more power.
 
 | Name | Default | Values |
 |---|---|---|

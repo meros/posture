@@ -2,105 +2,72 @@
 //! `crate::saver`): keep it as it is, slow a video to a stop, or fade to
 //! black. Every change is eased, both ways.
 //!
-//! The wallpaper video is mpvpaper's, in a user unit of its own that
-//! `posture_system::wallpaper` starts and stops with the pick, with mpv's JSON
-//! IPC on `video_socket()`. This service moves its `speed`, `pause` and video
-//! track over it:
-//!
-//! - **pause**: `speed` eases from the player's own speed (its base, read
-//!   from it, never assumed) down to mpv's floor of 0.01 over
-//!   [`SPEED_SPAN`], fast at first and settling, and only then is `pause`
-//!   set. Back on mains, `pause` goes first and the speed climbs from the
-//!   floor, slowly at first.
+//! - **pause**: the player of the video slows it to a stop, and brings it
+//!   back up to speed (`crates/video/src/pace.rs`). Stopped it does not wake
+//!   at all, and after some seconds its decoder goes too.
 //! - **black**: a black curtain fades in over the video
-//!   (`crate::wallpaper_curtain`, a layer surface eased on GTK's frame
-//!   clock) over [`FADE_SPAN`], with the video playing on at its own
-//!   speed under it: only `pause` slows down and speeds up. Once the
-//!   curtain is up the player is paused, its video track dropped with
-//!   mpv told to draw black without one (so mpvpaper's own buffer, which the
-//!   lock screen shows, is black too), sway's background set to solid black,
-//!   and the curtain lifted off a picture that is black under it. The theme
-//!   hears of it in the same moment the curtain starts
+//!   (`crate::wallpaper_curtain`, a layer surface eased on GTK's frame clock)
+//!   over [`FADE_SPAN`], with the video playing on under it. Once the curtain
+//!   is up, sway's background is set to solid black, the video is taken off
+//!   the screens, and the curtain lifts off a picture that is black under it.
+//!   The theme hears of it in the same moment the curtain starts
 //!   (`theme::set_blackout`): text on the bare wallpaper is then on black, and
-//!   a dark mode the saver holds stays until the picture is back. Back on mains the order reverses: the
-//!   curtain goes up opaque over the black, the wallpaper pick goes back,
-//!   the video track comes back with the player still paused, and once mpv
-//!   shows a frame again the player resumes and the curtain fades away over
-//!   the video playing at its base speed, the mode let go in the same moment.
-//!   The player resumes only after that first frame because of mpvpaper's
-//!   `-p`: it pauses a playing mpv that sends no frame for 2 s, and resumes
-//!   it only on a frame callback, which a paused mpv never causes. A track
-//!   that took 15 s to come back after a resume (2026-10-07)
-//!   left the wallpaper paused on its first frame for good.
+//!   a dark mode the saver holds stays until the picture is back. Back on
+//!   mains the order reverses: the curtain goes up opaque over the black, the
+//!   wallpaper pick goes back, the video comes back under it, and once a
+//!   picture of it is on a screen the curtain fades away, the mode let go in
+//!   the same moment.
 //!
-//! The fade is not the player's own (contrast and saturation over IPC, as it
-//! once was) because mpv applies those only when it renders a video frame:
-//! 15 a second at the wallpaper's half speed, fewer while it slows, so the
-//! fade stepped with the video.
+//! What the video should be doing is also in the file its player starts with
+//! (`posture_system::video_wallpaper`), so a player that starts again after a
+//! crash does it from its first picture, and nothing here has to look.
 //!
-//! Every transition starts from what the player says it is at now, read
-//! over the socket, and from what this service last told the curtain, so a
-//! transition cut off by the opposite one turns around where it is rather
-//! than from its end (the curtain from its current opacity, for its share
-//! of the span), and a player that restarted (it comes up playing, at its
-//! own speed) is taken from where it is to the state wanted.
+//! A transition cut off by the opposite one turns around where it is: the
+//! curtain from its current opacity, the video from its current speed.
 //!
-//! What this service did to a player is kept on the player, in mpv's
-//! `user-data`: its base speed, and whether the pause on it is this
-//! service's. Both die with the player, so a restarted mpvpaper has neither
-//! and a restarted panel finds both. Resuming is only ever undoing this
-//! service's own pause: a player paused by anything else (mpvpaper's own
-//! `-p` while the screen is off, a person over IPC) stays paused, though its
-//! speed still goes back, since nothing else moves it.
-//!
-//! Three things re-assert the state: the saving starting or ending, a
-//! settings change, and a 30-second tick while the wallpaper is
-//! not meant to be playing, for a player that restarted (nothing announces
-//! it) or that something else resumed. Polling only then keeps a machine on
-//! mains free of the wake-up.
-//!
-//! Paused or black and settled, the player's unit is frozen (systemd's
-//! cgroup freezer, `posture_system::wallpaper::freeze_video`): mpvpaper polls on a
-//! 10 ms timer whether mpv plays or not, about 200 wake-ups a second and
-//! 0.7 % of a core paused (2026-10-03), and none frozen. Its
-//! last frame, the paused video or black, stays on screen and behind the
-//! lock card. Every connection to the socket thaws it first, so the tick
-//! thaws, finds nothing to do, and freezes it again.
-//!
-//! The socket runs on a worker thread, one connection per transition: the
-//! GTK thread sends it the wanted state and tells it when the curtain is
-//! up; the worker sends the curtain what to do. A missing socket is the
-//! normal state with a still wallpaper, or without mpvpaper, and is logged
-//! at debug only; `black` then still turns the background black.
+//! The player's socket is spoken to from a worker thread. The GTK thread
+//! sends it the wanted state and tells it when the curtain is up; the worker
+//! sends the curtain what to do. No player is the normal state with a still
+//! wallpaper; `black` then still turns the background black.
 //!
 //! The same worker gives the player `look.video_speed`, the Look pane's
-//! multiplier, on a machine with a battery or without one: a new speed
-//! becomes the player's base (so a pause or black comes back to it), and is
-//! set on the player at once when it is meant to be playing. Held slowed,
-//! paused or black, only the base moves. The unit's environment file gets it
-//! too, for the player's next start (`posture_system::wallpaper`), which a new
-//! speed alone never forces.
+//! multiplier, on a machine with a battery or without one.
 
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use posture_model::store::SaverWallpaper;
+
 use crate::{saver, wallpaper_curtain, wallpaper_curtain::Curtain};
 
 mod background;
-mod plan;
-mod player;
 #[cfg(test)]
 mod tests;
 mod worker;
 
-use plan::{FADE_SPAN, Target, wanted};
 use worker::{Msg, ToCurtain, Want, worker};
 
-/// How often the state is re-asserted while the wallpaper is not meant to
-/// be playing.
-const TICK_S: u32 = 30;
+/// The curtain's fade to black and back, the whole way.
+const FADE_SPAN: Duration = Duration::from_millis(1500);
+
+/// What the wallpaper should be doing now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Target {
+    Play,
+    Pause,
+    Black,
+}
+
+/// What `saver::wallpaper` asks for.
+fn wanted(wallpaper: SaverWallpaper) -> Target {
+    match wallpaper {
+        SaverWallpaper::Keep => Target::Play,
+        SaverWallpaper::Pause => Target::Pause,
+        SaverWallpaper::Black => Target::Black,
+    }
+}
 
 thread_local! {
     /// The target `POSTURE_WALLPAPER_SCRIPT` has put in place of the
@@ -139,7 +106,6 @@ fn script() -> Option<Vec<(Target, f64)>> {
 pub fn follow(app: &gtk4::Application) {
     let script = script();
     let saver_matters = saver::available() || script.is_some();
-    let path = posture_system::wallpaper::video_socket();
     let (tx, rx) = mpsc::channel::<Msg>();
     let (to_gtk, from_worker) = async_channel::unbounded::<ToCurtain>();
     let tell: Box<dyn Fn(ToCurtain) + Send> = Box::new(move |c| {
@@ -147,7 +113,7 @@ pub fn follow(app: &gtk4::Application) {
     });
     let spawned = std::thread::Builder::new()
         .name("wallpaper-battery".into())
-        .spawn(move || worker(path, rx, tell));
+        .spawn(move || worker(rx, tell));
     if let Err(e) = spawned {
         log::warn!("wallpaper-battery: failed to spawn thread: {e}");
         return;
@@ -179,17 +145,12 @@ pub fn follow(app: &gtk4::Application) {
         });
     }
 
-    let want_now = || {
+    let apply = Rc::new(move || {
         let restore = posture_model::store::with(|s| s.wallpaper.clone());
         let target = SCRIPTED
             .with(Cell::get)
             .unwrap_or_else(|| wanted(saver::wallpaper()));
-        Want { target, restore }
-    };
-    let tick: Rc<posture_base_core::spawn::Timeout> = Rc::default();
-    let apply = Rc::new(move || {
-        let want = want_now();
-        let still = want.target != Target::Play;
+        let want = Want { target, restore };
         let black = want.target == Target::Black;
         black_wanted.set(black);
         // The shell darkens as the curtain starts, through the theme's own
@@ -198,17 +159,6 @@ pub fn follow(app: &gtk4::Application) {
             posture_ui::theme::set_blackout(true);
         }
         let _ = tx.send(Msg::Want(want));
-        match (still, tick.is_armed()) {
-            (true, false) => {
-                let tx = tx.clone();
-                tick.every_seconds(TICK_S, move || {
-                    let _ = tx.send(Msg::Want(want_now()));
-                    glib::ControlFlow::Continue
-                });
-            }
-            (false, true) => tick.cancel(),
-            _ => {}
-        }
     });
     if let Some(steps) = script {
         let mut at = Duration::ZERO;

@@ -5,6 +5,16 @@ edition.workspace = true
 license.workspace = true
 default-run = "posture"
 
+[features]
+default = ["video"]
+# posture-video, which plays a video wallpaper. It needs FFmpeg and libva with
+# their headers. Without it Posture shows no part that needs it.
+video = ["dep:posture-video"]
+
+[[bin]]
+name = "posture-video"
+required-features = ["video"]
+
 [dependencies]
 posture-base-core.workspace = true
 posture-quality.workspace = true
@@ -13,6 +23,7 @@ posture-switch-user.workspace = true
 posture-lock.workspace = true
 posture-greet.workspace = true
 posture-idle.workspace = true
+posture-video = { workspace = true, optional = true }
 posture-polkit.workspace = true
 posture-dmenu.workspace = true
 posture-share.workspace = true

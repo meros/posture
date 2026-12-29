@@ -393,6 +393,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "posture-video" = rec {
+      packageId = "posture-video";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "posture-video";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "posture-widgets" = rec {
       packageId = "posture-widgets";
       build = internal.buildRustCrateWithFeatures {
@@ -757,7 +767,7 @@ rec {
         ];
 
       };
-      "bindgen" = rec {
+      "bindgen 0.69.5" = rec {
         crateName = "bindgen";
         version = "0.69.5";
         edition = "2018";
@@ -814,7 +824,7 @@ rec {
           }
           {
             name = "rustc-hash";
-            packageId = "rustc-hash";
+            packageId = "rustc-hash 1.1.0";
           }
           {
             name = "shlex";
@@ -834,6 +844,76 @@ rec {
           "runtime" = [ "clang-sys/runtime" ];
           "static" = [ "clang-sys/static" ];
           "which-rustfmt" = [ "dep:which" ];
+        };
+      };
+      "bindgen 0.72.1" = rec {
+        crateName = "bindgen";
+        version = "0.72.1";
+        edition = "2021";
+        sha256 = "15bq73y3wd3x3vxh3z3g72hy08zs8rxg1f0i1xsrrd6g16spcdwr";
+        libPath = "lib.rs";
+        authors = [
+          "Jyun-Yan You <jyyou.tw@gmail.com>"
+          "Emilio Cobos Álvarez <emilio@crisal.io>"
+          "Nick Fitzgerald <fitzgen@gmail.com>"
+          "The Servo project developers"
+        ];
+        dependencies = [
+          {
+            name = "bitflags";
+            packageId = "bitflags 2.13.2";
+          }
+          {
+            name = "cexpr";
+            packageId = "cexpr";
+          }
+          {
+            name = "clang-sys";
+            packageId = "clang-sys";
+            features = [ "clang_11_0" ];
+          }
+          {
+            name = "itertools";
+            packageId = "itertools";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "proc-macro2";
+            packageId = "proc-macro2";
+          }
+          {
+            name = "quote";
+            packageId = "quote";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "regex";
+            packageId = "regex";
+            usesDefaultFeatures = false;
+            features = [ "std" "unicode-perl" ];
+          }
+          {
+            name = "rustc-hash";
+            packageId = "rustc-hash 2.1.5";
+          }
+          {
+            name = "shlex";
+            packageId = "shlex 1.3.0";
+          }
+          {
+            name = "syn";
+            packageId = "syn 2.0.119";
+            features = [ "full" "extra-traits" "visit-mut" ];
+          }
+        ];
+        features = {
+          "__cli" = [ "dep:clap" "dep:clap_complete" ];
+          "default" = [ "logging" "prettyplease" "runtime" ];
+          "experimental" = [ "dep:annotate-snippets" ];
+          "logging" = [ "dep:log" ];
+          "prettyplease" = [ "dep:prettyplease" ];
+          "runtime" = [ "clang-sys/runtime" ];
+          "static" = [ "clang-sys/static" ];
         };
       };
       "bitflags 1.3.2" = rec {
@@ -1120,7 +1200,7 @@ rec {
           "libloading" = [ "dep:libloading" ];
           "runtime" = [ "libloading" ];
         };
-        resolvedDefaultFeatures = [ "clang_3_5" "clang_3_6" "clang_3_7" "clang_3_8" "clang_3_9" "clang_4_0" "clang_5_0" "clang_6_0" ];
+        resolvedDefaultFeatures = [ "clang_10_0" "clang_11_0" "clang_3_5" "clang_3_6" "clang_3_7" "clang_3_8" "clang_3_9" "clang_4_0" "clang_5_0" "clang_6_0" "clang_7_0" "clang_8_0" "clang_9_0" ];
       };
       "colorchoice" = rec {
         crateName = "colorchoice";
@@ -4266,7 +4346,7 @@ rec {
         buildDependencies = [
           {
             name = "bindgen";
-            packageId = "bindgen";
+            packageId = "bindgen 0.69.5";
             usesDefaultFeatures = false;
           }
         ];
@@ -4431,6 +4511,11 @@ rec {
             path = "src/bin/posture-idle.rs";
             requiredFeatures = [ ];
           }
+          {
+            name = "posture-video";
+            path = "src/bin/posture-video.rs";
+            requiredFeatures = [ "video" ];
+          }
         ];
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/posture; };
         dependencies = [
@@ -4482,6 +4567,11 @@ rec {
             name = "posture-switch-user";
             packageId = "posture-switch-user";
           }
+          {
+            name = "posture-video";
+            packageId = "posture-video";
+            optional = true;
+          }
         ];
         devDependencies = [
           {
@@ -4493,7 +4583,11 @@ rec {
             packageId = "toml";
           }
         ];
-
+        features = {
+          "default" = [ "video" ];
+          "video" = [ "dep:posture-video" ];
+        };
+        resolvedDefaultFeatures = [ "default" "video" ];
       };
       "posture-ambient" = rec {
         crateName = "posture-ambient";
@@ -6587,6 +6681,53 @@ rec {
         ];
 
       };
+      "posture-video" = rec {
+        crateName = "posture-video";
+        version = "0.1.0";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/video; };
+        libName = "posture_video";
+        dependencies = [
+          {
+            name = "libc";
+            packageId = "libc";
+          }
+          {
+            name = "log";
+            packageId = "log";
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+          }
+          {
+            name = "wayland-client";
+            packageId = "wayland-client";
+          }
+          {
+            name = "wayland-protocols";
+            packageId = "wayland-protocols";
+            features = [ "client" "staging" ];
+          }
+          {
+            name = "wayland-protocols-wlr";
+            packageId = "wayland-protocols-wlr";
+            features = [ "client" ];
+          }
+        ];
+        buildDependencies = [
+          {
+            name = "bindgen";
+            packageId = "bindgen 0.72.1";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "pkg-config";
+            packageId = "pkg-config";
+          }
+        ];
+
+      };
       "posture-widgets" = rec {
         crateName = "posture-widgets";
         version = "0.1.0";
@@ -6917,7 +7058,7 @@ rec {
         };
         resolvedDefaultFeatures = [ "std" "unicode-perl" ];
       };
-      "rustc-hash" = rec {
+      "rustc-hash 1.1.0" = rec {
         crateName = "rustc-hash";
         version = "1.1.0";
         edition = "2015";
@@ -6928,6 +7069,21 @@ rec {
         ];
         features = {
           "default" = [ "std" ];
+        };
+        resolvedDefaultFeatures = [ "default" "std" ];
+      };
+      "rustc-hash 2.1.5" = rec {
+        crateName = "rustc-hash";
+        version = "2.1.5";
+        edition = "2021";
+        sha256 = "1gzzk2dqja2fvpbpraf7mfv11hrb95ilw2r2iq6hr0xmckzlpwra";
+        libName = "rustc_hash";
+        authors = [
+          "The Rust Project Developers"
+        ];
+        features = {
+          "default" = [ "std" ];
+          "rand" = [ "dep:rand" "std" ];
         };
         resolvedDefaultFeatures = [ "default" "std" ];
       };

@@ -36,6 +36,9 @@ Tested together with Poise 0.10.0.
   config of your own. On sway there is no switcher from Posture.
 - **`posture` with an unknown word**: In a terminal it now says so and ends with 2. It used to open or close
   the launcher. A key binding with an unknown word still does.
+- **Video wallpaper**: Posture plays it itself now, so mpvpaper can go from your packages. Your choice of
+  wallpaper stays. A build without Nix needs FFmpeg and libva with their headers, or
+  `cargo build --no-default-features`, which leaves the video wallpaper out.
 - **Your own folders**: Screenshots, recordings and wallpapers follow your folders for pictures and videos
   (`xdg-user-dirs`), such as `~/Bilder`. Files that are in `~/Pictures` and `~/Videos` stay there.
 - **NixOS module**: Nothing to do. `systemd.user.services.posture-idle.enable = false` and the same for

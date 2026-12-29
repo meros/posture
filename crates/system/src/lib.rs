@@ -25,4 +25,5 @@ pub mod session;
 pub mod systemd;
 pub mod tray;
 pub mod uevent;
+pub mod video_wallpaper;
 pub mod wallpaper;
