@@ -284,6 +284,27 @@ class Live(unittest.TestCase):
         self.run_live("--auto")
         self.assertEqual(self.log("restart"), [f"restart {new}"])
 
+    def test_waits_while_poise_is_being_installed(self):
+        new = self.merge("new")
+        with open(self.t / "run/desktop-switch.lock", "w") as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            process = self.start(new)
+            for line in process.stdout:
+                if "another installer" in line:
+                    break
+            time.sleep(0.3)
+            self.assertEqual(self.log("restart"), [])
+        out = process.communicate(timeout=30)[0]
+        self.assertEqual((process.returncode, self.log("restart")), (0, [f"restart {new}"]), out)
+
+    def test_the_wait_for_another_installer_ends(self):
+        new = self.merge("new")
+        self.env["POSTURE_LIVE_TURN"] = "1"
+        with open(self.t / "run/desktop-switch.lock", "w") as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            self.run_live(new)
+        self.assertEqual(self.log("restart"), [f"restart {new}"])
+
     def test_a_lock_in_the_moment_of_the_restart_gets_its_lock_screen(self):
         (self.t / "lock-at-restart").touch()
         new = self.merge("new")
