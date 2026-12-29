@@ -349,11 +349,15 @@ pkgs.testers.runNixOSTest {
         assert said == ["opened"] * times, said
 
     with step("an app that is set to open at login is asked about, and a yes waits for the next login"):
+        # While the screen is shared the question is held back.
+        machine.wait_until_fails("pgrep -f [a]sk-to-share", timeout=60)
+        machine.sleep(3)
+        until("free of older cards", hides("posture-notification"))
         machine.succeed(
             "su alice -c 'mkdir -p ~/.config/autostart && cp ${notes} ~/.config/autostart/notes.desktop'"
         )
         until("the question", shows("posture-notification"))
-        machine.sleep(2)
+        machine.wait_for_text("Notes wants to open", timeout=60)
         shot("open-at-login")
         machine.succeed("grep 'Notes wants to open' /run/user/1000/posture/notifications-*.json")
         machine.succeed(alice("posture settings set startup.apps true"))

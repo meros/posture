@@ -17,7 +17,8 @@
 //! stand-down notice was louder than what it silenced). When it ends, and
 //! only if something was held, one card counts it per sender, with
 //! mechanical text, and opens the notification centre. A notification the
-//! sender or the user closes in the meantime drops out of the count.
+//! sender or the user closes in the meantime drops out of the count, and the
+//! card goes with the last one it counts.
 //!
 //! The DND tile names the reason and overrides it for the rest of the
 //! stretch with one click; the override lapses when the context ends, so
@@ -118,6 +119,8 @@ pub struct Summary {
     pub reason: Trigger,
     /// Sender label and count, most first; ties keep arrival order.
     pub senders: Vec<(String, usize)>,
+    /// The notifications it counts.
+    ids: Vec<u32>,
 }
 
 impl Summary {
@@ -158,6 +161,8 @@ pub struct Context {
     /// The tile's override, for this stretch only.
     overridden: bool,
     held: Vec<Held>,
+    /// The summary cards on the screen, and what of their count is left.
+    cards: Vec<(u32, Vec<u32>)>,
     /// The strongest reason seen while holding, for the summary's words.
     strongest: Option<Trigger>,
 }
@@ -217,9 +222,19 @@ impl Context {
         true
     }
 
-    /// A held notification was closed: it no longer counts.
-    pub fn forget(&mut self, id: u32) {
+    /// A notification was closed: it no longer counts. Returns the summary
+    /// cards that now count nothing.
+    #[must_use]
+    pub fn forget(&mut self, id: u32) -> Vec<u32> {
         self.held.retain(|h| h.id != id);
+        self.cards.retain(|(card, _)| *card != id);
+        for (_, left) in &mut self.cards {
+            left.retain(|n| *n != id);
+        }
+        self.cards
+            .extract_if(.., |(_, left)| left.is_empty())
+            .map(|(card, _)| card)
+            .collect()
     }
 
     /// New signals. Returns the summary when this ends a quiet stretch
@@ -261,6 +276,7 @@ impl Context {
 
     fn summarize(&mut self, reason: Trigger) -> Option<Summary> {
         let held = std::mem::take(&mut self.held);
+        let ids = held.iter().map(|h| h.id).collect();
         let mut senders: Vec<(String, String, usize)> = Vec::new();
         for h in held {
             match senders.iter_mut().find(|(k, _, _)| *k == h.key) {
@@ -276,6 +292,7 @@ impl Context {
         Some(Summary {
             reason,
             senders: senders.into_iter().map(|(_, l, n)| (l, n)).collect(),
+            ids,
         })
     }
 }
@@ -315,6 +332,11 @@ fn post(store: &StoreRef, summary: Summary) {
             ..Default::default()
         },
     );
+    store
+        .borrow_mut()
+        .context_mut()
+        .cards
+        .push((id, summary.ids));
     SUMMARY.with(|s| *s.borrow_mut() = Some(id));
 }
 
@@ -559,12 +581,12 @@ mod tests {
         c.set_signals(sharing());
         c.hold(&n(1, "Chat", Urgency::Normal));
         c.hold(&n(2, "Chat", Urgency::Normal));
-        c.forget(1);
+        assert!(c.forget(1).is_empty());
         assert_eq!(c.set_signals(Signals::default()).unwrap().total(), 1);
 
         c.set_signals(sharing());
         c.hold(&n(3, "Chat", Urgency::Normal));
-        c.forget(3);
+        assert!(c.forget(3).is_empty());
         assert_eq!(c.set_signals(Signals::default()), None);
     }
 
