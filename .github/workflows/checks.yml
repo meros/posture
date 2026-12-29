@@ -60,7 +60,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             dev/changed.sh HEAD^1 HEAD
           else
-            printf '%s\n' tests soak
+            printf '%s\n' tests soak trials
           fi | tee /dev/stderr | sed 's/$/=1/' >>"$GITHUB_OUTPUT"
       - &nix
         if: steps.changed.outputs.tests
@@ -118,3 +118,18 @@ jobs:
       - name: Leak soak
         if: steps.changed.outputs.soak
         run: nix develop .#ci -c dev/leak-soak.sh --bin target/debug/posture --reps 10 --split
+
+  # Can the VM tests of main.yml start at all? Their scripts are type-checked, no VM runs and
+  # nothing is compiled.
+  trials:
+    name: Scripts of the VM tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *changed
+      - if: steps.changed.outputs.trials
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Type check and lint
+        if: steps.changed.outputs.trials
+        run: nix build --no-link --print-build-logs .#test-scripts
