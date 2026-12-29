@@ -29,6 +29,9 @@ When the shell crashes, systemd restarts it and saves a crash report. The report
 signal, the stack, and the last 80 lines of the service's journal. A crash that happens again updates
 the report it already has and counts up, so a crash loop leaves one report.
 
+A logout is no crash, and neither is a compositor that ends or dies: Posture then ends the session's
+services, itself among them. The journal says so.
+
 If a report has no useful stack, the core dump may have been cut short. Raise `ProcessSizeMax` and
 `ExternalSizeMax` in systemd's `coredump.conf` to keep it whole.
 

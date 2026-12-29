@@ -97,6 +97,13 @@ dependency that points the other way (`crates/posture/tests/layering.rs`).
 - **Ownership:** a handler never holds its own widget strongly, or the widget is never freed. In a
   process that runs for days this is the rule that matters most: [LEAKS.md](LEAKS.md).
 
+## When the compositor goes
+
+`system::logout` runs in the shell and in the idle manager when their connection is lost. If the compositor
+is gone it stops `graphical-session.target` and ends the process cleanly; if not, the process fails and
+systemd starts it again. A service must never end cleanly while the target stays up: nothing would start
+it again, and without the idle manager nothing locks.
+
 ## I want to change ...
 
 Paths are below `crates/`.

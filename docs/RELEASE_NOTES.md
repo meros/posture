@@ -40,6 +40,9 @@ Tested together with Poise 0.10.0.
 - **`posture` with an unknown word**: In a terminal it now says so and ends with 2. It used to open or close
   the launcher. A key binding with an unknown word still does.
 - **Video wallpaper and the lock screen**: in Poise the video plays on behind the lock screen.
+- **Logging out of sway**: a quick logout and login no longer saves a crash report, and the new session
+  starts with services of its own. Units that you write yourself need no change if they have
+  `PartOf=graphical-session.target` and `WantedBy=graphical-session.target`, as the module's do.
 - **Video wallpaper on sway**: HD video has the right colours.
 - **Any video as the wallpaper**: choose a video by itself in Settings; it no longer needs a picture beside
   it. The page says what plays and whether the graphics card or the processor decodes it.

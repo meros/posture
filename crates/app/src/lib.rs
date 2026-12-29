@@ -452,6 +452,9 @@ pub fn run() {
         return;
     }
 
+    // A logout is no crash.
+    posture_system::logout::follow_gtk();
+
     // The launcher searches the settings: hand it the panes' tables.
     posture_settings::install_search();
 
