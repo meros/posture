@@ -63,7 +63,7 @@ Settings are shell variables in the environment or in `~/.config/posture/dev-liv
 |---|---|---|
 | `POSTURE_LIVE_WAIT` | `3000` | How many seconds `live.sh COMMIT` waits for you to unlock the screen |
 | `POSTURE_LIVE_JOBS`, `POSTURE_LIVE_CORES` | `2`, `4` | How much of the computer a build may use |
-| `POSTURE_LIVE_TURN` | `60` | How many seconds it waits for Poise's installer, when that replaces Poise at the same moment |
+| `POSTURE_LIVE_TURN` | `180` | How many seconds it waits for Poise's installer, when that replaces Poise at the same moment |
 | `POSTURE_LIVE_KEEP` | `5` | How many versions stay for `--back` |
 | `POSTURE_LIVE_UNIT` | `posture-live.service` | The service that runs `--auto` |
 
