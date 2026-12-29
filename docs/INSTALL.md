@@ -183,8 +183,9 @@ The module writes them to `/etc/sway/config.d/posture.conf` and `/etc/poise/conf
 keys for what only Poise has, such as `Super+Tab`, come from a second file, `posture-poise.conf`.
 [COMMANDS.md](COMMANDS.md) has what else you can bind.
 
-On a keyboard layout without Latin letters, such as Russian or Greek, `Super+Space` and `Super+F1` work and
-the keys with a letter do not. Bind those by their place on the keyboard in your own config:
+While a layout without Latin letters is on, such as Russian or Greek, the keys with a letter do nothing.
+`Super+Space` and `Super+F1` still work. To bind the others by their place on the keyboard, have a Latin
+layout first (`xkb_layout us,ru`) and put this in your own config:
 
 ```
 bindsym --to-code Mod4+d nop posture toggle
