@@ -275,6 +275,19 @@ pkgs.testers.runNixOSTest {
         machine.send_key("meta_l-tab")
         on_workspace(1)
 
+    with step("another layout for the workspace says its name"):
+        def said(layout):
+            def ask():
+                machine.succeed(in_session(f"poisectl poise_engine {layout}"))
+                # Said again each second, so the card of the last time is still there.
+                return shows("posture-osd")()
+            return ask
+
+        until("the card", said("dwindle"), 30)
+        shot("layout-dwindle")
+        until("the card", said("manual"), 30)
+        until("closed", hides("posture-osd"), 30)
+
     with step("Print takes a picture"):
         machine.send_key("print")
         machine.sleep(4)
