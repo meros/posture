@@ -92,6 +92,7 @@ pkgs.testers.runNixOSTest {
         machine.execute("pkill -u kim swaynag")
         bar = json.loads(machine.succeed(sway("-r -t get_bar_config bar-0")))
         assert bar["mode"] == "dock", bar
+        machine.succeed("pgrep -u kim -x swaybar")
 
 
     LOCK = kim("loginctl lock-session $(loginctl show-user kim -P Display)")
