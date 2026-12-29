@@ -42,6 +42,7 @@ WAIT="${POSTURE_LIVE_WAIT:-3000}"
 JOBS="${POSTURE_LIVE_JOBS:-2}"
 CORES="${POSTURE_LIVE_CORES:-4}"
 KEEP="${POSTURE_LIVE_KEEP:-5}"
+TURN="${POSTURE_LIVE_TURN:-60}"
 UNIT="${POSTURE_LIVE_UNIT:-posture-live.service}"
 # For the test.
 POLL="${POSTURE_LIVE_POLL:-2}"
@@ -426,13 +427,25 @@ system() {
 # stays locked.
 restart() {
     local why sock session _
-    while why="$(in_the_way)" && [[ -n "$why" ]]; do
-        say "waiting: $why"
-        wait_until_free 3600 || true
+    while true; do
+        while why="$(in_the_way)" && [[ -n "$why" ]]; do
+            say "waiting: $why"
+            wait_until_free 3600 || true
+        done
+        # Shared with Poise's dev/live/live.sh, which holds it while it replaces Poise. Both at once made
+        # the screen stand still for 5 s.
+        exec 7>"$XDG_RUNTIME_DIR/desktop-switch.lock"
+        ! flock -n 7 || break
+        say "another installer switches now; it goes on after that"
+        flock -w "$TURN" 7 || say "that takes too long: it goes on now"
+        # Something can have come in the way since. If so, the other does not wait for it too.
+        [[ -n "$(in_the_way)" ]] || break
+        exec 7>&-
     done
     # Or a version that crashed often stands in the way of the one that comes back.
     systemctl --user reset-failed "${UNITS[@]}" 2>/dev/null || true
-    systemctl --user restart "${UNITS[@]}" || return 1
+    systemctl --user restart "${UNITS[@]}" || { exec 7>&-; return 1; }
+    exec 7>&-
     # A lock that began in that instant has lost its lock screen before logind knew of it, which is
     # what a new Posture goes by. Ask for one until it is there: the new idle manager may not listen yet.
     for sock in "$XDG_RUNTIME_DIR"/wayland-*.host; do
