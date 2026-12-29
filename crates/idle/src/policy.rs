@@ -398,7 +398,12 @@ fn presence(s: &mut State, events: Vec<PresenceEvent>, w: &impl World, out: &mut
         }
         out.push(Effect::Power("presence.back", Power::On));
     } else if s.locker_active && !s.locker_leaving {
-        log::info!("presence: user gone — already locked");
+        if s.locker_confirmed {
+            log::info!("presence: user gone — already locked");
+        } else {
+            log::info!("presence: user gone — the lock is still starting");
+            out.push(Effect::HurryLocker);
+        }
     } else if walk_away_locks(s, w) {
         log::info!("presence: user gone — locking once that holds and nobody touches anything");
         s.away_since = Some(w.now());

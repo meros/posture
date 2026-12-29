@@ -151,9 +151,10 @@ If the lock screen ever fails, switch to a text console with `Ctrl+Alt+F3`, log 
 The screen locks after five minutes, before every sleep, and when you switch to a text console.
 
 - An account whose password is empty opens the lock with any character and `Enter`, as it can log in at a
-  text console. To refuse that, set `security.pam.services.posture-lock.allowNullPassword = false`.
-- An account with no password at all, such as one that is only ever logged in automatically, cannot open
-  it. Posture cannot see that from inside the session, so it locks. Set a password, or on a kiosk turn the
+  text console, also when it has a fingerprint reader or a security key. To refuse that, set
+  `security.pam.services.posture-lock.allowNullPassword = false`.
+- An account with no password at all, such as one that is only ever logged in automatically, has no
+  password to open it with. Posture cannot see that from inside the session, so it locks. Set a password, or on a kiosk turn the
   idle manager off: `systemd.user.services.posture-idle.enable = false;`.
 
 ### Fingerprints

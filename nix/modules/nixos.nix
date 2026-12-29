@@ -194,7 +194,8 @@ in
     # (docs/INSTALL.md, "Without a password").
     security.pam.services.posture-lock = {
       fprintAuth = lib.mkDefault false;
-      allowNullPassword = lib.mkDefault true;
+      # As the login at a text console has it.
+      allowNullPassword = lib.mkDefault (config.security.pam.services.login.allowNullPassword or false);
     };
 
     # The password dialog. NixOS starts polkit's helper from a socket.

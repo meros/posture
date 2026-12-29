@@ -968,6 +968,12 @@ fn a_lock_request_hurries_the_locker_that_is_starting() {
     step(&mut s, Input::Event(Ev::LockerCrashed), &w);
     let again = step(&mut s, Input::Event(Ev::SessionActive(false)), &w);
     assert!(again.contains(&Effect::HurryLocker), "{again:?}");
+    let away = step(
+        &mut s,
+        Input::Presence(vec![PresenceEvent::Changed(false)]),
+        &w,
+    );
+    assert!(away.contains(&Effect::HurryLocker), "{away:?}");
     step(&mut s, Input::Event(Ev::LockerUp), &w);
     let locked = step(&mut s, Input::Event(Ev::SessionActive(false)), &w);
     assert!(!locked.contains(&Effect::HurryLocker), "{locked:?}");
