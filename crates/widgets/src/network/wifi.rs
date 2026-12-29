@@ -23,12 +23,41 @@ use posture_ui::ui;
 
 use super::{set_signal_glyph, signal_tone};
 
-/// What a row asks the section to do.
+/// What a row, or the hidden network's form, asks the section to do.
+/// Without `Debug`: it holds a password.
+#[derive(PartialEq)]
 pub enum Ask {
     /// Bring up the saved connection with this id.
     Saved(String),
-    /// Join: SSID, password (empty for open), security label.
-    Join(String, String, String),
+    /// Join a network.
+    Join {
+        ssid: String,
+        /// Empty for an open one.
+        password: String,
+        /// The access point's label.
+        security: String,
+        /// It does not broadcast its name.
+        hidden: bool,
+    },
+    /// Give up the join in progress.
+    Stop,
+}
+
+/// A field for a network's password.
+pub fn password_entry() -> PasswordEntry {
+    let entry = PasswordEntry::builder()
+        .hexpand(true)
+        .placeholder_text("Password")
+        .show_peek_icon(true)
+        .build();
+    ui::entry::adopt(&entry, ui::FieldSize::Normal);
+    let asking: Rc<RefCell<Option<Asking>>> = Rc::default();
+    entry.connect_map({
+        let asking = asking.clone();
+        move |_| *asking.borrow_mut() = Some(Asking::new())
+    });
+    entry.connect_unmap(move |_| *asking.borrow_mut() = None);
+    entry
 }
 
 pub struct WifiRow {
@@ -82,18 +111,7 @@ impl WifiRow {
         let pw_box = ui::vbox(1);
         pw_box.add_css_class("network-hero-line");
         let pw_line = ui::hbox(2);
-        let pw_entry = PasswordEntry::builder()
-            .hexpand(true)
-            .placeholder_text("Password")
-            .show_peek_icon(true)
-            .build();
-        ui::entry::adopt(&pw_entry, ui::FieldSize::Normal);
-        let asking: Rc<RefCell<Option<Asking>>> = Rc::default();
-        pw_entry.connect_map({
-            let asking = asking.clone();
-            move |_| *asking.borrow_mut() = Some(Asking::new())
-        });
-        pw_entry.connect_unmap(move |_| *asking.borrow_mut() = None);
+        let pw_entry = password_entry();
         let join = ui::button_with(ui::Face::Label("Join"), ui::Kind::Primary, ui::Size::Small);
         pw_line.append(&pw_entry);
         pw_line.append(&join);
@@ -127,7 +145,12 @@ impl WifiRow {
                 let n = net.borrow().clone();
                 let password = entry.text().to_string();
                 if !password.is_empty() {
-                    ask(Ask::Join(n.ssid, password, n.security));
+                    ask(Ask::Join {
+                        ssid: n.ssid,
+                        password,
+                        security: n.security,
+                        hidden: false,
+                    });
                 }
             });
             let (g, entry) = (go.clone(), this.pw_entry.downgrade());
@@ -158,7 +181,12 @@ impl WifiRow {
                 if let Some(id) = saved_id {
                     ask(Ask::Saved(id));
                 } else if n.security.is_empty() {
-                    ask(Ask::Join(n.ssid.clone(), String::new(), String::new()));
+                    ask(Ask::Join {
+                        ssid: n.ssid,
+                        password: String::new(),
+                        security: String::new(),
+                        hidden: false,
+                    });
                 } else {
                     let open = !pw.reveals_child();
                     pw.set_reveal_child(open);

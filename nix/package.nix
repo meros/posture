@@ -147,6 +147,10 @@ let
 in
 if fresh then
   cargoNix.workspaceMembers.posture.build.overrideAttrs (old: {
+    passthru = (old.passthru or { }) // {
+      # For nix/wifi-test.nix: a join without the panel.
+      wifi-join = cargoNix.workspaceMembers.posture-devices.build;
+    };
     meta = (old.meta or { }) // {
       description = "Desktop shell for Poise and sway: bar, launcher, notifications, lock screen and settings";
       homepage = "https://github.com/meros/posture";

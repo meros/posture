@@ -20,6 +20,7 @@
 //! touching the machine's network.
 
 mod extras;
+mod hidden;
 mod interfaces;
 mod vpn;
 mod wifi;
@@ -34,7 +35,7 @@ use gtk4::{Button, Label, ListBox, RevealerTransitionType, Spinner, Switch};
 use posture_base_core::spawn::spawn_work;
 use posture_devices::network::{
     ActiveConnection, ConnectivityState, ICON_DISCONNECTED, ICON_ETHERNET, NmResult, display_name,
-    fixture, signal_icon, snapshot, watch,
+    fixture, join, signal_icon, snapshot, watch,
 };
 use posture_devices::network::{
     model,
@@ -44,6 +45,7 @@ use posture_devices::network::{tailscale, tailscale::Status};
 use posture_ui::ui;
 
 use extras::{Saved, SavedAsk, Tailscale, TailscaleAsk};
+use hidden::HiddenForm;
 use wifi::{Ask, WifiRow};
 
 /// How long after the last change signal the page rereads: a scan or a
@@ -164,6 +166,7 @@ struct Inner {
     order: RefCell<Vec<String>>,
     empty: Label,
     more: Button,
+    hidden: Rc<HiddenForm>,
     show_all: Cell<bool>,
     scan_spinner: Spinner,
     scan_btn: Button,
@@ -180,6 +183,9 @@ struct Inner {
 
     /// The network a join was asked for, until it is up or has failed.
     joining: RefCell<Option<String>>,
+    /// Counts the joins asked for and given up: the answer to an earlier one
+    /// says nothing about the one now.
+    attempt: Cell<u64>,
     failure: RefCell<Option<Failure>>,
     watch: RefCell<Option<watch::Watch>>,
     reading: Cell<bool>,
@@ -309,9 +315,11 @@ impl NetworkSection {
         empty.set_visible(false);
         list_box.append(&empty);
         let more = ui::button_with(ui::Face::Label("Show all"), ui::Kind::Flat, ui::Size::Small);
-        more.set_halign(gtk4::Align::Center);
         more.set_visible(false);
-        list_box.append(&more);
+        let below = ui::hbox(2);
+        below.set_halign(gtk4::Align::Center);
+        below.append(&more);
+        list_box.append(&below);
         body.append(&list_box);
 
         // ── VPN ─────────────────────────────────────────────────────────
@@ -345,6 +353,21 @@ impl NetworkSection {
                     NetworkSection(i).adapter(ask);
                 }
             }));
+            let (w, v) = (weak.clone(), weak.clone());
+            let hidden = HiddenForm::new(
+                Rc::new(move |ask| {
+                    if let Some(i) = w.upgrade() {
+                        NetworkSection(i).ask(ask);
+                    }
+                }),
+                Rc::new(move || {
+                    v.upgrade()
+                        .map(|i| i.snap.borrow().clone())
+                        .unwrap_or_default()
+                }),
+            );
+            below.append(&hidden.opener);
+            list_box.append(&hidden.root);
             Inner {
                 tile_status: RefCell::default(),
                 helm_shown: Cell::new(false),
@@ -379,6 +402,7 @@ impl NetworkSection {
                 order: RefCell::default(),
                 empty,
                 more,
+                hidden,
                 show_all: Cell::new(false),
                 scan_spinner,
                 scan_btn,
@@ -392,6 +416,7 @@ impl NetworkSection {
                 adapters_box: ui::vbox(2),
                 adapters,
                 joining: RefCell::default(),
+                attempt: Cell::new(0),
                 failure: RefCell::default(),
                 watch: RefCell::default(),
                 reading: Cell::new(false),
@@ -467,10 +492,7 @@ impl NetworkSection {
         }
         {
             let s = self.clone();
-            i.current.disconnect.connect_clicked(move |_| {
-                *s.0.joining.borrow_mut() = None;
-                s.act(snapshot::disconnect_wifi, |_, _| {});
-            });
+            i.current.disconnect.connect_clicked(move |_| s.stop());
         }
         {
             let s = self.clone();
@@ -726,35 +748,48 @@ impl NetworkSection {
                 .iter()
                 .find(|s| s.id == *id)
                 .map_or_else(|| id.clone(), |s| s.ssid.clone()),
-            Ask::Join(ssid, ..) => ssid.clone(),
+            Ask::Join { ssid, .. } => ssid.clone(),
+            Ask::Stop => return self.stop(),
         };
         *i.joining.borrow_mut() = Some(ssid.clone());
+        let attempt = i.attempt.get() + 1;
+        i.attempt.set(attempt);
         self.draw_list();
-        let fail = move |s: &Self, r: &NmResult| {
+        let ended = move |s: &Self, r: &NmResult| {
+            if s.0.attempt.get() != attempt {
+                return;
+            }
+            *s.0.joining.borrow_mut() = None;
             if let NmResult::Failure(msg) = r {
-                let reason = s.0.snap.borrow().wifi_reason;
-                let (text, needs) = if reason != 0 {
-                    (model::failure_text(reason), model::wants_password(reason))
-                } else {
-                    let m = msg.to_lowercase();
-                    (msg.clone(), m.contains("password") || m.contains("secret"))
-                };
+                let m = msg.to_lowercase();
+                let needs = m.contains("password") || m.contains("secret");
                 *s.0.failure.borrow_mut() = Some(Failure {
                     ssid: ssid.clone(),
-                    text,
+                    text: msg.clone(),
                     needs_password: needs,
                 });
-                *s.0.joining.borrow_mut() = None;
-            } else {
-                *s.0.joining.borrow_mut() = None;
             }
         };
         match ask {
-            Ask::Saved(id) => self.act(move || snapshot::connect_saved(&id), fail),
-            Ask::Join(ssid, pw, sec) => {
-                self.act(move || snapshot::join(&ssid, &pw, &sec, false), fail)
-            }
+            Ask::Saved(id) => self.act(move || snapshot::connect_saved(&id), ended),
+            Ask::Join {
+                ssid,
+                password,
+                security,
+                hidden,
+            } => self.act(
+                move || join::join(&ssid, &password, &security, hidden),
+                ended,
+            ),
+            Ask::Stop => {}
         }
+    }
+
+    /// Leave the network in use, or give up the one coming up.
+    fn stop(&self) {
+        *self.0.joining.borrow_mut() = None;
+        self.0.attempt.set(self.0.attempt.get() + 1);
+        self.act(snapshot::disconnect_wifi, |_, _| {});
     }
 
     fn toggle_vpn(&self, name: String, on: bool) {
@@ -845,9 +880,11 @@ impl NetworkSection {
 
     fn apply(&self, snap: Snapshot) {
         let i = &self.0;
-        // A join that ended: up, or failed with a reason.
+        // A fixture's join ends here. A real one says itself how it ended
+        // (`ask`): the snapshot knows less, and may show the network that was
+        // up before under the same name.
         let joining = i.joining.borrow().clone();
-        if let Some(ssid) = joining {
+        if let (Some(ssid), Some(_)) = (joining, &i.fixture) {
             let up = matches!(&snap.active, ActiveConnection::Wifi { ssid: s, .. } if *s == ssid);
             let failed = snap.activating.is_none()
                 && matches!(snap.wifi_state, 30 | 120)
@@ -1096,6 +1133,8 @@ impl NetworkSection {
                 .list_row
                 .set_visible(all || k < FIRST_ROWS || joining.as_deref() == Some(n.ssid.as_str()));
         }
+        drop(rows);
+        i.hidden.update(&snap, joining.as_deref(), failure.as_ref());
         i.more.set_visible(settled.len() > FIRST_ROWS);
         i.more.set_label(
             if all {

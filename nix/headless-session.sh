@@ -24,7 +24,8 @@ export XDG_CACHE_HOME="$HOME/.cache" XDG_DATA_HOME="$HOME/.local/share"
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
 
 export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
-export GDK_BACKEND=wayland GSK_RENDERER=cairo GTK_A11Y=none
+# "test" keeps accessible names in the process, with no bus: tests read them.
+export GDK_BACKEND=wayland GSK_RENDERER=cairo GTK_A11Y=test
 # No apps in the launcher: which queries find one must not depend on what
 # this computer has installed.
 export POSTURE_APP_DIRS=/nonexistent

@@ -13,6 +13,7 @@ use posture_base_core::dbus;
 
 pub mod blocked;
 pub mod fixture;
+pub mod join;
 pub mod model;
 pub mod naming;
 mod nm;

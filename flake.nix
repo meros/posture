@@ -89,6 +89,10 @@
             inherit pkgs;
             module = self.nixosModules.default;
           };
+          wifi-test = import ./nix/wifi-test.nix {
+            inherit pkgs;
+            inherit (posturePkg) wifi-join;
+          };
         }
       );
 
