@@ -11,8 +11,8 @@
 #   dev/live/live.sh --status             which version runs, and whether it was measured
 #
 # It installs only what passed the workflows Checks and Main on GitHub, for exactly this commit. When
-# something changed that draws, dev/gate.sh --bin here must pass too. On battery the timer installs first
-# and measures later.
+# something changed that draws, dev/gate.sh --bin here must pass too. On battery, or when the computer is too
+# busy, the timer installs first and measures later.
 #
 # Posture is the lock screen. So nothing is restarted unless every sign says that the screen is open
 # and that nobody types a password; a sign that cannot be read counts as a locked screen.
@@ -26,7 +26,8 @@ export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNT
 PATH="$PATH:$HOME/.nix-profile/bin:/etc/profiles/per-user/$(id -un)/bin:/run/current-system/sw/bin"
 
 PROFILE="$HOME/.local/state/nix/profiles/posture"
-# One file for each commit: `ready STORE measured|same|unmeasured`, `live`, `1 attempt` or `failed: why`.
+# One file for each commit: `ready STORE measured|same|busy|unmeasured`, `live`, `1 attempt` or `failed: why`.
+# Beside it, `COMMIT.build` links to the package and keeps it from garbage collection.
 # `measured` has the last commit that was measured, or that draws the same as that one.
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/posture/live"
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/posture"
@@ -48,6 +49,7 @@ UNIT="${POSTURE_LIVE_UNIT:-posture-live.service}"
 POLL="${POSTURE_LIVE_POLL:-2}"
 WATCH="${POSTURE_LIVE_WATCH:-8}"
 START="${POSTURE_LIVE_START:-30}"
+PRESSURE="${POSTURE_LIVE_PRESSURE:-/proc/pressure/cpu}"
 
 say() { echo "live: $*"; }
 refuse() { echo "live: $*" >&2; exit 2; }
@@ -93,6 +95,11 @@ main() {
 in_use() { posture-in-use; }
 
 record() { cat "$STATE/$1" 2>/dev/null || true; }
+# Commit $1 can be installed at once.
+ready() {
+    local store
+    store="$(readlink -f "$STATE/$1.build")" && [[ -e "$store" && "$(record "$1")" == "ready $store "* ]]
+}
 short() { echo "${1:0:12}"; }
 generation() {
     local link
@@ -121,7 +128,7 @@ look() {
     [[ ! -e "$OFF" ]] || { say "off: $OFF"; return 1; }
     # The first install is by hand.
     [[ -e "$PROFILE" ]] || { say "nothing was installed by hand yet"; return 1; }
-    local running sha state newest="" target=""
+    local running sha state newest="" target="" waiting=""
     read -r _ running <<<"$(in_use)"
     crash_loop "$running"
     read -r _ running <<<"$(in_use)"
@@ -134,27 +141,62 @@ look() {
     local states
     states="$(github "$running" origin/main)" || { say "GitHub does not answer"; return 1; }
     while read -r sha state; do
-        case "$(record "$sha")" in live | failed*) continue ;; esac
-        [[ "$state" != passed ]] || { target="$sha"; break; }
-        [[ "$state" != pending || -n "$newest" ]] || newest="$sha"
+        case "$(record "$sha")" in
+            # Somebody went back from it: nothing before it comes in by itself either.
+            live) break ;;
+            failed*) continue ;;
+        esac
+        case "$state" in
+            passed)
+                target="${target:-$sha}"
+                # Maybe an older one: it stays installable while the target is prepared.
+                ! ready "$sha" || { waiting="$sha"; break; } ;;
+            pending) [[ -n "$target$newest" ]] || newest="$sha" ;;
+        esac
     done <<<"$states"
 
     # What GitHub still tests is prepared meanwhile, so that a pass is all it waits for.
     sha="${target:-$newest}"
     [[ -n "$sha" ]] || { say "no newer commit has passed"; late; return 1; }
     local code=0
-    prepare "$sha" auto || code=$?
+    prepare_beside "$sha" "$waiting" || code=$?
     case $code in
         0) ;;
         1) attempt_failed "$sha" "it could not be built, or it draws too slowly here"; return 0 ;;
-        *) [[ -z "$target" ]] || waits "$sha"; return 1 ;;
+        *) return 1 ;;
     esac
     [[ -n "$target" ]] || { sleep "$(jq -n "$POLL * 15")"; return 0; }
     # Then look again: a night behind the lock screen can bring a newer one.
     wait_until_free 600 || return 0
-    [[ ! -e "$OFF" ]] || return 0
-    install "$sha" || return 0
-    tell low "Posture was updated" "$(git -C "$CHECKOUT" log -1 --format=%s "$sha")"
+    update "$sha" || true
+}
+
+# Prepares commit $1, for many minutes, and installs $2 meanwhile when the screen opens: an unlock can be
+# short, and must not find nothing to install. $2 can be empty, or $1 itself.
+prepare_beside() {
+    local child code=0 waiting="$2"
+    [[ "$waiting" != "$1" ]] || waiting=""
+    [[ -z "$waiting" ]] || say "$(short "$waiting") is ready, and is installed when the screen is open"
+    { prepare "$1" auto || exit $?; } &
+    child=$!
+    while kill -0 "$child" 2>/dev/null; do
+        if [[ -n "$waiting" ]] && free; then
+            update "$waiting" || true
+            waiting=installed
+            break
+        fi
+        sleep "$POLL"
+    done
+    wait "$child" || code=$?
+    # The restart may have disturbed the measurements: the next look takes them again.
+    [[ $code != 1 || "$waiting" != installed ]] || code=2
+    return "$code"
+}
+
+update() {
+    [[ ! -e "$OFF" ]] || return 1
+    install "$1" || return 1
+    tell low "Posture was updated" "$(git -C "$CHECKOUT" log -1 --format=%s "$1")"
 }
 
 # The newest first: `COMMIT passed|pending|failed|none` for the commits after $1 up to $2. On main
@@ -176,33 +218,48 @@ github() {
 }
 
 # The slow work, which changes nothing: build the package, and measure it when it draws differently from
-# the version in use. On battery the timer leaves the measurements for later (late).
+# the version in use. On battery, or when the computer is too busy, the timer leaves that for later (late).
 # 1: this commit failed. 2: not now.
 prepare() {
-    local sha="$1" how="$2" store running code=0 kind=same must="" was
+    local sha="$1" how="$2" store running code=0 kind=same must="" was link
     read -r _ running <<<"$(in_use)"
     if draws "$running" "$sha"; then
         kind=unmeasured
         [[ "$how" == unmeasured ]] || { [[ "$how" == auto ]] && ! systemd-ac-power; } || must=1
     fi
     was="$(record "$sha")"
-    if [[ "$was" == "ready $(readlink -f "$STATE/next") "* ]]; then
-        [[ -n "$must" && "$was" != *" measured" ]] || return 0
+    if ready "$sha"; then
+        case "$was" in
+            *" measured") return 0 ;;
+            # Tried once. Trying again and again would only add to the load.
+            *" busy") [[ -n "$must" && "$how" != auto ]] || return 0 ;;
+            *) [[ -n "$must" ]] || return 0 ;;
+        esac
     fi
     say "preparing $(short "$sha")"
     # Below the desktop: it may run while somebody works. The link keeps it from garbage collection.
-    nix build --max-jobs "$JOBS" --cores "$CORES" --out-link "$STATE/next" --impure --expr "$(package "$sha")" || return 1
-    store="$(readlink -f "$STATE/next")"
+    nix build --max-jobs "$JOBS" --cores "$CORES" --out-link "$STATE/$sha.build" --impure --expr "$(package "$sha")" || return 1
+    store="$(readlink -f "$STATE/$sha.build")"
     # It loads here, and a password could open its lock.
     "$store/bin/posture" lock --check || return 1
 
     if [[ -n "$must" ]]; then
         measure "$store" "$sha" || code=$?
         # 2: no GPU. 3: the computer was busy.
-        case $code in 0) ;; 1) return 1 ;; *) say "$(short "$sha") could not be measured: the computer is busy"; return 2 ;; esac
-        kind=measured
+        case $code in
+            0) kind=measured ;;
+            1) return 1 ;;
+            *) say "$(short "$sha") could not be measured: the computer is busy"
+                [[ "$how" == auto ]] || return 2
+                kind=busy
+                touch "$STATE/busy" ;;
+        esac
     fi
     echo "ready $store $kind" >"$STATE/$sha"
+    # Only now: until here the one before was the newest that could be installed.
+    for link in "$STATE"/*.build "$STATE/next"; do
+        [[ "$link" == "$STATE/$sha.build" ]] || rm -f "$link"
+    done
 }
 
 # Posture as the flake has it, beside a file `commit` for whoever chooses between this and the
@@ -241,14 +298,6 @@ measure() {
     (cd "$tree" && dev/gate.sh --bin "$1/bin/posture") 9>&-
 }
 
-# Commit $1 has passed and only its measurements are missing: said once until the next install, or every
-# change would be held back without a word.
-waits() {
-    [[ ! -e "$STATE/waits" ]] || return 0
-    : >"$STATE/waits"
-    tell normal "A Posture update waits" "It is measured when the computer is calm. At once: dev/live/live.sh --unmeasured $(short "$1")"
-}
-
 # The version in use, when it draws differently from the last one that was measured: `STORE COMMIT`.
 unmeasured() {
     local store running last
@@ -266,12 +315,16 @@ suspects() {
     done
 }
 
-# Measures what was installed without it, once the computer has mains power and is calm. A version that is
-# too slow stays, and the owner decides.
+# Measures what was installed without it, once the computer has mains power and is calm. After a busy one
+# not again for half an hour. A version that is too slow stays, and the owner decides.
 late() {
     local store sha _ code list
     read -r store sha <<<"$(unmeasured)"
     [[ -n "$sha" ]] || return 0
+    if [[ -n "$(find "$STATE/busy" -mmin -30 2>/dev/null)" ]] || ! calm; then
+        say "$(short "$sha") is installed, not yet measured: the computer is busy"
+        return 0
+    fi
     # Twice, because the first time something else can have been in the way.
     for _ in 1 2; do
         systemd-ac-power || { say "$(short "$sha") is installed, not yet measured: on battery"; return 0; }
@@ -287,10 +340,12 @@ late() {
             say "SLOW: $(short "$sha") draws too slowly here. One of these did it: $list"
             printf '%s draws too slowly here, since one of these:\n%s\n' "$(short "$sha")" "$list" >"$STATE/slow"
             tell critical "Posture draws too slowly" "It stays installed. One of these did it: $list" ;;
-        *) say "$(short "$sha") is installed, not yet measured: the computer is busy"; return 0 ;;
+        *) say "$(short "$sha") is installed, not yet measured: the computer is busy"; touch "$STATE/busy"; return 0 ;;
     esac
     echo "$sha" >"$STATE/measured"
 }
+# Under a fifth of the last minute had something waiting for a CPU, the limit of dev/gate.sh.
+calm() { [[ "$(sed -nE 's/^some .*avg60=([0-9]+).*/\1/p' "$PRESSURE" 2>/dev/null || true)" -lt 20 ]]; }
 
 status() {
     local sha
@@ -333,6 +388,7 @@ in_the_way() {
 listens() { grep -q " 00010000 .* $1\$" "${POSTURE_LIVE_SOCKETS:-/proc/net/unix}"; }
 host() { timeout 5 poise-host --admin-socket "$1" ctl "$2" 2>/dev/null; }
 
+free() { [[ -z "$(in_the_way)" ]] && sleep "$POLL" && [[ -z "$(in_the_way)" ]]; }
 # Free twice in a row, so not in the second of the unlock itself.
 wait_until_free() {
     local until=$((SECONDS + $1)) why said=""
@@ -358,7 +414,7 @@ install() {
     before="$(generation)"
     # Stopped halfway, the commands and the services would be two versions.
     trap '' TERM
-    nix build --no-link --profile "$PROFILE" "$store" || return 1
+    nix build --no-link --profile "$PROFILE" "$store" || { attempt_failed "$sha" "it could not be put in the profile"; return 1; }
     read -r used commit <<<"$(in_use)"
     if [[ "$used" != "$store" ]]; then
         put_back "$before"
@@ -370,7 +426,7 @@ install() {
         read -r used commit <<<"$(in_use)"
         [[ "$used" == "$store" ]] || { say "a system switch brought $(short "$commit") meanwhile, which runs now"; return 1; }
         echo live >"$STATE/$sha"
-        rm -f "$STATE/waits"
+        rm -f "$STATE/$sha.build"
         case $kind in
             measured) echo "$sha" >"$STATE/measured"; rm -f "$STATE/slow" ;;
             same) [[ "$(record measured)" != "$was" ]] || echo "$sha" >"$STATE/measured" ;;
@@ -531,9 +587,10 @@ attempt_failed() {
 
 given_up() {
     echo "failed: $2" >"$STATE/$1"
+    rm -f "$STATE/$1.build"
     say "$(short "$1") failed: $2"
     # Posture itself shows it, so not before one runs.
-    tell critical "Posture was not updated" "$(short "$1"): $2. The version before stays until main moves. Log: journalctl --user -u $UNIT"
+    tell critical "Posture was not updated" "$(short "$1"): $2. A version that works stays. Log: journalctl --user -u $UNIT"
 }
 
 # The same after a restart: first back to a version that works.

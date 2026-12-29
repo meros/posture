@@ -8,6 +8,7 @@ import fcntl
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import tempfile
@@ -91,7 +92,7 @@ class Live(unittest.TestCase):
         self.env = {
             "PATH": f"{t}/bin:{os.environ['PATH']}", "T": str(t), "BASH": BASH, "HOME": f"{t}/home",
             "XDG_RUNTIME_DIR": f"{t}/run", "POSTURE_LIVE_POLL": "0.05", "POSTURE_LIVE_WATCH": "0",
-            "POSTURE_LIVE_START": "1",
+            "POSTURE_LIVE_START": "1", "POSTURE_LIVE_PRESSURE": f"{t}/pressure",
             "POSTURE_LIVE_PROC": f"{t}/proc", "POSTURE_LIVE_SOCKETS": f"{t}/sockets",
             "GIT_CONFIG_GLOBAL": "/dev/null",
             **{f"GIT_{who}_{what}": "t@t" for who in ("AUTHOR", "COMMITTER") for what in ("NAME", "EMAIL")},
@@ -114,7 +115,8 @@ class Live(unittest.TestCase):
         (self.repo / "dev/live").mkdir()
         for name in ("live/live.sh", "changed.sh"):
             shutil.copy(DEV / name, self.repo / "dev" / name)
-        self.program(self.repo / "dev/gate.sh", 'echo measure >>"$T/log"; exit "$(cat "$T/gate")"')
+        self.program(self.repo / "dev/gate.sh", 'echo measure >>"$T/log"; '
+                     'while [ -e "$T/hold" ]; do sleep 0.05; done; exit "$(cat "$T/gate")"')
         self.system = self.commit("the system's")
         self.git("clone", "-q", "--bare", ".", f"{t}/origin")
         self.git("remote", "add", "origin", f"{t}/origin")
@@ -426,17 +428,6 @@ class Live(unittest.TestCase):
         self.run_live("--auto")
         self.assertEqual(self.log("measure"), [])
 
-        self.write("gate", "3")
-        busy = self.merge("busy", file="crates/ui/b.rs")
-        self.run_live("--auto")
-        self.run_live("--auto")
-        self.assertEqual([line.split()[0] for line in self.log("measure", "restart", "told")], ["measure", "told", "measure"])
-        self.run_live("--unmeasured", busy)
-        self.assertEqual(self.log("measure", "restart"), [f"restart {busy}"])
-        self.write("gate", "0")
-        self.run_live("--auto")
-        self.assertEqual(self.log("measure"), ["measure"])
-
         self.write("gate", "1")
         self.merge("slow", file="crates/ui/c.rs")
         self.assertIn("twice", self.run_live("--auto"))
@@ -462,6 +453,7 @@ class Live(unittest.TestCase):
         self.write("gate", "3")
         self.assertIn("busy", self.run_live("--auto"))
         self.write("gate", "0")
+        self.calm_again()
         self.assertIn("measured: good", self.run_live("--auto"))
         self.run_live("--auto")
         self.assertEqual(kinds(), ["measure", "measure"])
@@ -482,6 +474,92 @@ class Live(unittest.TestCase):
         self.run_live("--auto")
         self.assertEqual(self.log(), [])
         self.assertIn("too slowly", self.run_live("--status"))
+
+    def calm_again(self):
+        busy = self.t / "home/.local/state/posture/live/busy"
+        os.utime(busy, (time.time() - 1900,) * 2)
+
+    def test_a_busy_computer_installs_after_one_try_and_measures_when_it_is_calm(self):
+        self.installed()
+        self.write("gate", "3")
+        busy = self.merge("busy", "pending", file="crates/ui/b.rs")
+        live = self.start("--auto")
+        self.until("measure")
+        # Looks again and again while GitHub tests it, and measures no more.
+        time.sleep(2)
+        self.github(busy, "success")
+        live.communicate(timeout=30)
+        self.assertEqual(self.log("measure", "restart"), ["measure", f"restart {busy}"])
+        self.write("gate", "0")
+        self.run_live("--auto")
+        self.calm_again()
+        self.write("pressure", "some avg10=1.00 avg60=35.12 avg300=9.00 total=1\n")
+        self.assertIn("not yet measured", self.run_live("--auto"))
+        self.assertEqual(self.log("measure"), [])
+        self.write("pressure", "some avg10=90.00 avg60=3.12 avg300=9.00 total=1\n")
+        self.assertIn("measured: good", self.run_live("--auto"))
+        self.assertEqual(self.log("measure"), ["measure"])
+
+    def test_what_is_ready_is_installed_while_a_newer_one_is_prepared(self):
+        self.installed()
+        self.write("hint", "yes")
+        ready = self.merge("ready", file="crates/ui/a.rs")
+        live = self.start("--auto")
+        state = self.t / "home/.local/state/posture/live" / ready
+        for _ in range(200):
+            if state.exists() and state.read_text().startswith("ready"):
+                break
+            time.sleep(0.05)
+        # The next look finds a newer one.
+        os.killpg(live.pid, signal.SIGKILL)
+        (self.t / "hold").touch()
+        self.log()
+        newer = self.merge("newer", file="crates/ui/b.rs")
+        live = self.start("--auto")
+        self.until("measure")
+        time.sleep(0.5)
+        self.assertEqual(self.log("restart"), [])
+        self.write("hint", "no")
+        self.until("told")
+        self.assertEqual(self.log("restart"), [f"restart {ready}"])
+        # A measurement that the restart disturbed says nothing about the newer one.
+        self.write("gate", "1")
+        (self.t / "hold").unlink()
+        self.assertNotIn("attempt", live.communicate(timeout=30)[0])
+        self.write("gate", "0")
+        self.run_live("--auto")
+        self.assertEqual(self.log("measure", "restart"), ["measure", f"restart {newer}"])
+
+    def test_what_is_ready_is_installed_when_the_newer_one_fails(self):
+        self.installed()
+        self.write("hint", "yes")
+        ready = self.merge("ready", "pending")
+        live = self.start("--auto")
+        self.until("build")
+        time.sleep(0.5)
+        self.merge("too slow", file="crates/ui/b.rs")
+        self.write("gate", "1")
+        self.github(ready, "success")
+        self.until("twice")
+        time.sleep(0.5)
+        self.assertEqual(self.log("restart"), [])
+        self.write("hint", "no")
+        live.communicate(timeout=30)
+        self.assertEqual(self.log("restart"), [f"restart {ready}"])
+
+    def test_after_going_back_nothing_older_comes_in(self):
+        first = self.installed()
+        self.merge("skipped")
+        self.merge("left")
+        self.run_live("--auto")
+        self.run_live("--back")
+        self.log()
+        self.run_live("--auto")
+        self.assertEqual(self.log("build", "restart"), [])
+        self.assertIn(first, (self.t / "runs").read_text())
+        new = self.merge("new")
+        self.run_live("--auto")
+        self.assertEqual(self.log("restart"), [f"restart {new}"])
 
     def test_built_on_battery_and_installed_on_mains_power_is_measured_first(self):
         self.installed()
