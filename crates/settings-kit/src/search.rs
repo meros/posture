@@ -291,6 +291,11 @@ pub const QUICK: &[Quick] = &[
             "hotspot",
             "ssid",
             "hidden network",
+            "company network",
+            "university network",
+            "eduroam",
+            "enterprise",
+            "802.1x",
         ],
     },
     Quick {
@@ -937,10 +942,12 @@ mod tests {
     }
 
     #[test]
-    fn a_hidden_network_is_joined_from_the_wifi_page() {
-        let first = &Index::new(FIXTURE).find("hidden network")[0];
-        assert_eq!(first.target, Target::Page(":wifi"));
-        assert!(first.clear);
+    fn hidden_and_company_networks_are_joined_from_the_wifi_page() {
+        for words in ["hidden network", "company network", "eduroam", "802.1X"] {
+            let first = &Index::new(FIXTURE).find(words)[0];
+            assert_eq!(first.target, Target::Page(":wifi"), "{words}");
+            assert!(first.clear, "{words}");
+        }
     }
 
     #[test]

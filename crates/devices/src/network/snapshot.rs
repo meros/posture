@@ -7,10 +7,12 @@
 //! on every change signal (`watch.rs`) instead of on a timer.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::AtomicBool;
 
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
+use super::company::{Company, is_unchecked};
 use super::model::{Activation, Details, Metered, SavedNetwork, Snapshot, stage_text};
 use super::nm;
 use super::{ActiveConnection, NmResult, WifiNetwork, merge_and_rank};
@@ -38,7 +40,7 @@ fn settings_of(conn: &Connection, path: &str) -> Option<Settings> {
         .ok()
 }
 
-fn stored_wifi(conn: &Connection) -> Vec<Stored> {
+pub(super) fn stored_wifi(conn: &Connection) -> Vec<Stored> {
     let list: Vec<OwnedObjectPath> = nm::proxy(conn, nm::SETTINGS_PATH, nm::IFACE_SETTINGS)
         .and_then(|p| p.call("ListConnections", &()).map_err(|e| e.to_string()))
         .unwrap_or_default();
@@ -70,6 +72,7 @@ fn stored_wifi(conn: &Connection) -> Vec<Stored> {
                 .get("timestamp")
                 .and_then(|v| v.downcast_ref::<u64>().ok())
                 .unwrap_or(0);
+            let company = Company::of(&ssid, &settings);
             Some(Stored {
                 path,
                 saved: SavedNetwork {
@@ -77,6 +80,8 @@ fn stored_wifi(conn: &Connection) -> Vec<Stored> {
                     ssid,
                     autoconnect,
                     last_used,
+                    unchecked: is_unchecked(&settings),
+                    company,
                 },
                 settings,
             })
@@ -122,6 +127,7 @@ pub fn read() -> Snapshot {
             "ConnectivityCheckUri",
         )
         .filter(|u| !u.is_empty()),
+        iwd: has_owner(&conn, "net.connman.iwd") && !has_owner(&conn, "fi.w1.wpa_supplicant1"),
         vpns: super::get_vpn_connections(),
         interfaces: super::get_network_interfaces(),
         ..Default::default()
@@ -179,6 +185,13 @@ pub fn read() -> Snapshot {
         v
     };
     s
+}
+
+fn has_owner(conn: &Connection, name: &'static str) -> bool {
+    zbus::blocking::fdo::DBusProxy::new(conn)
+        .ok()
+        .and_then(|bus| bus.name_has_owner(name.try_into().ok()?).ok())
+        .unwrap_or(false)
 }
 
 fn details(conn: &Connection, active: &ActiveConnection, stored: &[Stored]) -> Option<Details> {
@@ -290,10 +303,7 @@ fn acting(f: impl FnOnce(&Connection) -> Result<(), String>) -> NmResult {
     }
 }
 
-pub(super) fn find_stored(
-    conn: &Connection,
-    pred: impl Fn(&SavedNetwork) -> bool,
-) -> Option<Stored> {
+fn find_stored(conn: &Connection, pred: impl Fn(&SavedNetwork) -> bool) -> Option<Stored> {
     stored_wifi(conn).into_iter().find(|s| pred(&s.saved))
 }
 
@@ -308,10 +318,17 @@ pub(super) fn owned(v: Value<'_>) -> Result<OwnedValue, String> {
     v.try_into().map_err(|e| format!("{e}"))
 }
 
-/// Bring up a saved network.
-pub fn connect_saved(id: &str) -> NmResult {
-    let id = id.to_string();
-    acting(move |conn| nm::activate_by_id(conn, &id))
+/// Bring up a saved network, until `stop` is set.
+pub fn connect_saved(id: &str, stop: &AtomicBool) -> NmResult {
+    acting(|conn| {
+        let saved =
+            find_stored(conn, |s| s.id == id).ok_or_else(|| format!("no saved network {id}"))?;
+        let since = super::join::now();
+        nm::activate(conn, &saved.path, stop).map_err(|e| match saved.saved.company {
+            Some(company) => company.why(e, since),
+            None => e,
+        })
+    })
 }
 
 pub fn forget(id: &str) -> NmResult {

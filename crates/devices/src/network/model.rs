@@ -3,6 +3,7 @@
 //! without a radio, and the fixture states (`fixture.rs`) are built from the
 //! same types the live reads fill.
 
+use super::company::{Company, is_company};
 use super::{ActiveConnection, ConnectivityState, NetworkInterface, VpnConnection, WifiNetwork};
 
 /// Everything the section shows at one moment. Read whole (`snapshot.rs`)
@@ -26,6 +27,9 @@ pub struct Snapshot {
     /// Where NetworkManager checks for a captive portal; opening it in a
     /// browser is what gets redirected to the login page.
     pub portal_uri: Option<String>,
+    /// iwd runs in place of wpa_supplicant: NetworkManager can save no company
+    /// network then, and joins only one that iwd knows.
+    pub iwd: bool,
     pub networks: Vec<WifiNetwork>,
     pub saved: Vec<SavedNetwork>,
     pub vpns: Vec<VpnConnection>,
@@ -90,7 +94,7 @@ impl Metered {
 }
 
 /// A stored Wi-Fi connection.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct SavedNetwork {
     /// The connection's name, which is not always its SSID.
     pub id: String,
@@ -98,6 +102,40 @@ pub struct SavedNetwork {
     pub autoconnect: bool,
     /// Seconds since the epoch it was last up; 0 for never.
     pub last_used: u64,
+    /// How one signs in to a company network, without the password.
+    pub company: Option<Company>,
+    /// A company network that nobody has to prove to be.
+    pub unchecked: bool,
+}
+
+/// Without the sign-in, which has the user's name.
+impl std::fmt::Debug for SavedNetwork {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SavedNetwork")
+            .field("id", &self.id)
+            .field("ssid", &self.ssid)
+            .field("autoconnect", &self.autoconnect)
+            .field("last_used", &self.last_used)
+            .field("company", &self.company.is_some())
+            .field("unchecked", &self.unchecked)
+            .finish()
+    }
+}
+
+/// Whether a saved sign-in for `ssid` is one that anybody can pass for, also
+/// beside another that is checked: NetworkManager may use either.
+pub fn is_unchecked(saved: &[SavedNetwork], ssid: &str) -> bool {
+    saved.iter().any(|s| s.ssid == ssid && s.unchecked)
+}
+
+/// What is saved for a network in the list. A company network's own sign-in
+/// comes before a network at home with its name, and a checked one first.
+pub fn saved_for<'a>(saved: &'a [SavedNetwork], n: &WifiNetwork) -> Option<&'a SavedNetwork> {
+    let company = is_company(&n.security);
+    saved
+        .iter()
+        .filter(|s| s.ssid == n.ssid)
+        .min_by_key(|s| (s.company.is_some() != company, s.unchecked))
 }
 
 /// A connection being brought up.
@@ -190,6 +228,8 @@ pub fn row_subtitle(n: &WifiNetwork) -> String {
     let mut parts: Vec<String> = Vec::new();
     parts.push(if n.security.is_empty() {
         "Open".to_string()
+    } else if is_company(&n.security) {
+        "Company network".to_string()
     } else {
         n.security.clone()
     });

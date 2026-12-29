@@ -69,6 +69,8 @@ Tested together with Poise 0.10.0.
 - **Capture and sharing**: Screenshots, recording, and a chooser for screen sharing.
 - **Settings and look**: Light and dark, night light, settings in the shell, display profiles.
 - **Hidden Wi-Fi networks**: Join one by its name, under the list of networks.
+- **Company and university Wi-Fi**: Sign in with your user name. Posture checks that the network is
+  the real one before it sends your password.
 - **Apps that open at login**: An app's own "open at login" switch works. Posture asks once, and
   [opens them from your next login](INSTALL.md#apps-that-open-at-login).
 - **On Poise**: Glass, transitions, and live pictures drawn by the compositor.

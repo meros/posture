@@ -4,12 +4,37 @@
 #   nix build -L .#wifi-test
 { pkgs, wifi-join }:
 let
+  # Two authorities. The computer trusts the company's, and anybody can make the other: it signed
+  # the same server name.
+  certificates = pkgs.runCommand "certificates" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+    mkdir $out && cd $out
+    for who in company stranger; do
+      openssl req -x509 -newkey rsa:2048 -nodes -days 7300 -subj "/CN=$who" -keyout $who.key -out $who.pem
+    done
+    sign() { # its file, its subject, the authority, what it is for
+      openssl req -newkey rsa:2048 -nodes -subj "/CN=$2" -keyout $1.key -out $1.csr
+      printf 'subjectAltName=DNS:%s\nextendedKeyUsage=%s\n' "$2" "$4" > $1.ext
+      openssl x509 -req -in $1.csr -CA $3.pem -CAkey $3.key -CAcreateserial -days 7300 -extfile $1.ext -out $1.pem
+    }
+    sign server wifi.example.org company serverAuth
+    sign copy wifi.example.org stranger serverAuth
+    sign own a.example company clientAuth
+    openssl pkcs12 -export -in own.pem -inkey own.key -passout pass:correct-horse -out own.p12
+  '';
+  people = pkgs.writeText "people" ''
+    * PEAP,TTLS,TLS
+    "a.example" MSCHAPV2,TTLS-PAP,TTLS-MSCHAPV2 "correct-horse" [2]
+  '';
+  company =
+    server: "wpa=2\nwpa_key_mgmt=WPA-EAP\nrsn_pairwise=CCMP\nieee8021x=1\neap_server=1\neap_user_file=${people}\nca_cert=${certificates}/company.pem\nserver_cert=${certificates}/${server}.pem\nprivate_key=${certificates}/${server}.key";
   # hostapd's networks: the name, and its lines.
   networks = {
     Attic = "wpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=hunter22\nignore_broadcast_ssid=1";
     Cellar = "wpa=2\nwpa_key_mgmt=SAE\nrsn_pairwise=CCMP\nieee80211w=2\nsae_password=hunter22\nignore_broadcast_ssid=1";
+    Copy = company "copy";
     Garden = "ignore_broadcast_ssid=1";
     Kitchen = "wpa=2\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\nwpa_passphrase=hunter22";
+    Office = company "server";
   };
   hostapd = pkgs.writeText "hostapd.conf" (
     "driver=nl80211\nhw_mode=g\nchannel=1\n"
@@ -69,6 +94,20 @@ pkgs.testers.runNixOSTest {
       '';
       serviceConfig.ExecStart = "${pkgs.hostapd}/bin/hostapd ${hostapd}";
     };
+    security.pki.certificateFiles = [ "${certificates}/company.pem" ];
+    # Alice may read the system's log, and is at the computer. Bob may only change networks.
+    users.users.alice = {
+      isNormalUser = true;
+      extraGroups = [
+        "networkmanager"
+        "wheel"
+      ];
+    };
+    users.users.bob = {
+      isNormalUser = true;
+      extraGroups = [ "networkmanager" ];
+    };
+    services.getty.autologinUser = "alice";
     virtualisation.memorySize = 1024;
   };
 
@@ -81,6 +120,24 @@ pkgs.testers.runNixOSTest {
         return machine.succeed(
             f"printf %s {shlex.quote(asked)} | ${wifi-join}/bin/wifi-join", timeout=120
         ).strip()
+
+
+    def person(who, command):
+        # With a session of their own, without which NetworkManager shows them less.
+        return f"systemd-run -q --wait --pipe --uid={who} -p PAMName=login -E PATH=/run/current-system/sw/bin -E RUST_LOG=trace {command}"
+
+
+    def sign_in(who="alice", name="Office", password="correct-horse", method="peap", vouches="system", server="wifi.example.org", own="", stranger="", everybody=False):
+        asked = "\n".join(
+            [name, password, "", "", "a.example", method, vouches, server, own, stranger, "everybody" if everybody else ""]
+        )
+        said = machine.succeed(
+            f"printf %s {shlex.quote(asked)} | {person(who, '${wifi-join}/bin/wifi-join')} 2>/tmp/log", timeout=120
+        ).strip()
+        log = machine.succeed("cat /tmp/log")
+        machine.log(f"{who}, {name}, {method}: {said}; {len(log)} bytes of log")
+        assert password not in said + log and "a.example" not in said + log, "a secret in the log"
+        return said
 
 
     def saved():
@@ -128,5 +185,56 @@ pkgs.testers.runNixOSTest {
             machine.succeed("systemctl restart NetworkManager")
             is_up(name)
             machine.succeed(f"nmcli connection delete {name}")
+
+    machine.wait_until_succeeds("loginctl list-sessions | grep alice", timeout=60)
+    machine.succeed(
+        "install -o alice -m 600 ${certificates}/company.pem ${certificates}/own.p12 /home/alice",
+        "install -o alice -m 600 ${certificates}/stranger.pem /home/alice",
+    )
+    not_proved = "The network could not prove who it is. Your password was not sent"
+    unknown = "The network could not prove who it is, or did not take the user name and password"
+
+    with subtest("a company network that does not prove who it is gets no password"):
+        for who, given, words in [
+            ("alice", {"server": "wifi.example.com"}, not_proved),
+            ("alice", {"name": "Copy"}, not_proved),
+            ("alice", {"vouches": "/home/alice/stranger.pem"}, not_proved),
+            ("alice", {"password": "correct-pony"}, "Wrong user name or password"),
+            ("bob", {"name": "Copy"}, unknown),
+            ("alice", {"server": ""}, "The server name is needed: it tells the real network from a copy"),
+        ]:
+            said = sign_in(who, **given)
+            assert said == words, said
+            assert saved() == [] and on_disk() == [], f"{saved()} {on_disk()}"
+        said = join("Office", "correct-horse", "WPA2 802.1X", hidden=False)
+        assert said == "A company network needs a user name", said
+        assert saved() == [], saved()
+
+    with subtest("each way to sign in works, and the next takes the place of the last"):
+        for given in [
+            {"method": "ttls-pap", "stranger": "anonymous@example.org"},
+            {"method": "ttls-mschapv2"},
+            {"vouches": "/home/alice/company.pem"},
+            {"method": "certificate", "own": "/home/alice/own.p12"},
+            {},
+        ]:
+            said = sign_in(**given)
+            assert said == "joined", said
+            is_up("Office")
+            assert saved() == ["Office"], saved()
+            keys = machine.succeed("grep -h key-mgmt /etc/NetworkManager/system-connections/*").split()
+            assert keys == ["key-mgmt=wpa-eap"], keys
+        assert sign_in(password="correct-pony") == "Wrong user name or password"
+        machine.succeed("systemctl restart NetworkManager")
+        is_up("Office")
+
+    with subtest("only its owner reads the password"):
+        password = "nmcli -s -g 802-1x.password connection show Office"
+        assert machine.succeed(person("alice", password)).strip() == "correct-horse"
+        read = machine.execute(person("bob", password) + " 2>&1")[1]
+        assert "correct-horse" not in read, read
+        # What the other choice says about everybody is true too.
+        assert sign_in(everybody=True) == "joined"
+        assert machine.succeed(person("bob", password)).strip() == "correct-horse"
   '';
 }

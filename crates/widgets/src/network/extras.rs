@@ -6,9 +6,12 @@ use std::rc::Rc;
 use gtk4::prelude::*;
 use gtk4::{DropDown, ListBox, ListBoxRow, Switch};
 
-use posture_devices::network::model::SavedNetwork;
+use posture_devices::network::model::{Failure, SavedNetwork, Snapshot};
 use posture_devices::network::tailscale::Status;
 use posture_ui::ui;
+
+use super::company::{CompanyForm, anyone_line};
+use super::wifi::Ask;
 
 /// Tailscale: up or down, where it is, and which exit node carries the
 /// traffic. Hidden on a machine without the CLI.
@@ -131,14 +134,18 @@ impl Tailscale {
 pub enum SavedAsk {
     Autoconnect(String, bool),
     Forget(String),
+    /// What the form for a saved company network asks.
+    Join(Ask),
 }
 
 /// The saved networks, most recently used first: whether each joins by
-/// itself, and forget.
+/// itself, and forget. A company network's sign-in can be changed, in a form
+/// under the list: the rows are made anew with every change to them.
 pub struct Saved {
     pub disclosure: ui::Disclosure,
     list: ListBox,
     ask: Rc<dyn Fn(SavedAsk)>,
+    form: Rc<CompanyForm>,
     shown: RefCell<Vec<SavedNetwork>>,
 }
 
@@ -147,12 +154,29 @@ impl Saved {
         let disclosure = ui::disclosure("Saved networks");
         let list = ui::list();
         disclosure.body.append(&list);
+        let form = {
+            let ask = ask.clone();
+            CompanyForm::new(Rc::new(move |a| ask(SavedAsk::Join(a))))
+        };
+        form.show_title();
+        disclosure.body.append(&form.root);
         Saved {
             disclosure,
             list,
             ask,
+            form,
             shown: RefCell::default(),
         }
+    }
+
+    /// How far a changed sign-in is, or why it failed.
+    pub fn draw(&self, snap: &Snapshot, joining: Option<&str>, failure: Option<&Failure>) {
+        self.form.update(snap, joining, failure);
+    }
+
+    /// The page is gone: nobody finds here what somebody typed.
+    pub fn forget(&self) {
+        self.form.forget();
     }
 
     pub fn update(&self, saved: &[SavedNetwork]) {
@@ -182,8 +206,23 @@ impl Saved {
             let forget =
                 ui::button_with(ui::Face::Label("Forget"), ui::Kind::Flat, ui::Size::Small);
             wire_forget(&forget, s.id.clone(), self.ask.clone());
+            if s.company.is_some() {
+                let change =
+                    ui::button_with(ui::Face::Label("Change"), ui::Kind::Flat, ui::Size::Small);
+                change.set_tooltip_text(Some("Change how you sign in"));
+                let (s, form) = (s.clone(), Rc::downgrade(&self.form));
+                change.connect_clicked(move |b| {
+                    if let Some(form) = form.upgrade() {
+                        form.open(&s.ssid, s.company.as_ref(), b);
+                    }
+                });
+                r.end.append(&change);
+            }
             r.end.append(&forget);
             r.end.append(&auto);
+            if s.unchecked {
+                anyone_line(&r);
+            }
             self.list
                 .append(&ListBoxRow::builder().child(&r.root).build());
         }
@@ -230,6 +269,8 @@ mod tests {
             ssid: id.into(),
             autoconnect: true,
             last_used: 0,
+            company: None,
+            unchecked: false,
         }
     }
 

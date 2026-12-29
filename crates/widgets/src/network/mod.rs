@@ -19,6 +19,7 @@
 //! render harness can show "connecting" or "sign-in required" without
 //! touching the machine's network.
 
+mod company;
 mod extras;
 mod hidden;
 mod interfaces;
@@ -28,6 +29,8 @@ mod wifi;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gtk4::prelude::*;
 use gtk4::{Button, Label, ListBox, RevealerTransitionType, Spinner, Switch};
@@ -129,6 +132,8 @@ struct Current {
     spinner: Spinner,
     disconnect: Button,
     portal: gtk4::Box,
+    /// Anybody can pass for this network.
+    anyone: Label,
     lines: gtk4::Box,
     metered_row: gtk4::Box,
     metered: Switch,
@@ -186,6 +191,8 @@ struct Inner {
     /// Counts the joins asked for and given up: the answer to an earlier one
     /// says nothing about the one now.
     attempt: Cell<u64>,
+    /// Set to end the join that runs.
+    stop: RefCell<Option<Arc<AtomicBool>>>,
     failure: RefCell<Option<Failure>>,
     watch: RefCell<Option<watch::Watch>>,
     reading: Cell<bool>,
@@ -268,6 +275,7 @@ impl NetworkSection {
         portal.append(&portal_btn);
         portal.set_visible(false);
         card.append(&portal);
+        let anyone = company::anyone_line(&row);
 
         let details = ui::revealer(
             RevealerTransitionType::SlideDown,
@@ -390,6 +398,7 @@ impl NetworkSection {
                     spinner,
                     disconnect,
                     portal,
+                    anyone,
                     lines,
                     metered_row: metered_r.root.clone(),
                     metered,
@@ -417,6 +426,7 @@ impl NetworkSection {
                 adapters,
                 joining: RefCell::default(),
                 attempt: Cell::new(0),
+                stop: RefCell::default(),
                 failure: RefCell::default(),
                 watch: RefCell::default(),
                 reading: Cell::new(false),
@@ -566,6 +576,8 @@ impl NetworkSection {
             }
             // A fresh open ranks by signal again (`model::settle`).
             i.order.borrow_mut().clear();
+            i.rows.borrow().values().for_each(WifiRow::forget);
+            i.saved.forget();
             return;
         }
         self.watch();
@@ -749,17 +761,23 @@ impl NetworkSection {
                 .find(|s| s.id == *id)
                 .map_or_else(|| id.clone(), |s| s.ssid.clone()),
             Ask::Join { ssid, .. } => ssid.clone(),
+            Ask::Company(c) => c.ssid.clone(),
             Ask::Stop => return self.stop(),
         };
         *i.joining.borrow_mut() = Some(ssid.clone());
         let attempt = i.attempt.get() + 1;
         i.attempt.set(attempt);
+        let stop = Arc::new(AtomicBool::new(false));
+        if let Some(earlier) = i.stop.replace(Some(stop.clone())) {
+            earlier.store(true, Ordering::Relaxed);
+        }
         self.draw_list();
         let ended = move |s: &Self, r: &NmResult| {
             if s.0.attempt.get() != attempt {
                 return;
             }
             *s.0.joining.borrow_mut() = None;
+            s.0.stop.take();
             if let NmResult::Failure(msg) = r {
                 let m = msg.to_lowercase();
                 let needs = m.contains("password") || m.contains("secret");
@@ -771,16 +789,17 @@ impl NetworkSection {
             }
         };
         match ask {
-            Ask::Saved(id) => self.act(move || snapshot::connect_saved(&id), ended),
+            Ask::Saved(id) => self.act(move || snapshot::connect_saved(&id, &stop), ended),
             Ask::Join {
                 ssid,
                 password,
                 security,
                 hidden,
             } => self.act(
-                move || join::join(&ssid, &password, &security, hidden),
+                move || join::join(&ssid, &password, &security, hidden, &stop),
                 ended,
             ),
+            Ask::Company(c) => self.act(move || join::sign_in(&c, &stop), ended),
             Ask::Stop => {}
         }
     }
@@ -789,6 +808,13 @@ impl NetworkSection {
     fn stop(&self) {
         *self.0.joining.borrow_mut() = None;
         self.0.attempt.set(self.0.attempt.get() + 1);
+        if let Some(stop) = self.0.stop.take() {
+            // The join ends itself. The network in use may still be the one
+            // from before it.
+            stop.store(true, Ordering::Relaxed);
+            self.draw_list();
+            return;
+        }
         self.act(snapshot::disconnect_wifi, |_, _| {});
     }
 
@@ -861,6 +887,7 @@ impl NetworkSection {
                 self.act(move || snapshot::set_autoconnect(&id, on), |_, _| {})
             }
             SavedAsk::Forget(id) => self.act(move || snapshot::forget(&id), |_, _| {}),
+            SavedAsk::Join(ask) => self.ask(ask),
         }
     }
 
@@ -1004,6 +1031,13 @@ impl NetworkSection {
         ui::set_tone(&c.row.subtitle, tone);
         c.portal
             .set_visible(matches!(s.connectivity, ConnectivityState::Portal));
+        let ssid = match (&s.active, &joining) {
+            (ActiveConnection::Wifi { ssid, .. }, _) => Some(ssid),
+            (ActiveConnection::Disconnected, coming) => coming.as_ref(),
+            _ => None,
+        };
+        c.anyone
+            .set_visible(ssid.is_some_and(|ssid| model::is_unchecked(&s.saved, ssid)));
 
         ui::clear_children(&c.lines);
         if let Some(d) = &s.details {
@@ -1098,11 +1132,12 @@ impl NetworkSection {
         let failure = i.failure.borrow().clone();
         let mut rows = i.rows.borrow_mut();
         rows.retain(|ssid, row| {
-            let keep = order.contains(ssid);
-            if !keep {
+            let listed = order.contains(ssid);
+            if !listed && row.list_row.parent().is_some() {
                 i.list.remove(&row.list_row);
             }
-            keep
+            // The one coming up has what was typed for it, for when it fails.
+            listed || Some(ssid.as_str()) == coming
         });
         let reorder = *i.order.borrow() != order;
         for n in &settled {
@@ -1135,6 +1170,7 @@ impl NetworkSection {
         }
         drop(rows);
         i.hidden.update(&snap, joining.as_deref(), failure.as_ref());
+        i.saved.draw(&snap, joining.as_deref(), failure.as_ref());
         i.more.set_visible(settled.len() > FIRST_ROWS);
         i.more.set_label(
             if all {

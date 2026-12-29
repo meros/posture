@@ -12,6 +12,7 @@ use crate::DeviceKey;
 use posture_base_core::dbus;
 
 pub mod blocked;
+pub mod company;
 pub mod fixture;
 pub mod join;
 pub mod model;
@@ -187,9 +188,17 @@ pub fn merge_and_rank(found: Vec<WifiNetwork>) -> Vec<WifiNetwork> {
             continue;
         }
         if let Some(existing) = networks.iter_mut().find(|n| n.ssid == network.ssid) {
+            // One access point that asks for a user name makes it a company
+            // network: a louder one beside it, with the same name and one
+            // password for all, may be somebody who collects them.
+            let company = company::is_company(&existing.security);
             if network.signal > existing.signal {
                 existing.signal = network.signal;
                 existing.freq_mhz = network.freq_mhz;
+                if !company {
+                    existing.security = network.security;
+                }
+            } else if company::is_company(&network.security) {
                 existing.security = network.security;
             }
             existing.in_use |= network.in_use;

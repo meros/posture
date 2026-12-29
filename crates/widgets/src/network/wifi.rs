@@ -7,20 +7,22 @@
 //! one row, keyed by SSID, updated in place (`update`); the section only
 //! adds, removes and — rarely — reorders them (`model::settle`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk4::prelude::*;
 use gtk4::{ListBoxRow, PasswordEntry, Revealer, RevealerTransitionType, Spinner};
 
 use posture_base_core::asking::Asking;
+use posture_devices::network::company::{Company, is_beyond, is_company};
 use posture_devices::network::{WifiNetwork, signal_icon};
 use posture_devices::network::{
     model,
-    model::{Failure, Snapshot},
+    model::{Failure, SavedNetwork, Snapshot},
 };
 use posture_ui::ui;
 
+use super::company::{BEYOND, CompanyForm, IN_IWD, anyone_line};
 use super::{set_signal_glyph, signal_tone};
 
 /// What a row, or the hidden network's form, asks the section to do.
@@ -39,6 +41,8 @@ pub enum Ask {
         /// It does not broadcast its name.
         hidden: bool,
     },
+    /// Sign in to a company network.
+    Company(Box<Company>),
     /// Give up the join in progress.
     Stop,
 }
@@ -60,6 +64,29 @@ pub fn password_entry() -> PasswordEntry {
     entry
 }
 
+/// `f` on Escape anywhere in `form`, before the page around it, for which
+/// Escape is the way out. A letter typed beside the fields (on a choice, a
+/// button) ends here too: the page would search for it, and the form with all
+/// that was typed would be gone.
+pub fn on_escape(form: &impl IsA<gtk4::Widget>, f: Rc<dyn Fn()>) {
+    let keys = gtk4::EventControllerKey::new();
+    keys.connect_key_pressed(move |_, key, _, mods| {
+        use gtk4::gdk::ModifierType as M;
+        let shortcut = mods.intersects(M::CONTROL_MASK | M::ALT_MASK | M::SUPER_MASK);
+        let letter = key.to_unicode().is_some_and(|c| !c.is_control());
+        if key == gtk4::gdk::Key::Escape {
+            f();
+        } else if shortcut || !letter {
+            return gtk4::glib::Propagation::Proceed;
+        }
+        gtk4::glib::Propagation::Stop
+    });
+    form.add_controller(keys);
+}
+
+/// A row's sign-in form, or nothing before it was needed (`true`: it is).
+type SignIn = Rc<dyn Fn(bool) -> Option<Rc<CompanyForm>>>;
+
 pub struct WifiRow {
     pub list_row: ListBoxRow,
     row: ui::Row,
@@ -67,11 +94,19 @@ pub struct WifiRow {
     pw: Revealer,
     pw_entry: PasswordEntry,
     pw_note: gtk4::Label,
+    /// Anybody can pass for this network.
+    anyone: gtk4::Label,
+    /// A company network's sign-in, made when it is first asked for.
+    company: SignIn,
     /// The network as last drawn, for the click.
     net: Rc<RefCell<WifiNetwork>>,
     /// The saved networks as `(id, ssid)`, for the click: a saved network
     /// joins by its stored connection, whose name need not be its SSID.
-    saved: Rc<RefCell<Vec<(String, String)>>>,
+    saved: Rc<RefCell<Vec<SavedNetwork>>>,
+    /// A press on the row asked for the saved sign-in: if that fails, the
+    /// form opens.
+    tried: Rc<Cell<bool>>,
+    iwd: Rc<Cell<bool>>,
     /// What a click on the row does; the Helm's Enter does the same when
     /// the row is a page's default and joins (`joins`).
     activate: Rc<dyn Fn()>,
@@ -91,7 +126,7 @@ impl WifiRow {
     /// Enter).
     pub fn joins(&self) -> bool {
         let n = self.net.borrow();
-        let saved = self.saved.borrow().iter().any(|(_, s)| *s == n.ssid);
+        let saved = self.saved.borrow().iter().any(|s| s.ssid == n.ssid);
         !n.in_use && (saved || n.security.is_empty())
     }
 
@@ -103,6 +138,7 @@ impl WifiRow {
         spinner.set_visible(false);
         row.end.append(&spinner);
         body.append(&row.root);
+        let anyone = anyone_line(&row);
 
         let pw = ui::revealer(
             RevealerTransitionType::SlideDown,
@@ -123,6 +159,21 @@ impl WifiRow {
         pw.set_child(Some(&pw_box));
         body.append(&pw);
 
+        let company: SignIn = Rc::new({
+            let (form, ask) = (std::cell::OnceCell::new(), ask.clone());
+            let body = body.downgrade();
+            move |make| {
+                if make && form.get().is_none() {
+                    let new = CompanyForm::new(ask.clone());
+                    if let Some(body) = body.upgrade() {
+                        body.append(&new.root);
+                    }
+                    let _ = form.set(new);
+                }
+                form.get().cloned()
+            }
+        });
+
         let list_row = ListBoxRow::builder().child(&body).build();
         let mut this = WifiRow {
             list_row,
@@ -131,8 +182,12 @@ impl WifiRow {
             pw,
             pw_entry,
             pw_note,
+            anyone,
+            company,
             net: Rc::new(RefCell::new(net.clone())),
             saved: Rc::default(),
+            tried: Rc::default(),
+            iwd: Rc::default(),
             activate: Rc::new(|| {}),
         };
 
@@ -167,19 +222,31 @@ impl WifiRow {
         {
             let (net, pw, entry) = (this.net.clone(), this.pw.clone(), this.pw_entry.clone());
             let saved_c = this.saved.clone();
+            let (company, tried) = (this.company.clone(), this.tried.clone());
+            let (iwd, list_row) = (this.iwd.clone(), this.list_row.downgrade());
             let activate: Rc<dyn Fn()> = Rc::new(move || {
                 // Copies, not borrows: the ask redraws this very row.
                 let n = net.borrow().clone();
                 if n.in_use {
                     return;
                 }
-                let saved_id = saved_c
-                    .borrow()
-                    .iter()
-                    .find(|(_, s)| *s == n.ssid)
-                    .map(|(id, _)| id.clone());
+                let saved_id = model::saved_for(&saved_c.borrow(), &n).map(|s| s.id.clone());
+                if is_company(&n.security)
+                    && let Some(form) = company(false).filter(|f| f.is_open())
+                {
+                    form.close();
+                    return;
+                }
                 if let Some(id) = saved_id {
+                    tried.set(true);
                     ask(Ask::Saved(id));
+                } else if is_company(&n.security) {
+                    if !iwd.get()
+                        && !is_beyond(&n.security)
+                        && let (Some(form), Some(row)) = (company(true), list_row.upgrade())
+                    {
+                        form.open(&n.ssid, None, &row);
+                    }
                 } else if n.security.is_empty() {
                     ask(Ask::Join {
                         ssid: n.ssid,
@@ -201,6 +268,10 @@ impl WifiRow {
                 click.connect_released(move |_, _, _, _| activate());
             }
             this.row.root.add_controller(click);
+            // Enter and Space with the row in focus. A click does not come
+            // this way.
+            let keyed = activate.clone();
+            this.list_row.connect_activate(move |_| keyed());
             this.activate = activate;
         }
 
@@ -218,11 +289,11 @@ impl WifiRow {
         failure: Option<&Failure>,
     ) {
         *self.net.borrow_mut() = net.clone();
-        *self.saved.borrow_mut() = snap
-            .saved
-            .iter()
-            .map(|sv| (sv.id.clone(), sv.ssid.clone()))
-            .collect();
+        self.saved.borrow_mut().clone_from(&snap.saved);
+        self.iwd.set(snap.iwd);
+        let saved = model::saved_for(&snap.saved, net);
+        self.anyone
+            .set_visible(model::is_unchecked(&snap.saved, &net.ssid));
 
         set_signal_glyph(
             &self.row.icon,
@@ -251,6 +322,14 @@ impl WifiRow {
         let (text, tone) = match (stage, mine) {
             (Some(s), _) => (s.to_string(), ui::Tone::Accent),
             (None, Some(f)) => (f.text.clone(), ui::Tone::Danger),
+            (None, None) if snap.iwd && is_company(&net.security) && saved.is_none() => (
+                format!("{} · {IN_IWD}", model::row_subtitle(net)),
+                ui::Tone::Muted,
+            ),
+            (None, None) if is_beyond(&net.security) && saved.is_none() => (
+                format!("{} · {BEYOND}", model::row_subtitle(net)),
+                ui::Tone::Muted,
+            ),
             (None, None) => (model::row_subtitle(net), ui::Tone::Muted),
         };
         self.row.subtitle.set_label(&text);
@@ -267,10 +346,26 @@ impl WifiRow {
         ui::set_busy(&self.row.root, busy);
         ui::set_selected(&self.row.root, net.in_use);
 
+        let company = is_company(&net.security);
+        if let Some(form) = (self.company)(false) {
+            form.update(snap, joining, failure);
+        }
+        if stage.is_none()
+            && self.tried.take()
+            && let Some(f) = mine.filter(|f| f.needs_password)
+            && company
+            && !snap.iwd
+            && let Some(form) = (self.company)(true)
+        {
+            let sign_in = saved.and_then(|s| s.company.as_ref());
+            form.open(&net.ssid, sign_in, &self.list_row);
+            form.say_why(&f.text);
+        }
+
         // A failure a password fixes opens the field, with the reason
         // beside it, and keeps whatever was typed.
         match mine {
-            Some(f) if f.needs_password => {
+            Some(f) if f.needs_password && !company => {
                 self.pw_note.set_label(&f.text);
                 self.pw_note.set_visible(true);
                 if !self.pw.reveals_child() {
@@ -282,6 +377,15 @@ impl WifiRow {
         }
         if net.in_use || busy {
             self.pw.set_reveal_child(false);
+        }
+    }
+
+    /// The page is gone: nobody finds here what somebody typed.
+    pub fn forget(&self) {
+        self.pw_entry.set_text("");
+        self.pw.set_reveal_child(false);
+        if let Some(form) = (self.company)(false) {
+            form.forget();
         }
     }
 }
