@@ -5,8 +5,8 @@
 //! A config that Home Manager wrote is already flat, but one written by hand
 //! says `$mod+Return` and keeps half of its keys in other files, and whoever
 //! reads the answer (the key sheet, the wallpaper) wants what is in force.
-//! This covers what configs do, not all of sway's syntax: no command in
-//! backticks, and `*` only in the last part of a path.
+//! This covers what configs do, not all of sway's syntax: `*` only in the last
+//! part of a path.
 
 use std::path::{Path, PathBuf};
 
@@ -110,6 +110,10 @@ fn unquote(text: &str) -> &str {
 
 /// The files `pattern` names, in name order, as sway reads them.
 fn matching(pattern: &str, dir: &Path) -> Vec<PathBuf> {
+    // `include $(…)`, as the NixOS module writes it.
+    if pattern.contains("$(") || pattern.contains('`') {
+        return expanded(pattern, dir);
+    }
     let home = std::env::var("HOME").unwrap_or_default();
     let pattern = match pattern.strip_prefix('~') {
         Some(rest) => format!("{home}{rest}"),
@@ -130,6 +134,29 @@ fn matching(pattern: &str, dir: &Path) -> Vec<PathBuf> {
         .collect();
     found.sort();
     found
+}
+
+/// The files the shell makes of `pattern`, which is how sway reads an include
+/// (`wordexp`). Sway ran the same words when it loaded the config.
+fn expanded(pattern: &str, dir: &Path) -> Vec<PathBuf> {
+    let said = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!("printf '%s\\n' {pattern}"))
+        .current_dir(dir)
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    let said = match said {
+        Ok(out) => String::from_utf8_lossy(&out.stdout).into_owned(),
+        Err(e) => {
+            log::warn!("sway config: include {pattern}: {e}");
+            return Vec::new();
+        }
+    };
+    said.lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| dir.join(l))
+        .collect()
 }
 
 /// Whether `name` is what `pattern` says, `*` being any run of characters.
@@ -208,6 +235,21 @@ mod tests {
             out,
             "bindsym Mod4+a kill\nbindsym Mod4+o kill\nbindsym Mod4+b kill\nbindsym Mod4+z kill\n"
         );
+    }
+
+    /// How the NixOS module includes the keys: not for a user who turned Posture
+    /// off. The sheet of keys has to find them all the same.
+    #[test]
+    fn an_include_can_be_a_command() {
+        let dir = std::env::temp_dir().join(format!("pstr-command-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("keys"), "bindsym Mod4+a kill\n").unwrap();
+        let main = |test: &str| format!("include $([ {test} ] || echo {}/keys)\n", dir.display());
+        let read = |test: &str| flatten(&main(test), &dir.join("config"));
+        let (on, off) = (read("a = b"), read("a = a"));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(on, "bindsym Mod4+a kill\n");
+        assert_eq!(off, "");
     }
 
     #[test]
