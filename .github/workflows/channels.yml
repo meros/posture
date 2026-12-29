@@ -1,0 +1,49 @@
+# Does Posture build and work with the nixpkgs that somebody else has? `follows` in a flake swaps ours
+# for theirs, and so does --override-input. nixpkgs moves without us, so this runs every week and says
+# it before a stranger does. By hand on any branch: gh workflow run channels.yml --ref BRANCH
+name: Channels
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: channels-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  follows:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The stable one is named: a new release is a line here.
+        channel: [nixos-26.11, nixos-unstable]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Package
+        run: >-
+          nix build --no-link --print-build-logs .#posture
+          --override-input nixpkgs github:NixOS/nixpkgs/${{ matrix.channel }}
+      - name: Install test
+        run: |
+          mkdir -p "$RUNNER_TEMP/trials"
+          driver="$(nix build --no-link --print-out-paths --print-build-logs .#install-test.driver \
+            --override-input nixpkgs github:NixOS/nixpkgs/${{ matrix.channel }})"
+          "$driver/bin/nixos-test-driver" --output_directory "$RUNNER_TEMP/trials"
+      - name: Pictures of each step
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trials-${{ matrix.channel }}
+          path: ${{ runner.temp }}/trials
+          if-no-files-found: ignore
+          retention-days: 7

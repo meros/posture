@@ -1,5 +1,5 @@
 {
-  description = "Posture – a beautiful control center for Sway";
+  description = "Posture: a desktop shell for Poise and sway, with bar, launcher, notifications, lock screen and settings";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
@@ -38,25 +38,37 @@
           libglvnd
           libgbm
         ];
+
+      # One derivation per crate (nix/package.nix): a rebuild compiles only what changed.
+      postureFor =
+        pkgs:
+        pkgs.callPackage ./nix/package.nix {
+          runtimeDeps = runtimeDepsFor pkgs;
+          rev = self.rev or self.dirtyRev or "";
+        };
     in
     {
-      overlays.default = final: prev: {
-        posture = self.packages.${final.stdenv.hostPlatform.system}.posture;
-      };
+      # `pkgs.posture`, built with those pkgs. `packages` below are built with the nixpkgs in
+      # flake.lock, which is also what the module installs.
+      overlays.default = final: _prev: { posture = postureFor final; };
 
       # `programs.posture.enable`: docs/INSTALL.md.
-      nixosModules.default = import ./nix/modules/nixos.nix self;
+      nixosModules.posture = import ./nix/modules/nixos.nix self;
+      nixosModules.default = self.nixosModules.posture;
+
+      # `nix fmt`. Cargo.nix is generated.
+      formatter = forAllSystems (
+        system:
+        (pkgsFor system).nixfmt-tree.override {
+          settings.global.excludes = [ "Cargo.nix" ];
+        }
+      );
 
       packages = forAllSystems (
         system:
         let
           pkgs = pkgsFor system;
-          # One derivation per crate (nix/package.nix): a rebuild compiles
-          # only what changed.
-          posturePkg = pkgs.callPackage ./nix/package.nix {
-            runtimeDeps = runtimeDepsFor pkgs;
-            rev = self.rev or self.dirtyRev or "";
-          };
+          posturePkg = postureFor pkgs;
         in
         {
           default = posturePkg;
@@ -200,6 +212,13 @@
         in
         {
           build = self.packages.${system}.posture;
+
+          # The module in the systems of other people. It evaluates and builds none of them.
+          module = import ./nix/module-test.nix {
+            inherit pkgs;
+            inherit (nixpkgs) lib;
+            posture = self;
+          };
 
           # dev/leak-soak.sh against the package as the session runs it: every
           # scenario ten times between two widget censuses; a type that grows

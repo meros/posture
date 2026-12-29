@@ -13,9 +13,11 @@ Newest first. Each version starts with what you must do.
 - **Tags and `main`**: A tag never moves. `main` is newer and passes the same automatic checks,
   but has been used less. Fixes go into the next version, not older ones. No support is promised.
 
-## 0.1.0
+## 0.1.0 (not released yet)
 
-First tagged release of Posture, a desktop shell in one Rust and GTK 4 program for sway-compatible
+These notes grow with `main` until there is a tag.
+
+The first release of Posture, a desktop shell in one Rust and GTK 4 program for sway-compatible
 Wayland compositors. It is for people with a tiling desktop on sway or Poise on NixOS who want one
 program and one look instead of a bar, a launcher, a notification daemon, a locker, and more.
 Tested together with Poise 0.10.0.
@@ -36,6 +38,12 @@ Tested together with Poise 0.10.0.
   the launcher. A key binding with an unknown word still does.
 - **Your own folders**: Screenshots, recordings and wallpapers follow your folders for pictures and videos
   (`xdg-user-dirs`), such as `~/Bilder`. Files that are in `~/Pictures` and `~/Videos` stay there.
+- **NixOS module**: Nothing to do. `systemd.user.services.posture-idle.enable = false` and the same for
+  `posture-polkit-agent` still work; `programs.posture.idle.enable` and `polkitAgent.enable` are the new
+  way. `keys.enable` and `shareChooser.enable` turn off two more parts. The keys for sway are
+  now included with a condition, so a user who masks Posture keeps sway's own.
+- **`overlays.default`**: Builds Posture with your nixpkgs. It used to bring the package that was built
+  with Posture's own, which is `posture.packages.${system}.posture`.
 
 ### What you get
 
@@ -54,7 +62,7 @@ More pictures: [TOUR.md](TOUR.md).
 
 ### What it needs
 
-- **System**: NixOS on `nixos-unstable` with flakes, plus Poise or sway.
+- **System**: NixOS, the current stable release or `nixos-unstable`, with flakes, plus Poise or sway.
 - **Network and Bluetooth**: NetworkManager for the network page and BlueZ for the Bluetooth page.
   The module turns on neither.
 - **Disk and build**: About 1.2 GB in the Nix store. There is no binary cache, so Nix compiles it
@@ -78,7 +86,8 @@ More pictures: [TOUR.md](TOUR.md).
 ### Install, and go back
 
 ```nix
-inputs.posture.url = "github:meros/posture/v0.1.0";
+inputs.posture.url = "github:meros/posture";
+inputs.posture.inputs.nixpkgs.follows = "nixpkgs";
 # modules: posture.nixosModules.default  and
 #   { programs.sway.enable = true; programs.posture.enable = true; }
 ```

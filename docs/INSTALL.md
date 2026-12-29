@@ -5,11 +5,14 @@ session in the login screen until you trust the new one.
 
 ## What you need
 
-- NixOS with flakes, on `nixos-unstable`.
+- NixOS with flakes, on the current stable release or `nixos-unstable`.
 - A compositor that speaks sway's IPC, such as [Poise](https://github.com/meros/poise) or sway.
 - NetworkManager for the network page and BlueZ for the Bluetooth page. Posture's module turns on
   neither.
-- About 1.2 GB in the Nix store. There is no binary cache, so Nix compiles Posture on your computer.
+- Time for the first build. There is no binary cache, so Nix compiles Posture on your computer: six and a
+  half minutes on one with four processors. Later versions compile only what changed.
+- About 1.2 GB in the Nix store. Most of it is GTK 4 and what GTK needs, which you share with your other
+  GTK apps when Posture [uses your nixpkgs](#which-nixpkgs).
 
 | | Support |
 |---|---|
@@ -20,6 +23,7 @@ session in the login screen until you trust the new one.
 | sway | Supported, without glass, transitions or the `Super+Tab` switcher; cards are plain and opaque. Volume and brightness keys and screen sharing are unverified |
 | SwayFX and others with sway's IPC | Unverified. No glass; cards are plain and opaque |
 | niri, Hyprland, GNOME, KDE | Not supported |
+| Login screens | greetd and SDDM are tested. Others are unverified |
 
 *Unverified* means that nothing rules it out, but nobody checks it as part of the project. Expect to
 find problems first.
@@ -32,6 +36,7 @@ find problems first.
    {
      inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
      inputs.posture.url = "github:meros/posture";
+     inputs.posture.inputs.nixpkgs.follows = "nixpkgs";
 
      outputs = { nixpkgs, posture, ... }: {
        nixosConfigurations.my-computer = nixpkgs.lib.nixosSystem {
@@ -48,9 +53,6 @@ find problems first.
    }
    ```
 
-   Do not make Posture use your own nixpkgs with `follows`. It is built and checked with the nixpkgs
-   in its own lock file.
-
 2. If you have a sway or Poise config of your own, [prepare it](#with-your-own-compositor-config).
 
 3. Run `sudo nixos-rebuild switch`, log out, and log in again. The bar is at the bottom of the
@@ -61,17 +63,45 @@ find problems first.
 Glass needs no setup. Posture asks the compositor whether it can draw it, and configures it on
 Poise.
 
-### Stay on one version
+### Which nixpkgs
 
-`github:meros/posture` follows `main`. To stay on one version, add a release's tag or a commit:
+The `follows` line builds Posture with the nixpkgs of your system. Its libraries are then the ones you
+have already, and the lock screen is as new as the PAM modules it loads from your system. Every week a
+test installs Posture this way with the current stable NixOS and with `nixos-unstable`, and locks and
+unlocks it.
 
-```nix
-inputs.posture.url = "github:meros/posture/<tag or commit>";
+Without the line, Posture is built with the nixpkgs in its own lock file, which every change is tested
+with. Then update Posture together with your system: a lock screen built with an older C library than your
+PAM modules could refuse the right password. The module warns when it is built with an older one.
+
+## Check the lock before you need it
+
+```sh
+posture lock --check      # is the PAM service posture-lock there?
+loginctl lock-session     # lock
 ```
 
-Neither ever moves, so `nix flake update` leaves it alone. To move to another version, read "What you
-must do" in the [release notes](RELEASE_NOTES.md), change it and rebuild. The notes name the
-Poise version that goes with each release.
+`--check` finds out whether the PAM service exists. It does not test your password or your PAM
+setup, so lock once and unlock with your password too.
+
+If the lock screen ever fails, switch to a text console with `Ctrl+Alt+F3`, log in, and run
+`loginctl unlock-session` with the number of the session that `loginctl` lists.
+
+### Without a password
+
+The screen locks after five minutes, before every sleep, and when you switch to a text console.
+
+- An account whose password is empty opens the lock with any character and `Enter`, as it can log in at a
+  text console, also when it has a fingerprint reader or a security key. To refuse that, set
+  `security.pam.services.posture-lock.allowNullPassword = false`.
+- An account with no password at all, such as one that is only ever logged in automatically, has no
+  password to open it with. Posture cannot see that from inside the session, so it locks. Set a password,
+  or on a kiosk turn the idle manager off: `programs.posture.idle.enable = false;`.
+
+### Fingerprints
+
+A fingerprint reader works on the lock screen when `services.fprintd.enable` is on and your finger is
+enrolled with `fprintd-enroll`.
 
 ## With your own compositor config
 
@@ -104,18 +134,38 @@ Home Manager's sway module starts the target without the include, but you still 
 | A polkit agent (`polkit-gnome`, `lxqt-policykit`) | Stop it, or turn off Posture's. Only one can ask for the password |
 | kanshi | Stop it if you save display profiles in Posture |
 
-To keep your own idle manager or password dialog, turn off Posture's:
+**Keep what you like better.** Every optional part has a switch in the module, and all are on:
 
 ```nix
-systemd.user.services.posture-idle.enable = false;          # dim, lock, suspend
-systemd.user.services.posture-polkit-agent.enable = false;  # the password dialog
+programs.posture = {
+  idle.enable = false;          # dim, lock, turn the screen off, suspend
+  polkitAgent.enable = false;   # the password dialog for administrator rights
+  keys.enable = false;          # the keys below
+  shareChooser.enable = false;  # the chooser for screen sharing
+};
 ```
 
 Without Posture's idle manager, `Super+Ctrl+L` and the launcher's Lock do nothing and the computer does
 not lock before it sleeps, unless your own idle manager answers logind's lock and sleep signals. In
 swayidle those are the events `lock` and `before-sleep`, and both can run `posture lock`.
 
+## More than one user
+
+The module turns Posture on for everybody who logs in to sway or Poise on the computer. Each user has
+their own settings. Somebody who does not want it runs this once and logs in again:
+
+```sh
+systemctl --user mask posture posture-idle posture-polkit-agent
+```
+
+On sway, Posture's keys go away with it and sway's own bar comes back. On Poise its keys stay bound and do
+nothing, so bind them again in your config. `systemctl --user unmask` with the same names turns Posture on
+again.
+
 ## Keys
+
+Posture's `Super+D`, `Super+Space` and `Super+Shift+E` replace what sway's default config has on them: its
+menu, moving the focus between tiled and floating windows, and its question before it exits.
 
 `Super` is the key with the logo. `Super+F1` shows every key that works, including your own.
 
@@ -133,34 +183,15 @@ The module writes them to `/etc/sway/config.d/posture.conf` and `/etc/poise/conf
 keys for what only Poise has, such as `Super+Tab`, come from a second file, `posture-poise.conf`.
 [COMMANDS.md](COMMANDS.md) has what else you can bind.
 
-## Check the lock before you need it
+While a layout without Latin letters is on, such as Russian or Greek, the keys with a letter do nothing.
+`Super+Space` and `Super+F1` still work. To bind the others by their place on the keyboard, have a Latin
+layout first (`xkb_layout us,ru`) and put this in your own config:
 
-```sh
-posture lock --check      # is the PAM service posture-lock there?
-loginctl lock-session     # lock
 ```
-
-`--check` finds out whether the PAM service exists. It does not test your password or your PAM
-setup, so lock once and unlock with your password too.
-
-If the lock screen ever fails, switch to a text console with `Ctrl+Alt+F3`, log in, and run
-`loginctl unlock-session` with the number of the session that `loginctl` lists.
-
-### Without a password
-
-The screen locks after five minutes, before every sleep, and when you switch to a text console.
-
-- An account whose password is empty opens the lock with any character and `Enter`, as it can log in at a
-  text console, also when it has a fingerprint reader or a security key. To refuse that, set
-  `security.pam.services.posture-lock.allowNullPassword = false`.
-- An account with no password at all, such as one that is only ever logged in automatically, has no
-  password to open it with. Posture cannot see that from inside the session, so it locks. Set a password, or on a kiosk turn the
-  idle manager off: `systemd.user.services.posture-idle.enable = false;`.
-
-### Fingerprints
-
-A fingerprint reader works on the lock screen when `services.fprintd.enable` is on and your finger is
-enrolled with `fprintd-enroll`.
+bindsym --to-code Mod4+d nop posture toggle
+bindsym --to-code --inhibited Mod4+Ctrl+l exec loginctl lock-session
+bindsym --to-code Mod4+Shift+e nop posture page logout
+```
 
 ## Change the settings
 
@@ -168,7 +199,7 @@ Open the launcher and press the gear, or type the name of a setting.
 [SETTINGS.md](SETTINGS.md) covers every setting, the file they are saved in, and
 `programs.posture.settings`, which sets the defaults for everybody on the computer.
 
-## Update
+## Update and pin
 
 Run `nix flake update posture` and rebuild. The running shell stays the old one until you log in
 again, or until you restart it:
@@ -179,13 +210,36 @@ systemctl --user restart posture
 
 `posture --version` says which version is installed.
 
-## Go back
+There is no release yet: `github:meros/posture` follows `main`. To stay on one version, add a commit:
+
+```nix
+inputs.posture.url = "github:meros/posture/<commit>";
+```
+
+`nix flake update` then leaves it alone. To move, read "What you must do" in the
+[release notes](RELEASE_NOTES.md), change the commit and rebuild. Do not stay on one commit for long while
+your system moves on, [unless Posture uses your nixpkgs](#which-nixpkgs).
+
+## Remove
 
 Remove `programs.posture.enable`, or choose the previous generation in the boot menu, and log in
-again. To remove your settings and the saved reports as well:
+again. To remove your settings, the saved reports and the cache as well:
 
 ```sh
-rm -r ~/.config/posture ~/.local/state/posture
+rm -r ~/.config/posture ~/.local/state/posture ~/.cache/posture
+```
+
+While it ran, Posture passed its light or dark mode and accent on to other apps through GNOME's settings
+(["Apps follow the shell's appearance"](SETTINGS.md#appearance)). They stay as they were last. This puts
+GNOME's defaults back:
+
+```sh
+dconf reset /org/gnome/desktop/interface/color-scheme
+dconf reset /org/gnome/desktop/interface/accent-color
+dconf reset /org/gnome/desktop/interface/gtk-theme
+dconf reset /org/gnome/desktop/interface/enable-animations
+dconf reset /org/gnome/desktop/a11y/interface/high-contrast
+dconf reset /org/gnome/desktop/a11y/interface/reduced-motion
 ```
 
 ## When something is wrong
@@ -221,8 +275,8 @@ journalctl --user -b -t posture -t posture-idle -t posture-polkit-agent
 | PipeWire, UPower, dconf, polkit | Sound, battery, light and dark mode in apps, administrator rights |
 | The screen sharing chooser | Lets you pick [what to share](SHARING.md) |
 
-The services start only in a session whose compositor speaks sway's IPC, so a GNOME login on the same
-computer stays as it is.
+The services start only in a session whose compositor speaks sway's IPC, so a GNOME or Plasma login on
+the same computer has none of them.
 
 ## Not turned on by the module
 
@@ -235,11 +289,13 @@ computer stays as it is.
 
 ## Without NixOS
 
-Other distributions are not supported: the lock screen from Nix does not work with another
-distribution's PAM.
+Other distributions are not supported, and nobody has tried one. The package from Nix does not work there:
+its lock screen cannot use another distribution's PAM.
 
-To package Posture for one, build it with Cargo and copy `posture` and `posture-idle` from
-`target/release` to `PREFIX/bin`. Then run `dist/install.sh PREFIX`, which adds the user services, the keys and the short commands. The system has to provide a PAM service named
+Somebody who wants to package Posture for one builds it with Cargo and copies `posture` and
+`posture-idle` from `target/release` to `PREFIX/bin`. Then `dist/install.sh PREFIX` adds the user services,
+the keys and the short commands. It is the script the Nix package uses too, and not an installer: it
+compiles nothing and sets up no PAM. The system has to provide a PAM service named
 `posture-lock`, polkit, and the fonts Ubuntu Sans Nerd Font, Ubuntu Sans and JetBrains Mono. Include
 `PREFIX/share/posture/sway/posture.conf` in the compositor's config for the keys, and on Poise also
 `posture-poise.conf` beside it.

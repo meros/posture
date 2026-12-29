@@ -1,4 +1,7 @@
 #!/bin/sh
+# For packagers, not an installer: docs/INSTALL.md has the way to install Posture. It compiles
+# nothing and sets up no PAM.
+#
 # Installs what belongs beside the `posture` and `posture-idle` programs:
 # the systemd user units, the keys for sway and Poise, and the short commands. The Nix package runs it
 # too, so this is the one list.
