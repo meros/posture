@@ -3,6 +3,9 @@
 //! command every surface switches with. Shared domain data, so it lives with
 //! sway rather than with any one surface that draws it.
 
+use std::collections::BTreeMap;
+use std::sync::RwLock;
+
 // Label tables, which mirror the workspace names in the sway config: nums 1–16 are the task grid, rendered "1¹".."4⁴" behind a dot in the
 // task's categorical tone (`ui::set_category`), nums 17–38 the generic
 // keyed workspaces.
@@ -37,6 +40,19 @@ const GENERIC_LABELS: &[(i32, &str)] = &[
     (38, "󰗃 y"),
 ];
 
+/// The names the user gave workspaces, by the whole name in the compositor.
+static NAMES: RwLock<BTreeMap<String, String>> = RwLock::new(BTreeMap::new());
+
+/// Use these from now on (the setting `names.workspaces`).
+pub fn set_names(names: BTreeMap<String, String>) {
+    *NAMES.write().unwrap_or_else(|e| e.into_inner()) = names;
+}
+
+fn given(name: &str) -> Option<String> {
+    let names = NAMES.read().unwrap_or_else(|e| e.into_inner());
+    names.get(name).cloned()
+}
+
 /// Task strip membership: `Some((task 1–4, "1¹".."4⁴"))` for nums 1–16 whose
 /// name says so ("6:t2b"). A workspace that is only a number, as in sway's own
 /// config, belongs to no task: "2" is 2, not the second screen of task 1.
@@ -50,12 +66,16 @@ pub fn task_label(num: i32, name: &str) -> Option<(usize, String)> {
     if name != format!("{num}:t{task}{letter}") {
         return None;
     }
-    Some((task, format!("{task}{}", TASK_SUPERSCRIPTS[screen])))
+    let text = given(name).unwrap_or_else(|| format!("{task}{}", TASK_SUPERSCRIPTS[screen]));
+    Some((task, text))
 }
 
-/// Label for non-task workspaces: the table's for a name of its kind
-/// ("19:wb", the key last), else the name.
-pub fn generic_label(num: i32, name: &str) -> &str {
+/// Label for non-task workspaces: the user's, else the table's for a name of
+/// its kind ("19:wb", the key last), else the name.
+pub fn generic_label(num: i32, name: &str) -> String {
+    if let Some(given) = given(name) {
+        return given;
+    }
     let named = |label: &str| {
         let key = label.chars().last().unwrap_or_default();
         name == format!("{num}:w{key}")
@@ -64,10 +84,10 @@ pub fn generic_label(num: i32, name: &str) -> &str {
         .iter()
         .find(|(n, label)| *n == num && named(label))
     {
-        Some((_, label)) => label,
+        Some((_, label)) => label.to_string(),
         // Waybar's default icon was blank; the name keeps ad-hoc
         // workspaces visible instead of rendering an empty button.
-        None => name,
+        None => name.to_string(),
     }
 }
 
@@ -77,7 +97,7 @@ pub fn generic_label(num: i32, name: &str) -> &str {
 pub fn label_text(num: i32, name: &str) -> String {
     match task_label(num, name) {
         Some((_, text)) => text,
-        None => generic_label(num, name).to_string(),
+        None => generic_label(num, name),
     }
 }
 
@@ -94,8 +114,8 @@ pub fn label_for_name(name: &str) -> String {
 }
 
 /// Each name mapped to the label the bar draws for it, as one JSON object. Behind
-/// `posture workspace-labels NAME...`, which the laptop-companion agent calls so
-/// the phone lists workspaces under the names the bar shows.
+/// `posture workspace-labels NAME...`, for a program that lists workspaces under the
+/// names the bar shows.
 pub fn labels_json(names: impl IntoIterator<Item = String>) -> serde_json::Value {
     serde_json::Value::Object(
         names
@@ -171,6 +191,19 @@ mod tests {
         assert_eq!(generic_label(34, "34:wr"), "󰜎 r");
         assert_eq!(generic_label(29, "29:wl"), "l");
         assert_eq!(generic_label(17, "17:w3"), "3");
+    }
+
+    #[test]
+    fn a_name_of_the_users_goes_first() {
+        // Names no other test asks for: they share the process.
+        set_names(BTreeMap::from([
+            ("7:mail".to_string(), "Mail".to_string()),
+            ("11:t3c".to_string(), "Docs".to_string()),
+        ]));
+        assert_eq!(label_text(7, "7:mail"), "Mail");
+        assert_eq!(label_for_name("7:mail"), "Mail");
+        assert_eq!(task_label(11, "11:t3c"), Some((3, "Docs".into())));
+        assert_eq!(label_text(8, "8:chat"), "8:chat");
     }
 
     #[test]

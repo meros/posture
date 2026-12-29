@@ -19,8 +19,7 @@
 
 /* ── dmenu — the piped-list picker (`posture dmenu`) ──
    A glass card sized for a short list:
-   a titled card with the caller's prompt, the filter entry, then the items.
-   Used by chrome-profile-launcher, jump-to-task and settask. ── */
+   a titled card with the caller's prompt, the filter entry, then the items. ── */
 
 /* The card hugs its (usually short) item list. */
 .dmenu .launcher-scroller {

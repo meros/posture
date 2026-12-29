@@ -31,6 +31,7 @@ use gtk4::prelude::*;
 
 use posture_base_core::sway::ipc;
 use posture_base_core::sway::workspace::generic_label;
+use posture_model::store::Names;
 use posture_ui::shell::{Namespace, PerMonitor, Surface};
 
 // ── The sheet's structure ───────────────────────────────────────────────
@@ -296,7 +297,7 @@ fn strip_exec(command: &str) -> &str {
 fn workspace_label(arg: &str) -> String {
     match arg.split_once(':') {
         Some((num, _)) => match num.parse::<i32>() {
-            Ok(n) => generic_label(n, arg).to_string(),
+            Ok(n) => generic_label(n, arg),
             Err(_) => arg.to_string(),
         },
         None => arg.to_string(),
@@ -321,6 +322,28 @@ fn spoken(command: &str) -> Vec<String> {
         .split_whitespace()
         .map(str::to_string)
         .collect()
+}
+
+/// What the user calls a command (the setting `names.keys`), and the heading
+/// it goes under. The longest beginning that fits wins, in whole words.
+fn named(command: &str, names: &Names) -> Option<(Section, String)> {
+    let cmd = shorten(strip_exec(command));
+    let (_, name) = names
+        .keys
+        .iter()
+        .filter(|(start, _)| {
+            cmd.strip_prefix(start.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+        })
+        .max_by_key(|(start, _)| start.len())?;
+    let under = name.split_once(':').and_then(|(heading, label)| {
+        let heading = heading.trim();
+        let section = Section::ALL
+            .into_iter()
+            .find(|s| s.title().eq_ignore_ascii_case(heading))?;
+        Some((section, label.trim().to_string()))
+    });
+    Some(under.unwrap_or_else(|| (Section::Apps, name.clone())))
 }
 
 /// What a command does, and which family it belongs to.
@@ -507,12 +530,12 @@ fn task_of(arg: &str) -> (Option<u32>, String) {
 /// (`⌘ ←`, `⌘ ↑`, `⌘ ↓`, `⌘ →` all being `focus`) become one row whose keys
 /// are joined. Ungrouped bindings keep their own row, in config order, which
 /// for the workspace list is alphabetical by key and reads as a table.
-pub(crate) fn sheet(bindings: &[Binding]) -> Sheet {
+pub(crate) fn sheet(bindings: &[Binding], names: &Names) -> Sheet {
     /// A row under construction: its identity, its modifier prefix, and the
     /// keys collected for it so far.
     struct Pending {
         section: Section,
-        family: Option<&'static str>,
+        family: Option<String>,
         mods: String,
         keys: Vec<String>,
         label: String,
@@ -521,16 +544,23 @@ pub(crate) fn sheet(bindings: &[Binding]) -> Sheet {
     let mut pending: Vec<Pending> = Vec::new();
 
     for binding in bindings {
-        let (section, label, family) = describe(&binding.command);
+        let (section, label, family) = match named(&binding.command, names) {
+            // Every way to one thing is one row.
+            Some((section, label)) => (section, label.clone(), Some(label)),
+            None => {
+                let (section, label, family) = describe(&binding.command);
+                (section, label, family.map(str::to_string))
+            }
+        };
         let mods = pretty_mods(&binding.mods);
         let key = pretty_key(&binding.key);
 
         // A family collapses only within one modifier set: `⌘ ←` (focus) and
         // `⌘⇧ ←` (move) are different gestures and different rows.
-        let existing = family.and_then(|family| {
-            pending
-                .iter_mut()
-                .find(|p| p.section == section && p.family == Some(family) && p.mods == mods)
+        let existing = family.as_ref().and_then(|family| {
+            pending.iter_mut().find(|p| {
+                p.section == section && p.family.as_ref() == Some(family) && p.mods == mods
+            })
         });
 
         match existing {
@@ -758,7 +788,8 @@ impl Keybinds {
             match config {
                 Ok(config) => {
                     let bindings = parse(&config);
-                    *this.rows.borrow_mut() = sheet(&bindings);
+                    *this.rows.borrow_mut() =
+                        sheet(&bindings, &posture_model::store::with(|s| s.names()));
                     *this.foot.borrow_mut() = foot(&bindings);
                     this.rebuild();
                     this.loaded.set(true);
@@ -926,9 +957,9 @@ mod tests {
         posture_ui::gtk_test::run("key sheet refill", || {
             let config = "bindsym $mod+Return exec foot\nbindsym $mod+1 workspace number 1\nbindsym $mod+Left focus left\n";
             let body = posture_ui::ui::hbox(7);
-            fill(&body, &sheet(&parse(config)));
+            fill(&body, &sheet(&parse(config), &Names::default()));
             let before = posture_ui::gtk_test::watch(&body.first_child().unwrap());
-            fill(&body, &sheet(&parse(config)));
+            fill(&body, &sheet(&parse(config), &Names::default()));
             before.assert_gone("sections of the old sheet");
             posture_ui::gtk_test::assert_freed("key sheet", body);
         });
@@ -972,6 +1003,40 @@ bindsym Caps_Lock kill
                 "kill"
             ]
         );
+    }
+
+    #[test]
+    fn the_users_words_for_a_command_go_first() {
+        let names = Names {
+            keys: [
+                ("mail-client", "Mail"),
+                ("mover next", "Workspaces: Next project"),
+                ("mover", "Workspaces: Any project"),
+            ]
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .into(),
+            ..Names::default()
+        };
+        let config = "bindsym Mod4+m exec mail-client --new\n\
+                      bindsym Mod4+n exec mover next\n\
+                      bindsym Mod4+1 exec mover 1\n\
+                      bindsym Mod4+2 exec mover 2\n\
+                      bindsym Mod4+x exec mailer\n";
+        let sheet = sheet(&parse(config), &names);
+        let rows: Vec<(Section, &str, usize)> = sheet
+            .iter()
+            .flat_map(|(s, rows)| rows.iter().map(|r| (*s, r.label.as_str(), r.keys.len())))
+            .collect();
+        assert!(
+            rows.contains(&(Section::Workspaces, "Next project", 1)),
+            "{rows:?}"
+        );
+        assert!(
+            rows.contains(&(Section::Workspaces, "Any project", 1)),
+            "{rows:?}"
+        );
+        assert!(rows.contains(&(Section::Apps, "Mail", 1)), "{rows:?}");
+        assert!(rows.iter().any(|r| r.0 == Section::Other), "{rows:?}");
     }
 
     /// Every key Posture ships says what it does, in words.
@@ -1024,7 +1089,7 @@ bindsym Mod4+Right focus right
 bindsym Mod4+Up focus up
 bindsym Mod4+Down focus down
 ";
-        let sheet = sheet(&parse(config));
+        let sheet = sheet(&parse(config), &Names::default());
         let (section, rows) = &sheet[0];
         assert_eq!(*section, Section::Windows);
         assert_eq!(rows.len(), 1);
@@ -1038,7 +1103,7 @@ bindsym Mod4+Down focus down
 bindsym Mod4+Left focus left
 bindsym Mod4+Shift+Left move left
 ";
-        let sheet = sheet(&parse(config));
+        let sheet = sheet(&parse(config), &Names::default());
         let rows = &sheet[0].1;
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].keys, ["⌘ ←"]);
@@ -1053,7 +1118,7 @@ bindsym Mod4+q kill
 bindsym Mod4+Ctrl+l exec loginctl lock-session
 bindsym XF86ScreenSaver exec loginctl lock-session
 ";
-        let sheet = sheet(&parse(config));
+        let sheet = sheet(&parse(config), &Names::default());
         let rows: Vec<&Row> = sheet.iter().flat_map(|(_, rows)| rows).collect();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].label, "Close the window");
@@ -1067,7 +1132,7 @@ bindsym XF86ScreenSaver exec loginctl lock-session
         // A real store hash is 32 characters; `shorten` keys on that length so a
         // hyphenated package name never loses its first word.
         let config = "bindsym Mod4+j exec /nix/store/wf53rrki04h6dbmswygk9bsrjx3az69z-something-odd --flag\n";
-        let sheet = sheet(&parse(config));
+        let sheet = sheet(&parse(config), &Names::default());
         let (section, rows) = &sheet[0];
         assert_eq!(*section, Section::Other);
         assert_eq!(rows[0].keys, ["⌘ j"]);
@@ -1086,7 +1151,7 @@ bindsym XF86ScreenSaver exec loginctl lock-session
                 )
             })
             .collect();
-        let rows = &sheet(&parse(&config))[0].1;
+        let rows = &sheet(&parse(&config), &Names::default())[0].1;
         let said: Vec<(&str, &str)> = rows
             .iter()
             .map(|r| (r.keys[0].as_str(), r.label.as_str()))
@@ -1134,7 +1199,7 @@ bindsym --no-warn Mod4+F1 nop posture keybinds
     #[test]
     fn workspace_rows_borrow_the_bars_glyphs() {
         let config = "bindsym Mod4+b workspace number 19:wb\n";
-        let rows = &sheet(&parse(config))[0].1;
+        let rows = &sheet(&parse(config), &Names::default())[0].1;
         assert_eq!(rows[0].label, "󰖟 b");
     }
 }

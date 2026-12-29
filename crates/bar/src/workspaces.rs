@@ -411,7 +411,7 @@ fn sort_workspaces(list: &mut [WorkspaceInfo]) {
 /// label.
 fn label_widget(num: i32, name: &str) -> gtk4::Widget {
     let Some((task, text)) = task_label(num, name) else {
-        return gtk4::Label::new(Some(generic_label(num, name))).upcast();
+        return gtk4::Label::new(Some(&generic_label(num, name))).upcast();
     };
     let row = ui::hbox(2);
     row.append(&ui::dot(task));

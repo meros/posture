@@ -6,7 +6,19 @@ use std::path::Path;
 
 /// The update tool, the agent daemon and the backup program that were once
 /// built in.
-const NAMES: [&str; 6] = ["nx", "fyr", "fyrd", "restic", "t3code", "nixos-config"];
+/// The scripts of one sway config, which used to be named in comments.
+const NAMES: [&str; 10] = [
+    "nx",
+    "fyr",
+    "fyrd",
+    "restic",
+    "t3code",
+    "nixos-config",
+    "laptop-companion",
+    "workspace-config",
+    "jump-to-task",
+    "settask",
+];
 
 /// Files that read settings from the time when they were.
 const ALLOWED: [&str; 2] = [
