@@ -1,41 +1,35 @@
-//! The thread that carries a plan out, and turns around when the wanted state
-//! changes midway.
+//! The thread that takes the wallpaper from one state to another, and turns
+//! around when another one is wanted midway.
 
 use std::cell::Cell;
-use std::io;
-use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use serde_json::json;
-
 use posture_model::store::Wallpaper;
+use posture_model::wallpaper::VideoState;
+use posture_system::video_wallpaper::{Status, set_speed, set_state, status};
 
-use crate::wallpaper_curtain;
+use crate::wallpaper_curtain::Cmd as Curtain;
 
+use super::Target;
 use super::background::{black_marker, blackout, restore};
-use super::plan::{Cmd, Target, plan, schedule};
-use super::player::{HELD_KEY, Ipc, read, retune};
 
-/// How long a picture mpv changed gets to reach the screen: mpvpaper
-/// redraws, commits, and the compositor presents. Measured in a nested
-/// sway: black about 80 ms after the video track goes.
-const SETTLE: Duration = Duration::from_millis(150);
+/// How long the compositor gets to put the black background on the screen
+/// before the curtain over it goes. It may fade from the picture to the
+/// black, and nothing says when it has.
+const BLACK: Duration = Duration::from_millis(1500);
 
-/// The same for a frame of video that just came back, which the curtain
-/// starts uncovering slowly anyway.
+/// The longest wait for a picture of the video, before the curtain goes
+/// regardless. It takes about a tenth of a second, and longer just after a
+/// resume from suspend.
+const PICTURE: Duration = Duration::from_secs(5);
+
+/// Between two looks at whether there is one.
+const POLL: Duration = Duration::from_millis(20);
+
+/// From the player having handed a picture over to it being on the screen,
+/// which the curtain starts uncovering slowly anyway.
 const SHOWN: Duration = Duration::from_millis(50);
-
-/// The longest wait for mpv to show a frame, or stop showing one, before
-/// carrying on regardless. A video track coming back takes about 0.9 s on
-/// the 4K loop (seek, decoder, first frame), measured in a nested sway, and
-/// took 15 s once just after a resume from suspend (VA-API,
-/// 2026-10-07). The player is resumed only after this wait: resumed with no
-/// frame yet, mpvpaper's `-p` pauses it for good.
-const FRAME_WAIT: Duration = Duration::from_secs(20);
-
-/// Between two looks at whether mpv shows a frame.
-pub(super) const POLL: Duration = Duration::from_millis(10);
 
 /// The longest wait for the curtain to say it is opaque. The curtain lands
 /// on its own 250 ms after its span even with no frame clock ticking; this
@@ -45,7 +39,7 @@ const COVER_WAIT: Duration = Duration::from_secs(10);
 /// What the GTK thread sends: the state wanted, and the wallpaper to put
 /// back when the background leaves black (the pick, or `None` for the
 /// config's own).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Want {
     pub(super) target: Target,
     pub(super) restore: Option<Wallpaper>,
@@ -64,349 +58,250 @@ pub(super) enum Msg {
 /// Out of the worker, to the curtain on the GTK thread; the number is the
 /// one to answer [`Msg::Covered`] with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct ToCurtain(pub(super) wallpaper_curtain::Cmd, pub(super) u64);
+pub(super) struct ToCurtain(pub(super) Curtain, pub(super) u64);
 
-/// How a wait ended.
-pub(super) enum Wake {
-    /// Its time came.
-    Due,
-    /// The curtain it waited on is up.
-    Covered,
-    /// Another target is wanted: turn around to it.
+/// Why a transition stops before its end.
+#[derive(Debug, PartialEq)]
+pub(super) enum Stop {
+    /// Something else is wanted: turn around to it.
     Turn(Want),
     /// The GTK side is gone.
     Gone,
 }
 
-/// Whether a step lets the transition carry on.
-pub(super) enum Go {
-    On,
-    Turn(Want),
-    Stop,
+/// The desktop as a transition sees it, so that the order of its steps is
+/// tested without one.
+pub(super) trait Desktop {
+    /// Tell the video, if there is one. Its state when it has heard.
+    fn video(&self, state: VideoState) -> Option<Status>;
+    fn status(&self) -> Option<Status>;
+    fn speed(&self, speed: f64);
+    /// The background to black; whether it is.
+    fn blackout(&self) -> bool;
+    fn restore(&self, pick: Option<&Wallpaper>, speed: f64);
 }
 
-pub(super) struct Worker {
+struct Session;
+
+impl Desktop for Session {
+    fn video(&self, state: VideoState) -> Option<Status> {
+        set_state(state)
+    }
+    fn status(&self) -> Option<Status> {
+        status()
+    }
+    fn speed(&self, speed: f64) {
+        set_speed(speed);
+    }
+    fn blackout(&self) -> bool {
+        blackout()
+    }
+    fn restore(&self, pick: Option<&Wallpaper>, speed: f64) {
+        restore(pick, speed);
+    }
+}
+
+pub(super) struct Worker<D> {
+    pub(super) desktop: D,
     pub(super) rx: Receiver<Msg>,
     pub(super) curtain: Box<dyn Fn(ToCurtain) + Send>,
-    /// Sway's background is the compositor's, not the player's, and sway
-    /// cannot be asked what it shows: whether this service made it black is
-    /// kept here and in [`black_marker`]. The file is what a panel restarted
-    /// while black (an update restarts it) starts from; without it the
-    /// new process never put the wallpaper back.
+    /// Sway's background is the compositor's, and sway cannot be asked what
+    /// it shows: whether this service made it black is kept here and in
+    /// [`black_marker`]. The file is what a panel restarted while black (an
+    /// update restarts it) starts from; without it the new process never put
+    /// the wallpaper back.
     pub(super) bg_black: bool,
     /// The curtain was last told to come up (in or cover), not to go.
     pub(super) up: bool,
     /// The number of the last curtain asked for.
     pub(super) seq: u64,
-    /// The number of the last curtain that said it is up. Kept rather than
-    /// matched only while waiting: the curtain can land before the speed
-    /// under it does, while the worker is waiting on the speed's clock.
+    /// The number of the last curtain that said it is up.
     pub(super) covered: Cell<u64>,
-    /// The target last taken up: playing until a battery says otherwise,
-    /// and always on a machine without one.
-    pub(super) target: Target,
     /// `look.video_speed` as last told.
     pub(super) speed: Cell<f64>,
-    /// A speed told that the player has not been given yet: one that came
-    /// in midway through a transition waits for its end.
-    pub(super) speed_due: Cell<bool>,
-    /// The player's unit may be frozen: thaw it before the socket. True at
-    /// start, for a panel restarted while it was.
-    pub(super) frozen: Cell<bool>,
+    /// What the last transition was to.
+    pub(super) last: Option<Want>,
 }
 
-impl Worker {
-    pub(super) fn new(rx: Receiver<Msg>, curtain: Box<dyn Fn(ToCurtain) + Send>) -> Worker {
+impl<D: Desktop> Worker<D> {
+    pub(super) fn new(
+        desktop: D,
+        rx: Receiver<Msg>,
+        curtain: Box<dyn Fn(ToCurtain) + Send>,
+        bg_black: bool,
+    ) -> Worker<D> {
         Worker {
+            desktop,
             rx,
             curtain,
-            bg_black: black_marker().exists(),
+            bg_black,
             up: false,
             seq: 0,
             covered: Cell::new(0),
-            target: Target::Play,
             speed: Cell::new(1.0),
-            speed_due: Cell::new(false),
-            frozen: Cell::new(true),
+            last: None,
         }
     }
 
-    /// The player's socket, its unit thawed first: a frozen mpv accepts the
-    /// connection in the kernel and never answers it.
-    pub(super) fn connect(&self, path: &Path) -> io::Result<Ipc> {
-        if self.frozen.replace(false) {
-            posture_system::wallpaper::freeze_video(false);
-        }
-        Ipc::connect(path)
-    }
-
-    /// Paused or black and settled, freeze the player's unit: mpvpaper polls
-    /// whether mpv plays or not. Thawed again before the next connection.
-    fn hold(&self) {
-        if self.target != Target::Play && !self.frozen.replace(true) {
-            log::debug!("wallpaper-battery: freezing the player");
-            posture_system::wallpaper::freeze_video(true);
-        }
-    }
-
-    /// Take in a message between transitions; a want is kept for the next.
-    pub(super) fn note(&self, msg: Msg, pending: &mut Option<Want>) {
+    /// Take in a message; a want is returned.
+    fn note(&self, msg: Msg) -> Option<Want> {
         match msg {
-            Msg::Want(want) => *pending = Some(want),
+            Msg::Want(want) => return Some(want),
             Msg::Covered(n) => self.covered.set(self.covered.get().max(n)),
-            Msg::Speed(speed) => self.note_speed(speed),
-        }
-    }
-
-    fn note_speed(&self, speed: f64) {
-        self.speed.set(speed);
-        self.speed_due.set(true);
-    }
-
-    /// Give the player the speed told, if it has not had it: in its
-    /// environment file for its next start, and over the socket now.
-    fn give_speed(&self, path: &Path) {
-        if !self.speed_due.replace(false) {
-            return;
-        }
-        let speed = self.speed.get();
-        posture_system::wallpaper::sync_video_speed(speed);
-        let mut ipc = match self.connect(path) {
-            Ok(ipc) => ipc,
-            Err(e) => {
-                log::debug!("wallpaper-battery: no player for speed {speed}: {e}");
-                return;
+            Msg::Speed(speed) => {
+                self.speed.set(speed);
+                self.desktop.speed(speed);
             }
-        };
-        if let Err(e) = retune(&mut ipc, speed, self.target) {
-            log::debug!("wallpaper-battery: speed {speed}: {e}");
         }
+        None
     }
 
-    pub(super) fn tell(&mut self, cmd: wallpaper_curtain::Cmd) -> u64 {
-        use wallpaper_curtain::Cmd as C;
+    fn tell(&mut self, cmd: Curtain) -> u64 {
         self.seq += 1;
-        self.up = matches!(cmd, C::In | C::Cover);
+        self.up = matches!(cmd, Curtain::In | Curtain::Cover);
         (self.curtain)(ToCurtain(cmd, self.seq));
         self.seq
     }
 
-    /// Wait until `until`, or until the curtain numbered `covered` is up,
-    /// or until another target is wanted. The same target again (a tick, a
-    /// settings change beside it) carries on, with the newest wallpaper to
-    /// put back.
-    pub(super) fn wait(&self, want: &mut Want, until: Instant, covered: Option<u64>) -> Wake {
-        loop {
-            let now = Instant::now();
-            if now >= until {
-                return Wake::Due;
+    /// Wait until `done`, or for `time` at most. `Ok(false)` when the time
+    /// ran out. What is wanted meanwhile and is not what `want` is ends it.
+    fn wait(&self, want: &Want, time: Duration, done: impl Fn() -> bool) -> Result<bool, Stop> {
+        let until = Instant::now() + time;
+        while !done() {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(false);
             }
-            match self.rx.recv_timeout(until - now) {
-                Ok(Msg::Want(next)) if next.target == want.target => want.restore = next.restore,
-                Ok(Msg::Want(next)) => return Wake::Turn(next),
-                Ok(Msg::Covered(n)) => {
-                    self.covered.set(self.covered.get().max(n));
-                    if covered.is_some_and(|c| c <= n) {
-                        return Wake::Covered;
+            match self.rx.recv_timeout(left) {
+                Ok(msg) => {
+                    if let Some(next) = self.note(msg)
+                        && next != *want
+                    {
+                        return Err(Stop::Turn(next));
                     }
                 }
-                // Given once the transition is over: a speed is no reason
-                // to turn one around.
-                Ok(Msg::Speed(speed)) => self.note_speed(speed),
-                Err(RecvTimeoutError::Timeout) => return Wake::Due,
-                Err(RecvTimeoutError::Disconnected) => return Wake::Gone,
+                Err(RecvTimeoutError::Timeout) => return Ok(done()),
+                Err(RecvTimeoutError::Disconnected) => return Err(Stop::Gone),
             }
         }
+        Ok(true)
     }
 
-    /// Wait for the curtain numbered `n`; a curtain that never answers is
-    /// given up on after [`COVER_WAIT`].
-    pub(super) fn await_cover(&self, want: &mut Want, n: u64) -> Go {
-        if self.covered.get() >= n {
-            return Go::On;
-        }
-        match self.wait(want, Instant::now() + COVER_WAIT, Some(n)) {
-            Wake::Covered => Go::On,
-            Wake::Due => {
-                log::warn!("wallpaper-battery: the curtain did not answer; carrying on");
-                Go::On
-            }
-            Wake::Turn(next) => Go::Turn(next),
-            Wake::Gone => Go::Stop,
-        }
+    fn sleep(&self, want: &Want, time: Duration) -> Result<(), Stop> {
+        self.wait(want, time, || false).map(|_| ())
     }
 
-    /// Wait until mpv shows a frame (`shown`) or does not, then for it to
-    /// reach the screen.
-    fn await_frame(&self, ipc: &mut Ipc, want: &mut Want, shown: bool) -> io::Result<Go> {
-        let give_up = Instant::now() + FRAME_WAIT;
-        while ipc.shows_frame()? != shown {
+    /// The curtain up, and wait until it is.
+    fn cover(&mut self, want: &Want, cmd: Curtain) -> Result<(), Stop> {
+        let n = self.tell(cmd);
+        if !self.wait(want, COVER_WAIT, || self.covered.get() >= n)? {
+            log::warn!("wallpaper-battery: the curtain did not answer; carrying on");
+        }
+        Ok(())
+    }
+
+    /// Wait until the video has put a picture on a screen after the `before`
+    /// that it had put there.
+    fn await_picture(&self, want: &Want, before: u64) -> Result<(), Stop> {
+        let give_up = Instant::now() + PICTURE;
+        while self.desktop.status().is_some_and(|s| s.shown <= before) {
             if Instant::now() >= give_up {
-                log::debug!("wallpaper-battery: no change of frame in {FRAME_WAIT:?}; carrying on");
+                log::warn!("wallpaper-battery: no picture of the video; carrying on");
                 break;
             }
-            match self.wait(want, Instant::now() + POLL, None) {
-                Wake::Due | Wake::Covered => {}
-                Wake::Turn(next) => return Ok(Go::Turn(next)),
-                Wake::Gone => return Ok(Go::Stop),
-            }
+            self.sleep(want, POLL)?;
         }
-        let land = if shown { SHOWN } else { SETTLE };
-        Ok(match self.wait(want, Instant::now() + land, None) {
-            Wake::Due | Wake::Covered => Go::On,
-            Wake::Turn(next) => Go::Turn(next),
-            Wake::Gone => Go::Stop,
-        })
+        self.sleep(want, SHOWN)
     }
 
-    fn run(&mut self, cmd: Cmd, ipc: &mut Ipc, want: &mut Want) -> io::Result<Go> {
-        use wallpaper_curtain::Cmd as C;
-        log::debug!("wallpaper-battery: {cmd:?}");
-        match cmd {
-            Cmd::Restore => {
-                restore(want.restore.as_ref(), self.speed.get());
-                self.bg_black = false;
-            }
-            Cmd::Blackout => self.bg_black = blackout(),
-            Cmd::Video(true) => {
-                ipc.set("vid", json!("auto"))?;
-                ipc.set("force-window", json!("no"))?;
-            }
-            Cmd::Video(false) => {
-                // With no track and no window forced, mpv draws nothing and
-                // mpvpaper keeps the last frame it drew: the video, which
-                // the lock screen would then show (measured: grey 147 of
-                // 255 after `vid` went). A forced window draws its
-                // background instead, black, within about 80 ms.
-                ipc.set("background-color", json!("#000000"))?;
-                ipc.set("force-window", json!("yes"))?;
-                ipc.set("vid", json!("no"))?;
-            }
-            Cmd::Pause(on) => {
-                ipc.set("pause", json!(on))?;
-                ipc.set(HELD_KEY, json!(on))?;
-            }
-            Cmd::Frame(shown) => return self.await_frame(ipc, want, shown),
-            Cmd::FadeIn => {
-                self.tell(C::In);
-            }
-            Cmd::Covered => {
-                let n = self.seq;
-                return Ok(self.await_cover(want, n));
-            }
-            Cmd::Cover => {
-                let n = self.tell(C::Cover);
-                return Ok(self.await_cover(want, n));
-            }
-            Cmd::FadeOut => {
-                self.tell(C::Out);
-            }
-            Cmd::Lift => {
-                self.tell(C::Lift);
-            }
+    pub(super) fn go(&mut self, want: &Want) -> Result<(), Stop> {
+        // A wallpaper picked while it is black has just been put there.
+        let picked = (self.last.as_ref()).is_some_and(|l| l.restore != want.restore);
+        self.last = Some(want.clone());
+        if want.target == Target::Black {
+            self.go_black(want, picked)
+        } else {
+            self.come_back(want)
         }
-        Ok(Go::On)
     }
 
-    /// Take the player to `want`. Returns a newer want for another target if
-    /// one came in midway, for the caller to turn around to.
-    fn settle(&mut self, path: &Path, want: &mut Want) -> Option<Want> {
-        use wallpaper_curtain::Cmd as C;
-        let mut ipc = match self.connect(path) {
-            Ok(ipc) => ipc,
-            Err(e) => {
-                log::debug!("wallpaper-battery: no player at {}: {e}", path.display());
-                // No video: the background alone, and no curtain left up.
-                if want.target == Target::Black {
-                    if !self.bg_black {
-                        self.bg_black = blackout();
-                    }
-                    if self.up {
-                        self.tell(C::Lift);
-                    }
-                } else {
-                    if self.bg_black {
-                        restore(want.restore.as_ref(), self.speed.get());
-                        self.bg_black = false;
-                    }
-                    self.tell(C::Out);
-                }
-                return None;
+    fn go_black(&mut self, want: &Want, picked: bool) -> Result<(), Stop> {
+        let video = self.desktop.status();
+        let covers = video.is_some_and(|s| !s.is(VideoState::Hide));
+        if self.bg_black && !picked && !covers {
+            if self.up {
+                self.tell(Curtain::Lift);
             }
+            return Ok(());
+        }
+        log::info!("wallpaper-battery: to black");
+        if covers {
+            self.cover(want, Curtain::In)?;
+        }
+        self.bg_black = self.desktop.blackout();
+        if covers {
+            // The black first: what is behind the video shows when it goes.
+            self.sleep(want, BLACK)?;
+        }
+        self.desktop.video(VideoState::Hide);
+        if self.up {
+            self.sleep(want, SHOWN)?;
+            self.tell(Curtain::Lift);
+        }
+        Ok(())
+    }
+
+    fn come_back(&mut self, want: &Want) -> Result<(), Stop> {
+        let state = match want.target {
+            Target::Pause => VideoState::Pause,
+            _ => VideoState::Play,
         };
-        match self.transition(&mut ipc, want) {
-            Ok(next) => next,
-            Err(e) => {
-                log::debug!("wallpaper-battery: {}: {e}", path.display());
-                None
+        let video = self.desktop.status();
+        let hidden = video.as_ref().is_some_and(|s| s.is(VideoState::Hide));
+        if self.bg_black || hidden {
+            log::info!("wallpaper-battery: back from black, to {:?}", want.target);
+            if video.is_some() {
+                self.cover(want, Curtain::Cover)?;
             }
-        }
-    }
-
-    fn transition(&mut self, ipc: &mut Ipc, want: &mut Want) -> io::Result<Option<Want>> {
-        macro_rules! step {
-            ($go:expr) => {
-                match $go {
-                    Go::On => {}
-                    Go::Turn(next) => return Ok(Some(next)),
-                    Go::Stop => return Ok(None),
-                }
-            };
-        }
-        let player = read(ipc)?;
-        let plan = plan(&player, self.bg_black, self.up, want.target);
-        if plan.is_empty() {
-            for cmd in plan.before.iter().chain(&plan.after) {
-                step!(self.run(*cmd, ipc, want)?);
+            self.desktop
+                .restore(want.restore.as_ref(), self.speed.get());
+            self.bg_black = false;
+            // Behind the curtain a player may have started anew.
+            if let Some(now) = self.desktop.video(state) {
+                let before = if hidden { now.shown } else { 0 };
+                self.await_picture(want, before)?;
             }
-            return Ok(None);
+        } else {
+            self.desktop.video(state);
         }
-        log::info!(
-            "wallpaper-battery: to {:?} from speed {:.2}{}{}",
-            want.target,
-            player.speed,
-            if player.paused { ", paused" } else { "" },
-            if player.video { "" } else { ", no video" },
-        );
-        for cmd in &plan.before {
-            step!(self.run(*cmd, ipc, want)?);
-        }
-        let start = Instant::now();
-        for s in schedule(&plan.speed) {
-            match self.wait(want, start + s.at, None) {
-                Wake::Due | Wake::Covered => {}
-                Wake::Turn(next) => return Ok(Some(next)),
-                Wake::Gone => return Ok(None),
-            }
-            ipc.set("speed", json!(s.speed))?;
-        }
-        for cmd in &plan.after {
-            step!(self.run(*cmd, ipc, want)?);
-        }
-        Ok(None)
+        // Whether a curtain is up or not: the GTK thread let the shell go
+        // dark when black was wanted, and this is the moment it comes back.
+        self.tell(Curtain::Out);
+        Ok(())
     }
 }
 
 /// The worker: wanted states in, transitions out, one at a time and the
-/// newest first; and a new speed given between them.
-pub(super) fn worker(path: PathBuf, rx: Receiver<Msg>, curtain: Box<dyn Fn(ToCurtain) + Send>) {
-    let mut w = Worker::new(rx, curtain);
+/// newest first; and a new speed whenever it comes.
+pub(super) fn worker(rx: Receiver<Msg>, curtain: Box<dyn Fn(ToCurtain) + Send>) {
+    let mut w = Worker::new(Session, rx, curtain, black_marker().exists());
     let mut pending: Option<Want> = None;
     loop {
         while let Ok(msg) = w.rx.try_recv() {
-            w.note(msg, &mut pending);
+            pending = w.note(msg).or(pending);
         }
-        if let Some(mut want) = pending.take() {
-            w.target = want.target;
-            if let Some(next) = w.settle(&path, &mut want) {
-                pending = Some(next);
-                continue;
+        if let Some(want) = pending.take() {
+            match w.go(&want) {
+                Ok(()) => {}
+                Err(Stop::Turn(next)) => {
+                    pending = Some(next);
+                    continue;
+                }
+                Err(Stop::Gone) => return,
             }
         }
-        w.give_speed(&path);
-        w.hold();
         match w.rx.recv() {
-            Ok(msg) => w.note(msg, &mut pending),
+            Ok(msg) => pending = w.note(msg),
             Err(_) => return,
         }
     }

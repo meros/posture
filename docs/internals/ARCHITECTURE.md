@@ -8,7 +8,8 @@ the crates are layered, and where to go for a given change. Building and checkin
 
 Almost everything is one program, `posture`, and its first word decides what it runs as
 (`crates/posture/src/main.rs`). The idle manager is a small program of its own, `posture-idle`, which
-`posture idle` starts.
+`posture idle` starts. The player of a [video wallpaper](VIDEO_WALLPAPER.md), `posture-video`, is
+another.
 
 ```mermaid
 flowchart LR
@@ -35,6 +36,7 @@ flowchart LR
 | `posture lock` | the idle manager, or a key | Holds the session lock. A fault in the shell must not unlock the screen |
 | `posture polkit-agent` | `posture-polkit-agent.service` | Asks for your password when a program wants administrator rights |
 | `posture greet` | greetd | The login screen, before anybody has a session |
+| `posture-video` | the shell, as `posture-wallpaper-video.service` | Plays a video wallpaper. A video file is not to be trusted, and it plays on while the shell restarts |
 | `posture crash-report` | `posture-crash-report.service`, when the shell fails | Saves a report on this computer |
 
 Most other commands (`posture osd`, `posture pin`, `posture page :bt`) start, hand their words to

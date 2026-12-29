@@ -281,7 +281,7 @@ journalctl --user -b -t posture -t posture-idle -t posture-polkit-agent
 | `posture.service` | Bar, launcher, panel and notifications |
 | `posture-idle.service` | Dims, locks, turns the screen off, and suspends on battery. Also locks before every sleep |
 | `posture-polkit-agent.service` | The password dialog for administrator rights |
-| `posture-wallpaper-video.service` | Plays a [video wallpaper](SETTINGS.md#appearance). Made when you pick one, and only with mpvpaper installed |
+| `posture-wallpaper-video.service` | Plays a [video wallpaper](SETTINGS.md#appearance). Made when you pick one. It has no network, and reads no other file of yours |
 | `posture-crash-report.service` | Saves a report of a crash on this computer. Nothing is sent |
 | PAM service `posture-lock` | Checks the password on the lock screen |
 | Fonts | The icons are characters of a Nerd Font |

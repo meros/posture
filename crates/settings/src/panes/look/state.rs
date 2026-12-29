@@ -43,7 +43,7 @@ pub(super) struct State {
     videos: RefCell<HashMap<PathBuf, bool>>,
     /// Every thumbnail, or the first row of them.
     pub(super) show_all: Cell<bool>,
-    /// This machine has mpvpaper, as the last scan found it.
+    /// This Posture has the player of video wallpapers, as the last scan found it.
     player: Cell<bool>,
     /// The hues the swatches were built for, and each swatch with its dot.
     colours: RefCell<(Vec<u16>, Vec<Swatch>)>,

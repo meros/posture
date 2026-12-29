@@ -54,8 +54,7 @@ pub enum Verb {
     Start,
     Restart,
     Stop,
-    /// systemd's cgroup freezer: the unit's processes stop being scheduled.
-    Freeze,
+    /// Let a unit in systemd's cgroup freezer run again.
     Thaw,
 }
 
@@ -65,7 +64,6 @@ impl Verb {
             Verb::Start => "start",
             Verb::Restart => "restart",
             Verb::Stop => "stop",
-            Verb::Freeze => "freeze",
             Verb::Thaw => "thaw",
         }
     }
@@ -349,8 +347,8 @@ mod tests {
             ["restart", "--no-block", "posture-wallpaper-video.service"]
         );
         assert_eq!(
-            u.verb_args(Verb::Freeze, false),
-            ["freeze", "posture-wallpaper-video.service"]
+            u.verb_args(Verb::Thaw, false),
+            ["thaw", "posture-wallpaper-video.service"]
         );
         assert_eq!(Manager::User.flag(), Some("--user"));
         assert_eq!(Manager::System.flag(), None);

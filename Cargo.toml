@@ -49,6 +49,7 @@ posture-auth-card = { path = "crates/auth-card" }
 posture-lock = { path = "crates/lock" }
 posture-greet = { path = "crates/greet" }
 posture-idle = { path = "crates/idle" }
+posture-video = { path = "crates/video" }
 posture-polkit = { path = "crates/polkit" }
 posture-notifications = { path = "crates/notifications" }
 posture-widgets = { path = "crates/widgets" }

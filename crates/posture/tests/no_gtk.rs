@@ -1,11 +1,12 @@
 //! `posture-idle` must not link GTK: it is why it is a binary of its own
-//! (src/bin/posture-idle.rs). layering.rs checks the manifests; this
+//! (src/bin/posture-idle.rs). Nor must `posture-video`, and nothing but that
+//! may link FFmpeg. layering.rs checks the manifests; this
 //! checks what the linker made of them.
 
 use std::io::Read;
 
 #[test]
-fn the_idle_manager_does_not_link_gtk() {
+fn the_small_programs_do_not_link_gtk() {
     let has = |bin: &str, lib: &str| {
         // Asked for when it runs, not compiled in (dev/warm.sh).
         let exe = std::env::var_os(format!("CARGO_BIN_EXE_{bin}")).expect("run through cargo");
@@ -32,5 +33,13 @@ fn the_idle_manager_does_not_link_gtk() {
     assert!(has("posture", gtk));
     for lib in [gtk, "libgtk4-layer-shell.so"] {
         assert!(!has("posture-idle", lib), "{lib}");
+        #[cfg(feature = "video")]
+        assert!(!has("posture-video", lib), "{lib}");
+    }
+    let ffmpeg = "libavcodec.so";
+    #[cfg(feature = "video")]
+    assert!(has("posture-video", ffmpeg));
+    for bin in ["posture", "posture-idle"] {
+        assert!(!has(bin, ffmpeg), "{bin}");
     }
 }

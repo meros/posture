@@ -16,13 +16,13 @@ fn the_speed_ladder_reads_as_multiples_and_finds_the_nearest_rung() {
     assert_eq!(speed_index(1.3), 4);
 }
 
-/// Without mpvpaper a video is never offered as if it would play.
+/// Without the player a video is never offered as if it would play.
 #[test]
-fn a_video_without_a_player_says_what_is_missing() {
+fn a_video_without_a_player_is_not_offered_as_one_that_plays() {
     use posture_host::Host;
     assert_eq!(thumb_hint("a.jpg", false, false), "a.jpg");
     assert_eq!(thumb_hint("a.jpg", true, true), "a.jpg — video wallpaper");
-    assert!(thumb_hint("a.jpg", true, false).contains("needs mpvpaper"));
+    assert!(thumb_hint("a.jpg", true, false).contains("does not play"));
     let speed = |host| super::search(host).iter().any(|e| e.title == "Video speed");
     assert!(speed(Host::FULL));
     assert!(!speed(Host::BARE));

@@ -1,378 +1,177 @@
-//! The plans and their curves, a transition cut off midway, and a real player.
+//! The order of a transition's steps, and one cut off midway, on a desktop
+//! that only writes down what it is told. dev/video-wallpaper.sh is the same
+//! on a real one.
 
-use std::path::PathBuf;
-use std::time::Instant;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::mpsc;
 
-use super::plan::{Cmd, Curve, FLOOR, Player, SPEED_SPAN, ease, plan, plays_at_base, schedule};
-use super::worker::{Go, POLL, Wake, Worker};
+use posture_model::store::Wallpaper;
+use posture_model::wallpaper::VideoState;
+use posture_system::video_wallpaper::Status;
 
-use super::*;
+use super::worker::{Desktop, Msg, Stop, ToCurtain, Want, Worker};
+use super::{Target, wallpaper_curtain::Cmd};
 
-fn playing(base: f64) -> Player {
-    Player {
-        base,
-        speed: base,
-        paused: false,
-        held: false,
-        video: true,
+#[derive(Default)]
+struct Told {
+    steps: RefCell<Vec<String>>,
+    video: RefCell<Option<(VideoState, u64)>>,
+}
+
+impl Told {
+    fn note(&self, step: impl Into<String>) {
+        self.steps.borrow_mut().push(step.into());
     }
 }
 
-fn paused_here(base: f64) -> Player {
-    Player {
-        speed: FLOOR,
-        paused: true,
-        held: true,
-        ..playing(base)
-    }
-}
-
-fn black_here(base: f64) -> Player {
-    Player {
-        video: false,
-        ..paused_here(base)
-    }
-}
-
-/// What going black does after the speed, from a playing player.
-const DOWN: [Cmd; 6] = [
-    Cmd::Covered,
-    Cmd::Pause(true),
-    Cmd::Video(false),
-    Cmd::Frame(false),
-    Cmd::Blackout,
-    Cmd::Lift,
-];
-
-#[test]
-fn the_curves_run_end_to_end_the_right_way() {
-    for curve in [Curve::Out, Curve::In] {
-        assert_eq!(ease(curve, 0.0), 0.0);
-        assert_eq!(ease(curve, 1.0), 1.0);
-        let mut last = 0.0;
-        for i in 1..=100 {
-            let v = ease(curve, f64::from(i) / 100.0);
-            assert!(v >= last, "{curve:?} goes back at {i}");
-            last = v;
+impl Desktop for Rc<Told> {
+    fn video(&self, state: VideoState) -> Option<Status> {
+        if self.video.borrow().is_some() {
+            self.note(state.as_str());
         }
+        let was = self.status();
+        if let Some(v) = &mut *self.video.borrow_mut() {
+            v.0 = state;
+            v.1 += 1;
+        }
+        was
     }
-    // Slowing: most of the drop early. Starting: most of the rise late.
-    assert!(ease(Curve::Out, 0.5) > 0.8);
-    assert!(ease(Curve::In, 0.5) < 0.2);
+    fn status(&self) -> Option<Status> {
+        let (state, shown) = (*self.video.borrow())?;
+        let state = state.as_str();
+        let text = format!(r#"{{"state":"{state}","hardware":true,"shown":{shown}}}"#);
+        Some(serde_json::from_str(&text).unwrap())
+    }
+    fn speed(&self, speed: f64) {
+        self.note(format!("speed {speed}"));
+    }
+    fn blackout(&self) -> bool {
+        self.note("black background");
+        true
+    }
+    fn restore(&self, _: Option<&Wallpaper>, _: f64) {
+        self.note("wallpaper back");
+    }
+}
+
+struct Rig {
+    told: Rc<Told>,
+    tx: mpsc::Sender<Msg>,
+    curtain: mpsc::Receiver<ToCurtain>,
+    worker: Worker<Rc<Told>>,
+}
+
+/// `answers`: the curtain is up as soon as it is asked for.
+fn rig(video: Option<VideoState>, black: bool, answers: bool) -> Rig {
+    let told = Rc::new(Told {
+        video: RefCell::new(video.map(|v| (v, 1))),
+        ..Told::default()
+    });
+    let (tx, rx) = mpsc::channel();
+    let (out, curtain) = mpsc::channel();
+    let ack = tx.clone();
+    let tell = Box::new(move |ToCurtain(cmd, n)| {
+        out.send(ToCurtain(cmd, n)).unwrap();
+        if answers {
+            ack.send(Msg::Covered(n)).unwrap();
+        }
+    });
+    let worker = Worker::new(told.clone(), rx, tell, black);
+    Rig {
+        told,
+        tx,
+        curtain,
+        worker,
+    }
+}
+
+fn want(target: Target) -> Want {
+    Want {
+        target,
+        restore: None,
+    }
+}
+
+impl Rig {
+    fn go(&mut self, target: Target) -> Result<(), Stop> {
+        self.worker.go(&want(target))
+    }
+    fn steps(&self) -> Vec<String> {
+        self.told.steps.take()
+    }
+    fn curtain(&self) -> Vec<Cmd> {
+        self.curtain.try_iter().map(|c| c.0).collect()
+    }
 }
 
 #[test]
-fn slowing_down_is_a_write_per_refresh_from_the_base_to_the_floor_then_a_pause() {
-    let p = plan(&playing(0.5), false, false, Target::Pause);
-    // No curtain to take away, but the mode is let go all the same.
-    assert_eq!(p.before, vec![Cmd::FadeOut]);
-    assert_eq!(p.after, vec![Cmd::Pause(true)]);
-    assert_eq!(p.speed.span, SPEED_SPAN);
-    assert_eq!(p.speed.curve, Curve::Out);
-    let steps = schedule(&p.speed);
-    assert_eq!(steps.len(), 150);
-    let speeds: Vec<f64> = steps.iter().map(|s| s.speed).collect();
-    assert!(speeds.windows(2).all(|w| w[1] < w[0]), "{speeds:?}");
-    assert_eq!(*speeds.last().unwrap(), FLOOR);
-    assert_eq!(steps.last().unwrap().at, SPEED_SPAN);
-    // The base is the player's, whatever it is.
-    let p = plan(&playing(1.25), false, false, Target::Pause);
-    assert_eq!(p.speed.from, 1.25);
+fn the_background_is_black_before_the_video_goes() {
+    let mut r = rig(Some(VideoState::Play), false, true);
+    assert_eq!(r.go(Target::Black), Ok(()));
+    assert_eq!(r.steps(), ["black background", "hide"]);
+    assert_eq!(r.curtain(), [Cmd::In, Cmd::Lift]);
+    // Told again (a setting beside it changed): nothing to do.
+    assert_eq!(r.go(Target::Black), Ok(()));
+    assert!(r.steps().is_empty() && r.curtain().is_empty());
 }
 
 #[test]
-fn starting_up_undoes_our_pause_first_then_climbs_slowly() {
-    let p = plan(&paused_here(0.5), false, false, Target::Play);
-    assert_eq!(p.before, vec![Cmd::Pause(false), Cmd::FadeOut]);
-    assert!(p.after.is_empty());
-    assert_eq!((p.speed.from, p.speed.to), (FLOOR, 0.5));
-    assert_eq!(p.speed.curve, Curve::In);
-    assert_eq!(p.speed.span, SPEED_SPAN);
-    let steps = schedule(&p.speed);
-    let first = steps[0].speed;
-    assert!(first - FLOOR < 0.001, "starts slow: {first}");
+fn back_from_black_the_picture_returns_under_the_curtain() {
+    for (target, state) in [(Target::Play, "play"), (Target::Pause, "pause")] {
+        let mut r = rig(Some(VideoState::Hide), true, true);
+        assert_eq!(r.go(target), Ok(()));
+        assert_eq!(r.steps(), ["wallpaper back", state]);
+        assert_eq!(r.curtain(), [Cmd::Cover, Cmd::Out]);
+    }
 }
 
 #[test]
-fn a_pause_that_is_not_ours_is_left_alone() {
-    let theirs = Player {
-        held: false,
-        ..paused_here(0.5)
+fn a_still_goes_black_and_comes_back_without_a_curtain() {
+    let mut r = rig(None, false, true);
+    assert_eq!(r.go(Target::Black), Ok(()));
+    assert_eq!(r.go(Target::Play), Ok(()));
+    assert_eq!(r.steps(), ["black background", "wallpaper back"]);
+    // The shell's mode goes back with this one.
+    assert_eq!(r.curtain(), [Cmd::Out]);
+}
+
+#[test]
+fn a_pause_is_the_players_own_business() {
+    let mut r = rig(Some(VideoState::Play), false, true);
+    assert_eq!(r.go(Target::Pause), Ok(()));
+    assert_eq!(r.go(Target::Play), Ok(()));
+    assert_eq!(r.steps(), ["pause", "play"]);
+    assert_eq!(r.curtain(), [Cmd::Out, Cmd::Out]);
+}
+
+#[test]
+fn a_wallpaper_picked_while_black_does_not_show() {
+    let mut r = rig(None, false, true);
+    assert_eq!(r.go(Target::Black), Ok(()));
+    let picked = Want {
+        restore: Some(Wallpaper {
+            path: "/w/b.png".into(),
+            mode: Default::default(),
+        }),
+        ..want(Target::Black)
     };
-    let p = plan(&theirs, false, false, Target::Play);
-    assert_eq!(p.before, vec![Cmd::FadeOut], "never resumed");
-    // Its speed is still ours to give back.
-    assert!(p.speed.moves());
-    // Already paused by someone else, going to Pause: no pause to send,
-    // so none is held.
-    let p = plan(
-        &Player {
-            paused: true,
-            ..playing(0.5)
-        },
-        false,
-        false,
-        Target::Pause,
-    );
-    assert!(p.after.is_empty());
+    assert_eq!(r.worker.go(&picked), Ok(()));
+    assert_eq!(r.steps(), ["black background", "black background"]);
 }
 
-#[test]
-fn black_is_the_curtain_over_the_playing_video_then_a_stop_under_it() {
-    let p = plan(&playing(0.5), false, false, Target::Black);
-    assert_eq!(p.before, vec![Cmd::FadeIn]);
-    // The video plays on at its speed while the curtain comes down.
-    assert!(!p.speed.moves());
-    assert!(schedule(&p.speed).is_empty());
-    // Everything after waits for the curtain; the background only once
-    // mpv draws black, and the curtain lifts off black.
-    assert_eq!(p.after, DOWN.to_vec());
-}
-
-#[test]
-fn back_from_black_the_picture_returns_under_the_curtain_first() {
-    let p = plan(&black_here(0.5), true, false, Target::Play);
-    assert_eq!(
-        p.before,
-        vec![
-            Cmd::Cover,
-            Cmd::Restore,
-            Cmd::Video(true),
-            Cmd::Frame(true),
-            Cmd::Pause(false),
-            Cmd::FadeOut,
-        ]
-    );
-    assert!(p.after.is_empty());
-    // Back at its base speed at once, not a slow start: that is the
-    // pause mode's.
-    assert_eq!(p.speed.to, 0.5);
-    assert!(p.speed.span.is_zero());
-    // A panel that restarted while black does not know the background
-    // is black; the video track being off says so.
-    let p = plan(&black_here(0.5), false, false, Target::Play);
-    assert_eq!(&p.before[..2], &[Cmd::Cover, Cmd::Restore]);
-}
-
-#[test]
-fn between_pause_and_black_on_battery() {
-    // Paused, then black is picked: only the curtain moves.
-    let p = plan(&paused_here(0.5), false, false, Target::Black);
-    assert_eq!(p.before, vec![Cmd::FadeIn]);
-    assert!(!p.speed.moves());
-    assert_eq!(
-        p.after,
-        vec![
-            Cmd::Covered,
-            Cmd::Video(false),
-            Cmd::Frame(false),
-            Cmd::Blackout,
-            Cmd::Lift,
-        ]
-    );
-    // Black, then pause is picked: the picture comes back, still held.
-    let p = plan(&black_here(0.5), true, false, Target::Pause);
-    assert_eq!(
-        p.before,
-        vec![
-            Cmd::Cover,
-            Cmd::Restore,
-            Cmd::Video(true),
-            Cmd::Frame(true),
-            Cmd::FadeOut,
-        ]
-    );
-    assert!(!p.speed.moves());
-    assert!(p.after.is_empty());
-}
-
+/// Unplugged and plugged in again while the curtain comes up: the video never
+/// went, and nothing is put back.
 #[test]
 fn a_transition_cut_off_turns_around_where_it_is() {
-    // Slowing down, cut off at 0.2 by mains: back up from 0.2, for the
-    // share of the span that distance is.
-    let midway = Player {
-        speed: 0.2,
-        ..playing(0.5)
-    };
-    let p = plan(&midway, false, false, Target::Play);
-    assert_eq!(p.before, vec![Cmd::FadeOut]);
-    assert!(p.after.is_empty());
-    assert_eq!((p.speed.from, p.speed.to), (0.2, 0.5));
-    let share = 0.3 / (0.5 - FLOOR);
-    let span = SPEED_SPAN.as_secs_f64() * share;
-    assert!((p.speed.span.as_secs_f64() - span).abs() < 1e-6);
-    assert!(schedule(&p.speed)[0].speed > 0.2);
-    // Going black, cut off by mains with the curtain half up: the
-    // curtain goes back from where it is (the curtain's own business),
-    // nothing to restore, nothing to cover.
-    let p = plan(&midway, false, true, Target::Play);
-    assert_eq!(p.before, vec![Cmd::FadeOut]);
-    // Coming back from black, cut off by unplugging again with the
-    // video back and the curtain going: it comes up again from where it
-    // got to, and nothing is restored twice.
-    let coming_back = Player {
-        speed: 0.1,
-        ..playing(0.5)
-    };
-    let p = plan(&coming_back, false, false, Target::Black);
-    assert_eq!(p.before, vec![Cmd::FadeIn]);
-    assert_eq!(p.after, DOWN.to_vec());
-    // Cut off after the video went but before the curtain lifted: it
-    // still lifts.
-    let p = plan(&black_here(0.5), true, true, Target::Black);
-    assert_eq!(p.after, vec![Cmd::Lift]);
-}
-
-#[test]
-fn a_restarted_player_is_taken_from_where_it_comes_up() {
-    // mpvpaper restarted while black: it plays at its own speed, its
-    // video on. The background is already black.
-    let p = plan(&playing(0.5), true, false, Target::Black);
-    assert_eq!(p.before, vec![Cmd::FadeIn]);
-    assert!(!p.speed.moves());
-    assert_eq!(
-        p.after,
-        vec![
-            Cmd::Covered,
-            Cmd::Pause(true),
-            Cmd::Video(false),
-            Cmd::Frame(false),
-            Cmd::Lift,
-        ]
-    );
-    // Restarted while a pause was wanted: slowed again from its speed.
-    let p = plan(&playing(0.75), false, false, Target::Pause);
-    assert_eq!(p.speed.from, 0.75);
-    assert_eq!(p.after, vec![Cmd::Pause(true)]);
-}
-
-#[test]
-fn settled_is_nothing_to_do() {
-    assert!(plan(&playing(0.5), false, false, Target::Play).is_empty());
-    assert!(plan(&paused_here(0.5), false, false, Target::Pause).is_empty());
-    assert!(plan(&black_here(0.5), true, false, Target::Black).is_empty());
-    let p = plan(&playing(0.5), false, false, Target::Play);
-    assert!(schedule(&p.speed).is_empty());
-}
-
-fn idle_worker() -> (mpsc::Sender<Msg>, Worker) {
-    let (tx, rx) = mpsc::channel::<Msg>();
-    let w = Worker {
-        bg_black: false,
-        ..Worker::new(rx, Box::new(|_| {}))
-    };
-    (tx, w)
-}
-
-/// A new speed is the player's at once only while it plays; held
-/// slowed or black, it is the base the way back comes to.
-#[test]
-fn a_new_speed_plays_at_once_only_while_playing() {
-    assert!(plays_at_base(Target::Play));
-    assert!(!plays_at_base(Target::Pause));
-    assert!(!plays_at_base(Target::Black));
-    // And the way back from either goes to the base marked on the
-    // player, which is where the new speed went.
-    let p = plan(&paused_here(2.0), false, false, Target::Play);
-    assert_eq!(p.speed.to, 2.0);
-    let p = plan(&black_here(0.25), true, false, Target::Play);
-    assert_eq!(p.speed.to, 0.25);
-}
-
-/// A speed that comes in midway through a transition does not turn it
-/// around; it waits, and is given once.
-#[test]
-fn a_speed_midway_waits_for_the_transition_to_end() {
-    let (tx, w) = idle_worker();
-    let mut want = Want {
-        target: Target::Pause,
-        restore: None,
-    };
-    tx.send(Msg::Speed(1.5)).unwrap();
-    assert!(matches!(
-        w.wait(&mut want, Instant::now() + POLL, None),
-        Wake::Due
-    ));
-    assert!(w.speed_due.get());
-    assert_eq!(w.speed.get(), 1.5);
-    // Between transitions it is a note like any other, the want kept.
-    let mut pending = None;
-    w.note(Msg::Speed(0.5), &mut pending);
-    w.note(
-        Msg::Want(Want {
-            target: Target::Play,
-            restore: None,
-        }),
-        &mut pending,
-    );
-    assert_eq!(w.speed.get(), 0.5);
-    assert!(pending.is_some_and(|p| p.target == Target::Play));
-}
-
-#[test]
-fn a_curtain_up_before_the_speed_is_down_is_not_waited_for_again() {
-    let (tx, mut w) = idle_worker();
-    let n = w.tell(wallpaper_curtain::Cmd::In);
-    let mut want = Want {
-        target: Target::Black,
-        restore: None,
-    };
-    // The curtain lands while the worker waits on the speed's clock.
-    tx.send(Msg::Covered(n)).unwrap();
-    assert!(matches!(
-        w.wait(&mut want, Instant::now() + POLL, None),
-        Wake::Due
-    ));
-    let started = Instant::now();
-    assert!(matches!(w.await_cover(&mut want, n), Go::On));
-    assert!(started.elapsed() < Duration::from_millis(100));
-    // A newer curtain is not taken for up by an older answer.
-    let newer = w.tell(wallpaper_curtain::Cmd::Cover);
-    assert!(w.covered.get() < newer);
-}
-
-/// Drive a real player through a script of targets, without a curtain
-/// (one that is up at once), for a check of the worker alone:
-/// `WALLPAPER_SOCK=<mpv socket> WALLPAPER_SCRIPT="pause:4,play:1.2"`
-/// (each target held for that many seconds; `speed=1.5:1` tells a new
-/// `look.video_speed`), with `SWAYSOCK` set for the background. The
-/// curtain itself needs the panel: `POSTURE_WALLPAPER_SCRIPT`.
-#[test]
-#[ignore]
-fn drive_a_real_player() {
-    let path = PathBuf::from(std::env::var("WALLPAPER_SOCK").expect("WALLPAPER_SOCK"));
-    let script = std::env::var("WALLPAPER_SCRIPT").expect("WALLPAPER_SCRIPT");
-    let (tx, rx) = mpsc::channel::<Msg>();
-    let ack: mpsc::Sender<Msg> = tx.clone();
-    let curtain: Box<dyn Fn(ToCurtain) + Send> = Box::new(move |ToCurtain(cmd, n)| {
-        eprintln!("curtain: {cmd:?}");
-        let _ = ack.send(Msg::Covered(n));
-    });
-    let worker = std::thread::spawn(move || worker(path, rx, curtain));
-    let start = Instant::now();
-    for item in script.split(',') {
-        let (name, secs) = item.split_once(':').expect("target:seconds");
-        if let Some(speed) = name.strip_prefix("speed=") {
-            eprintln!("t={:.2}s -> speed {speed}", start.elapsed().as_secs_f64());
-            tx.send(Msg::Speed(speed.parse().unwrap())).unwrap();
-            std::thread::sleep(Duration::from_secs_f64(secs.parse().unwrap()));
-            continue;
-        }
-        let target = match name {
-            "play" => Target::Play,
-            "pause" => Target::Pause,
-            "black" => Target::Black,
-            other => panic!("no target {other}"),
-        };
-        eprintln!("t={:.2}s -> {target:?}", start.elapsed().as_secs_f64());
-        tx.send(Msg::Want(Want {
-            target,
-            restore: None,
-        }))
-        .unwrap();
-        std::thread::sleep(Duration::from_secs_f64(secs.parse().unwrap()));
-    }
-    // The curtain's sender keeps the channel open: the worker is left
-    // to the end of the process rather than joined.
-    drop(worker);
+    let mut r = rig(Some(VideoState::Play), false, false);
+    r.tx.send(Msg::Speed(0.5)).unwrap();
+    r.tx.send(Msg::Want(want(Target::Black))).unwrap();
+    r.tx.send(Msg::Want(want(Target::Play))).unwrap();
+    let turned = r.go(Target::Black);
+    assert_eq!(turned, Err(Stop::Turn(want(Target::Play))));
+    assert_eq!(r.go(Target::Play), Ok(()));
+    // A new speed on the way is given at once.
+    assert_eq!(r.steps(), ["speed 0.5", "play"]);
+    assert_eq!(r.curtain(), [Cmd::In, Cmd::Out]);
 }

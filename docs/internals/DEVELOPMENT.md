@@ -86,7 +86,7 @@ draws on the GPU, and the tools that time frames or count GPU buffers do that by
 - `dev/render-all.sh capture DIR` renders every surface in dark and light over two backdrops, and
   `dev/render-all.sh compare BEFORE AFTER` shows what moved between two such runs.
 - `dev/filmstrip.sh` lays every frame of one transition out as a contact sheet.
-- `dev/video-wallpaper.sh` plays a video wallpaper with the real mpvpaper, under a systemd user manager
+- `dev/video-wallpaper.sh` plays a video wallpaper with the real player, under a systemd user manager
   of its own, and checks what is on the screen through a restart, a crash and a time on battery.
 - `dev/readme-shots.sh` makes the pictures in the README, from invented data.
 
@@ -123,7 +123,7 @@ earlier rows, or earlier in its own row, so a new crate needs a place here.
 | | `host` | integrations that only some machines have |
 | | `modules` | what a computer describes for itself: the description, its state and its actions ([Modules](../MODULES.md)) |
 | | `audio`, `devices`, `notifyd`, `displays`, `ambient` | sound; network, input and Bluetooth; the notification daemon; output management; night light and the battery saver |
-| Features | `jump`, `screenshot`, `quality`, `fp`, `switch-user`, `auth-card`, `lock`, `greet`, `idle`, `polkit`, `notifications`, `widgets` | Pins, live pictures and the key sheet; screenshots; problem and crash reports; fingerprints; user switching; the card the lock screen and the greeter share; the lock screen; the greeter; the idle manager; the polkit agent; the popups; the panel's sections |
+| Features | `jump`, `screenshot`, `quality`, `fp`, `switch-user`, `auth-card`, `lock`, `greet`, `idle`, `video`, `polkit`, `notifications`, `widgets` | Pins, live pictures and the key sheet; screenshots; problem and crash reports; fingerprints; user switching; the card the lock screen and the greeter share; the lock screen; the greeter; the idle manager; the player of a video wallpaper; the polkit agent; the popups; the panel's sections |
 | Settings | `settings-kit`, `launcher`, `settings` | the form helpers and the search index; the launcher, which searches it too; the window and its panes (`src/panes/`, none uses another) |
 | Surfaces | `label`, `bar`, `panel`, `osd`, `dmenu`, `share`, `app`, `posture` | workspace labels, the status bar, the panel, the OSD, the picker, the screen sharing chooser; the panel process; `main.rs` |
 
