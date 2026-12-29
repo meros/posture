@@ -1,6 +1,7 @@
 # Apps that are set to open at login (crates/system/src/autostart.rs), on a computer with plain sway:
 # nothing opens before a yes, everything once at the next login, and a restart of Posture changes
-# nothing. A user logs in on a text console that starts sway, again and again.
+# nothing. A user logs in on a text console that starts sway, again and again. And what the end of a
+# session leaves behind: no crash report, and nothing that the next login has to do without.
 #
 #   nix build -L .#autostart-test     (screenshots in ./result)
 { pkgs, module }:
@@ -113,6 +114,39 @@ pkgs.testers.runNixOSTest {
         logged_in()
 
 
+    PARTS = ["posture", "posture-idle", "posture-polkit-agent"]
+    REPORTS = "/home/alice/.local/state/posture/reports"
+
+
+    def journal_mark():
+        return machine.succeed("journalctl -n 0 --show-cursor | sed -n 's/^-- cursor: //p'").strip()
+
+
+    def pids():
+        return [machine.succeed(alice(f"systemctl --user show {p} -P MainPID")).strip() for p in PARTS]
+
+
+    def ended_well(mark, before):
+        """The login after `mark` has all of Posture anew, and the end of the one before was no crash."""
+        for part, old in zip(PARTS, before):
+            machine.wait_until_succeeds(alice(f"systemctl --user is-active {part}"), timeout=60)
+            assert machine.succeed(alice(f"systemctl --user show {part} -P MainPID")).strip() != old, part
+        machine.wait_until_succeeds(
+            alice("busctl --user status org.kde.StatusNotifierWatcher"), timeout=60
+        )
+        swaymsg("-t get_outputs | grep -q '\"active\": true'")
+        said = machine.succeed(f"journalctl --no-pager --after-cursor={shlex.quote(mark)}")
+        bad = [
+            line
+            for line in said.splitlines()
+            if "posture" in line and ("Failed with result" in line or "crash-report" in line)
+        ]
+        assert not bad, "\n".join(bad)
+        failed = machine.succeed(alice("systemctl --user list-units --failed --plain --no-legend"))
+        assert not failed.strip(), failed
+        assert machine.execute(f"ls -A {REPORTS} | grep .")[0] != 0, "there is a crash report"
+
+
     def restart_posture():
         machine.succeed(alice("systemctl --user restart posture"))
         machine.wait_until_succeeds(
@@ -198,7 +232,54 @@ pkgs.testers.runNixOSTest {
         logged_in()
         assert questions() == []
 
-    with subtest("the first one brings the question, and nothing opens"):
+    with subtest("a quick logout and login is no crash, and the new session has all of Posture"):
+        for _ in range(3):
+            # It keeps graphical-session.target up when only sway's own target is stopped.
+            machine.succeed(alice("systemctl --user start xdg-desktop-portal"))
+            mark, before = journal_mark(), pids()
+            log_out_and_in()
+            ended_well(mark, before)
+        machine.screenshot("again")
+
+    with subtest("nor is the end of a compositor that crashed"):
+        machine.succeed(alice("systemctl --user start xdg-desktop-portal"))
+        mark, before = journal_mark(), pids()
+        machine.succeed("pkill -KILL -u alice -x sway")
+        logged_in()
+        ended_well(mark, before)
+
+    with subtest("the locker of the new session locks it"):
+        machine.succeed("loginctl lock-session $(loginctl show-user alice -P Display)")
+        machine.wait_until_succeeds(
+            "test $(loginctl show-session $(loginctl show-user alice -P Display) -P LockedHint) = yes",
+            timeout=60,
+        )
+        machine.sleep(3)
+        machine.screenshot("locked")
+        machine.send_chars("correct horse\n")
+        machine.wait_until_succeeds(
+            "test $(loginctl show-session $(loginctl show-user alice -P Display) -P LockedHint) = no",
+            timeout=60,
+        )
+
+    with subtest("a crash of Posture still gives a report, and Posture comes back"):
+        [shell, idle, agent] = pids()
+        machine.succeed(f"kill -SEGV {shell}")
+        machine.wait_until_succeeds(f"ls -A {REPORTS} | grep .", timeout=120)
+        machine.wait_until_succeeds(
+            alice("busctl --user status org.kde.StatusNotifierWatcher"), timeout=60
+        )
+        machine.succeed(alice("systemctl --user is-active graphical-session.target posture"))
+        assert pids()[1:] == [idle, agent]
+        # And the idle manager, without which nothing locks.
+        machine.succeed(f"kill -KILL {idle}")
+        machine.wait_until_succeeds(
+            alice("systemctl --user is-active posture-idle") + f" && ! test -e /proc/{idle}", timeout=60
+        )
+        machine.succeed(f"rm -r {REPORTS}")
+        machine.sleep(6)
+
+    with subtest("the first app brings the question, and nothing opens"):
         machine.succeed(
             f"su alice -c 'mkdir -p {OWN}'",
             f"su alice -c 'cp ${entry "Chat" ""} {OWN}/chat.desktop'",
