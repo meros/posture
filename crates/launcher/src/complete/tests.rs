@@ -41,6 +41,7 @@ impl Home {
             shell: shell.to_string(),
             path: self.0.join("bin").to_string_lossy().into_owned(),
             home: self.0.clone(),
+            data: String::new(),
         }
     }
 
@@ -480,4 +481,121 @@ fn a_large_folder_lists_a_page_and_counts_the_rest() {
     let answer = ask(&home.completer(), "ls fi|");
     assert_eq!((answer.list.len(), answer.total), (MAX_LISTED, 3000));
     assert_eq!(answer.common.unwrap().apply("ls fi"), "ls file-0");
+}
+
+/// A bash that has completion built in. The one that builds packages has not.
+fn bash() -> Option<PathBuf> {
+    let path = std::env::var("PATH").unwrap_or_default();
+    std::env::split_paths(&format!("{path}:/run/current-system/sw/bin:/usr/bin:/bin"))
+        .map(|dir| dir.join("bash"))
+        .find(|bash| {
+            let mut c = Command::new(bash);
+            c.args(["--norc", "-c", "complete -W a b"]);
+            c.stderr(std::process::Stdio::null());
+            c.status().is_ok_and(|s| s.success())
+        })
+}
+
+const LIBRARY: &str = r#"
+_comp_load() { [[ $2 == tool ]] && complete -F _tool tool; }
+_tool() {
+  case $3 in
+    --size | =) COMPREPLY=($(compgen -W "small large" -- "${2#=}")) ;;
+    where) compopt -o filenames; COMPREPLY=(Documents) ;;
+    here) COMPREPLY=("$PWD") ;;
+    slow) sleep 60 & echo $! >slow; wait ;;
+    odd) COMPREPLY=($'a\nb' $'\e[31m' "" "it's") ;;
+    *) compopt -o nospace
+       COMPREPLY=($(compgen -W "--size= --silent start status" -- "$2"))
+       COMPREPLY=("${COMPREPLY[@]/%t/t }") ;;
+  esac
+}
+"#;
+
+#[test]
+fn a_program_is_asked_for_its_words_when_tab_is_pressed() {
+    let Some(bash) = bash() else {
+        eprintln!("skipped: no bash with completion here");
+        return;
+    };
+    let home = Home::with("program", &["bin/tool", "Documents/", "library"]);
+    fs::write(home.0.join("library"), LIBRARY).unwrap();
+    let mut setup = home.setup("bash");
+    setup.path = format!("{}:{}", setup.path, std::env::var("PATH").unwrap());
+    let mut c = Completer::with(Some(setup), Box::new(files::read));
+    Arc::get_mut(&mut c.shared).unwrap().source = Some(Source::Bash {
+        bash,
+        library: home.0.join("library"),
+    });
+    let program = |at: &str| {
+        let (line, cursor) = split(at);
+        let answer = c.ask_program(&line, cursor).recv_blocking().unwrap();
+        let names: Vec<String> = answer.list.iter().map(|m| m.shown.clone()).collect();
+        (names, answer)
+    };
+    let common = |a: &Answer| a.common.as_ref().map(|e| e.apply(&a.line));
+
+    let (names, answer) = program("tool --s|");
+    assert_eq!(names, ["--silent", "--size="]);
+    assert_eq!(common(&answer).as_deref(), Some("tool --si"));
+    // More letters go through the same words, and start nothing.
+    let more = ask(&c, "tool --siz|");
+    assert_eq!(common(&more).as_deref(), Some("tool --size="));
+    assert_eq!(more.list[0].kind, Kind::Argument);
+    assert!(ask(&c, "tool --x|").list.is_empty());
+
+    let (names, answer) = program("tool --size=s|");
+    assert_eq!(names, ["small"]);
+    assert_eq!(common(&answer).as_deref(), Some("tool --size=small "));
+    let (names, answer) = program("ls; env tool |");
+    assert_eq!(names, ["--silent", "--size=", "start", "status"]);
+    let taken = answer.take(1).unwrap().apply(&answer.line);
+    assert_eq!(taken, "ls; env tool --size=", "an option, not a file");
+    let taken = answer.take(2).unwrap().apply(&answer.line);
+    assert_eq!(taken, "ls; env tool start ");
+
+    // Files are ours to list, and what it offers is no more trusted.
+    assert!(program("tool where |").0.is_empty());
+    assert_eq!(program("tool odd |").0, ["it's"]);
+    let (_, answer) = program("tool odd i|");
+    assert_eq!(common(&answer).as_deref(), Some("tool odd it\\'s "));
+    // It runs where the command would.
+    let folder = home.0.canonicalize().unwrap().join("Documents");
+    let names = program("cd Documents && tool here |").0;
+    assert_eq!(names, [folder.to_string_lossy()]);
+    // No question goes out with a word that a shell would work out.
+    for at in [
+        "tool $(touch x) |",
+        "tool `id` |",
+        "tool 'a b' |",
+        "tool * |",
+        "cd |",
+        "tool \"|",
+    ] {
+        let (line, cursor) = split(at);
+        let answer = c.ask_program(&line, cursor).recv_blocking();
+        assert!(answer.is_ok_and(|a| a.list.is_empty()), "{at}");
+        assert!(!ask(&c, at).can_ask, "{at}");
+    }
+    assert!(!home.0.join("x").exists());
+    assert!(ask(&c, "tool -|").can_ask);
+
+    // The next key ends it, with what it started.
+    let slow = c.ask_program("tool slow ", 10);
+    let pid = (0..100).find_map(|_| {
+        std::thread::sleep(Duration::from_millis(20));
+        fs::read_to_string(home.0.join("slow"))
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    });
+    let pid: u32 = pid.expect("it started");
+    let _ = ask(&c, "tool|");
+    assert!(slow.recv_blocking().is_err());
+    let gone = (0..100).any(|_| {
+        std::thread::sleep(Duration::from_millis(20));
+        !posture_base_core::process::is_alive(pid)
+    });
+    assert!(gone, "nothing is left behind");
 }

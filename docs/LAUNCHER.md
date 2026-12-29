@@ -66,6 +66,10 @@ The list under the line completes the word at the cursor, also in the middle of 
   after `|`, `;`, `&&`, `sudo`, `env`, `exec` and the like.
 - Every other word is a file or a folder. After `cd` only folders are listed. A relative path counts from
   your home folder, or from the folder of a `cd folder &&` before it.
+- After a program, `Tab` also asks for its options and subcommands, such as `git ch` or `ls --`. This
+  uses the completions that are installed for fish, else those of
+  [bash-completion](https://github.com/scop/bash-completion). fish has a description for most. Without
+  either you get files. It does not matter which shell you use yourself.
 - `~`, `$HOME` and other variables are read as the shell reads them, and stay as you typed them.
 - Hidden files are listed once the name starts with a dot. Upper and lower case only matter when both
   give a match.
@@ -74,7 +78,9 @@ The list under the line completes the word at the cursor, also in the middle of 
 `Tab` writes as much as all matches have in common, then goes through them. `Enter` on a chosen match
 takes it and does not run the line. The grey text after the cursor is what `Right` adds.
 
-Nothing you type is run to complete it: a word with `$(…)` in it gets no matches. A folder that does not
+Nothing you type is run to complete it: a word with `$(…)` in it gets no matches. The completions of a
+program are small programs themselves, and some start it to ask (`git branch`). So they run only when you
+press `Tab`, never while you type, and stop at the next key or after 1.5 seconds. A folder that does not
 answer, such as a network drive that is away, gives none either, and does not hold up the launcher.
 Aliases are not offered, because a shell that runs one command does not know them.
 
