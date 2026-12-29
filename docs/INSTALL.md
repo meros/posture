@@ -140,6 +140,7 @@ Home Manager's sway module starts the target without the include, but you still 
 | swayidle, or swaylock started by swayidle | Stop it, or turn off Posture's idle manager |
 | A polkit agent (`polkit-gnome`, `lxqt-policykit`) | Stop it, or turn off Posture's. Only one can ask for the password |
 | kanshi | Stop it if you save display profiles in Posture |
+| `dex`, or `exec` lines for apps that also open at login by themselves | [Remove them](#apps-that-open-at-login), or say "Not now" when Posture asks |
 
 **Keep what you like better.** Every optional part has a switch in the module, and all are on:
 
@@ -155,6 +156,33 @@ programs.posture = {
 Without Posture's idle manager, `Super+Ctrl+L` and the launcher's Lock do nothing and the computer does
 not lock before it sleeps, unless your own idle manager answers logind's lock and sleep signals. In
 swayidle those are the events `lock` and `before-sleep`, and both can run `posture lock`.
+
+## Apps that open at login
+
+An app with a switch such as "open at login" writes a file to `~/.config/autostart`. Posture opens those
+apps when you log in, once you have said yes. It asks one time, in a notification that stays, when there is
+such a file: "3 apps want to open when you log in", with their names. Your answer counts from your next
+login. "Not now" is an answer too, and Posture does not ask again. To change it:
+
+```sh
+posture settings set startup.apps true     # or false
+```
+
+`programs.posture.settings.startup.apps` answers for everybody on the computer, and then nobody is asked.
+
+- **Opened twice?** Posture cannot see apps that your compositor's config starts. Take `dex --autostart` and
+  the `exec` lines for the same apps out of it. When systemd's `xdg-desktop-autostart.target` is part of
+  your session already (Home Manager's `xdgAutostart`, uwsm), Posture leaves the apps to it and does not
+  ask.
+- **The system's own entries open too**, those in `/etc/xdg/autostart` and the like, because systemd starts
+  all or none. Some do what Posture does: a polkit agent, a notification service, `nm-applet`,
+  `blueman-applet`. To turn one off, put a file with the same name in your own folder:
+
+  ```sh
+  printf '[Desktop Entry]\nHidden=true\n' > ~/.config/autostart/blueman.desktop
+  ```
+
+- Restarting or updating Posture opens and closes nothing. When you log out, the apps close.
 
 ## More than one user
 
@@ -282,6 +310,7 @@ journalctl --user -b -t posture -t posture-idle -t posture-polkit-agent
 | `posture-idle.service` | Dims, locks, turns the screen off, and suspends on battery. Also locks before every sleep |
 | `posture-polkit-agent.service` | The password dialog for administrator rights |
 | `posture-wallpaper-video.service` | Plays a [video wallpaper](SETTINGS.md#appearance). Made when you pick one. It has no network, and reads no other file of yours |
+| `posture-autostart.target` | [Apps that open at login](#apps-that-open-at-login). Posture starts it once in a session, after your yes |
 | `posture-crash-report.service` | Saves a report of a crash on this computer. Nothing is sent |
 | PAM service `posture-lock` | Checks the password on the lock screen |
 | Fonts | The icons are characters of a Nerd Font |

@@ -25,10 +25,20 @@ pub fn connect() -> Result<Connection, swayipc::Error> {
 
 /// [`connect`], the bare socket: for a caller that sets a time limit on it.
 pub(in crate::sway) fn connect_stream() -> Result<UnixStream, swayipc::Error> {
+    first_live(socket_candidates()).map(|(_, stream)| stream)
+}
+
+/// The path of the socket [`connect`] would use now.
+pub fn live_socket() -> Option<PathBuf> {
+    first_live(socket_candidates()).ok().map(|(path, _)| path)
+}
+
+/// The first path that somebody answers on.
+pub(super) fn first_live(paths: Vec<PathBuf>) -> Result<(PathBuf, UnixStream), swayipc::Error> {
     let mut failure = None;
-    for path in socket_candidates() {
+    for path in paths {
         match UnixStream::connect(&path) {
-            Ok(stream) => return Ok(stream),
+            Ok(stream) => return Ok((path, stream)),
             Err(e) => failure = Some(e),
         }
     }

@@ -16,6 +16,13 @@ let
     libraries = [ pkgs.python3Packages.dbus-fast ];
     flakeIgnore = [ "E501" ];
   } (builtins.readFile ./pair-test-share.py);
+  # An app that is set to open at login. It says that it was opened, and stays.
+  notes = pkgs.writeText "notes.desktop" ''
+    [Desktop Entry]
+    Type=Application
+    Name=Notes
+    Exec=${pkgs.writeShellScript "notes" "echo opened >> /tmp/notes; exec sleep infinity"}
+  '';
 in
 pkgs.testers.runNixOSTest {
   name = "poise-and-posture";
@@ -323,6 +330,25 @@ pkgs.testers.runNixOSTest {
         said = machine.succeed("cat /tmp/share.log")
         assert "shared" in said, said
 
+    def opened(times):
+        machine.sleep(5)
+        said = machine.succeed("cat /tmp/notes 2>/dev/null || true").split()
+        assert said == ["opened"] * times, said
+
+    with step("an app that is set to open at login is asked about, and a yes waits for the next login"):
+        machine.succeed(
+            "su alice -c 'mkdir -p ~/.config/autostart && cp ${notes} ~/.config/autostart/notes.desktop'"
+        )
+        until("the question", shows("posture-notification"))
+        machine.sleep(2)
+        shot("open-at-login")
+        machine.succeed("grep 'Notes wants to open' /run/user/1000/posture/notifications-*.json")
+        machine.succeed(alice("posture settings set startup.apps true"))
+        until("answered", hides("posture-notification"))
+        machine.succeed(alice("systemctl --user restart posture"))
+        until("the bar", shows("posture-bar"))
+        opened(0)
+
     with step("Poise is replaced, and Posture stays and sets up its glass again"):
         def main_pid():
             return machine.succeed(alice("systemctl --user show posture -P MainPID")).strip()
@@ -359,6 +385,17 @@ pkgs.testers.runNixOSTest {
         machine.sleep(1)
         shot("log-out-sure")
         machine.send_key("ret")
+        machine.wait_until_fails("pgrep -u alice -f poise-host", timeout=120)
+
+    with step("the next login to Poise opens the app, once"):
+        log_in("Poise")
+        shell_runs()
+        until("the bar", shows("posture-bar"))
+        opened(1)
+        machine.succeed(alice("systemctl --user restart posture"))
+        until("the bar", shows("posture-bar"))
+        opened(1)
+        machine.succeed(in_session("poisectl exit || true"))
         machine.wait_until_fails("pgrep -u alice -f poise-host", timeout=120)
 
     with step("the old session still starts, with Posture"):

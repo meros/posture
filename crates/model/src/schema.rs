@@ -29,6 +29,7 @@ mod modules;
 mod names;
 mod night;
 mod pins;
+mod startup;
 #[cfg(test)]
 mod tests;
 
@@ -46,6 +47,7 @@ pub use modules::*;
 pub use names::*;
 pub use night::*;
 pub use pins::*;
+pub use startup::*;
 
 /// Maximum output volume with the volume boost on, as a fraction of nominal.
 /// Above 1.0 is software amplification (`posture_audio` clamps to it).
@@ -168,12 +170,14 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<Input>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub startup: Option<Startup>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub devices: Option<Devices>,
 }
 
 impl Settings {
     /// The section names, in the order the file and the pane list them.
-    pub const SECTIONS: [&'static str; 19] = [
+    pub const SECTIONS: [&'static str; 20] = [
         "wallpaper",
         "look",
         "idle",
@@ -192,13 +196,14 @@ impl Settings {
         "battery_saver",
         "displays",
         "input",
+        "startup",
         "devices",
     ];
 
     /// The sections with a system layer, which is every one but the
     /// wallpaper (its system default is the sway config's `bg` line) and the
     /// device names (a person's own).
-    pub const NIX_SECTIONS: [&'static str; 17] = [
+    pub const NIX_SECTIONS: [&'static str; 18] = [
         "look",
         "idle",
         "bar",
@@ -216,6 +221,7 @@ impl Settings {
         "battery_saver",
         "displays",
         "input",
+        "startup",
     ];
 
     /// The section in force: the user's, else the system's, else the
@@ -293,6 +299,9 @@ impl Settings {
             .or_else(|| system().input.clone())
             .unwrap_or_default()
     }
+    pub fn startup(&self) -> Startup {
+        self.startup.or(system().startup).unwrap_or_default()
+    }
     /// User layer only, like the wallpaper.
     pub fn devices(&self) -> Devices {
         self.devices.clone().unwrap_or_default()
@@ -325,6 +334,7 @@ impl Settings {
             battery_saver: Some(self.battery_saver()),
             displays: Some(self.displays()),
             input: Some(self.input()),
+            startup: Some(self.startup()),
             devices: self.devices.clone(),
         }
     }
@@ -360,6 +370,7 @@ impl Settings {
             battery_saver: Some(BatterySaver::default()),
             displays: Some(Displays::default()),
             input: Some(Input::default()),
+            startup: Some(Startup::default()),
             devices: Some(Devices::default()),
         }
     }
@@ -570,6 +581,7 @@ section!(Daylight, daylight, daylight);
 section!(BatterySaver, battery_saver, battery_saver);
 section!(Displays, displays, displays);
 section!(Input, input, input);
+section!(Startup, startup, startup);
 section!(Devices, devices, devices);
 
 /// Every `section` or `section.field` in `value` that the structs do not

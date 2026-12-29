@@ -37,8 +37,8 @@ pub use bindings::watch_panel_bindings;
 pub use command::{
     OrderedQueue, run_command, run_command_blocking, run_command_then, run_commands, sway_refuses,
 };
-pub use connect::connect;
 pub(super) use connect::connect_stream;
+pub use connect::{connect, live_socket};
 pub use keyboard::{next_keyboard_layout, watch_keyboard_layout};
 pub use pins::{PinWatch, PoisePin, PoisePins, watch_pins};
 

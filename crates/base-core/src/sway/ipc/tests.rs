@@ -7,7 +7,7 @@ use swayipc::Node;
 
 use super::bindings::panel_words;
 use super::command::{names_sway, ordered_worker_loop_with};
-use super::connect::order_candidates;
+use super::connect::{first_live, order_candidates};
 use super::keyboard::short_layout_code;
 use super::read::{
     WL_MIRROR, focused_fullscreen, fullscreen_on_focused_output, mirrored, workspace_infos,
@@ -350,4 +350,22 @@ fn ordered_queue_runs_commands_in_strict_fifo_order() {
             "workspace_transform \"1\" 1 1 0 0",
         ]
     );
+}
+
+/// The environment can name the compositor of the login before: its socket is
+/// gone, or lies there with nobody behind it.
+#[test]
+fn the_socket_is_the_one_somebody_answers_on() {
+    let dir = std::env::temp_dir().join(format!("posture-live-socket-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = |name: &str| dir.join(name);
+    drop(std::os::unix::net::UnixListener::bind(path("dead")).unwrap());
+    let _live = std::os::unix::net::UnixListener::bind(path("live")).unwrap();
+
+    let found = first_live(vec![path("gone"), path("dead"), path("live")]);
+    let none = first_live(vec![path("gone"), path("dead")]);
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    assert_eq!(found.unwrap().0, path("live"));
+    assert!(none.is_err());
 }

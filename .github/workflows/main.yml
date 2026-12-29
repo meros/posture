@@ -90,7 +90,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [install-test, pc-test]
+        test: [install-test, pc-test, autostart-test]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

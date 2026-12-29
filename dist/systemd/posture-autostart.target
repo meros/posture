@@ -1,0 +1,15 @@
+[Unit]
+Description=Apps that open at login, started by Posture
+Documentation=https://github.com/meros/posture/blob/main/docs/INSTALL.md
+# Posture starts this once in a session, when the user said yes, and nothing
+# else does: so no [Install] section. systemd's target cannot be started by
+# hand and stops when nothing wants it, so this one wants it for the whole
+# session. Not PartOf Posture, whose restart must leave the apps alone.
+Wants=xdg-desktop-autostart.target
+PartOf=graphical-session.target
+After=graphical-session.target posture.service
+# A system switch leaves it as it is: started again, it would open the apps
+# that somebody has closed. (NixOS, and Home Manager.)
+X-RestartIfChanged=false
+X-StopIfChanged=false
+X-SwitchMethod=keep-old

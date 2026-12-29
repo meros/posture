@@ -63,6 +63,8 @@ Tested together with Poise 0.10.0.
   dialog for administrator rights.
 - **Capture and sharing**: Screenshots, recording, and a chooser for screen sharing.
 - **Settings and look**: Light and dark, night light, settings in the shell, display profiles.
+- **Apps that open at login**: An app's own "open at login" switch works. Posture asks once, and
+  [opens them from your next login](INSTALL.md#apps-that-open-at-login).
 - **On Poise**: Glass, transitions, and live pictures drawn by the compositor.
 - **Reports**: Crash and problem reports stay on your computer.
 

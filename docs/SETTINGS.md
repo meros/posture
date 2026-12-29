@@ -11,6 +11,7 @@ press Apply.
   [Battery](#battery), [Bar](#bar),
   [Input](#input), [Alerts](#alerts), [Launcher](#launcher), [Displays](#displays),
   [System and Quality](#system-and-quality)
+- [Apps that open at login](#apps-that-open-at-login)
 - [Names for workspaces and keys](#names-for-workspaces-and-keys)
 - [Names for devices](#names-for-devices)
 - [From the command line](#from-the-command-line)
@@ -381,6 +382,16 @@ In the settings file, `displays.profiles` is a list. Everything except `match` i
 System (`:host`) shows facts about the computer: host name, system, kernel, uptime, disk space and
 memory. Quality (`:quality`) lists [problem and crash reports](QUALITY.md). Neither page has anything
 to set.
+
+## Apps that open at login
+
+| Name | Default | Values |
+|---|---|---|
+| `startup.apps` | `null` | `true` opens the apps that are set to open at login, `false` does not, `null` asks when there is one |
+
+It counts from the next login. There is no page for it yet; use the
+[command line](#from-the-command-line). [INSTALL.md](INSTALL.md#apps-that-open-at-login) says which apps
+these are.
 
 ## Names for workspaces and keys
 

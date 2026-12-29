@@ -257,6 +257,45 @@ mod tests {
     }
 
     #[test]
+    fn the_new_shell_can_answer_for_a_question_of_the_old_one() {
+        let path = scratch("again");
+        let yes = [("yes".to_string(), "Yes".to_string())];
+        let question = |sender: Option<&str>| Notification {
+            actions: yes.to_vec(),
+            sync_tag: Some("question".into()),
+            bus_name: sender.map(Into::into),
+            ..n("Posture", "?")
+        };
+        let before = shell(&path);
+        let own = store::store_add(&before, question(None));
+
+        let after = shell(&path);
+        // Somebody else's with the same tag is not ours.
+        store::store_add(
+            &after,
+            Notification {
+                app_name: "Other".into(),
+                ..question(Some(":1.5"))
+            },
+        );
+        let popped = Rc::new(Cell::new(0));
+        let count = popped.clone();
+        after
+            .borrow()
+            .connect_notify(move |_| count.set(count.get() + 1))
+            .forever();
+        assert_eq!(
+            store::store_offer_again(&after, "question", &yes),
+            Some(own)
+        );
+        assert_eq!(popped.get(), 0);
+        assert_eq!(after.borrow().all()[0].actions, yes);
+        store::store_close(&after, own, CloseReason::Dismissed);
+        assert_eq!(store::store_offer_again(&after, "question", &yes), None);
+        done(&path);
+    }
+
+    #[test]
     fn only_the_user_may_read_it_and_pictures_stay_out() {
         let path = scratch("private");
         store::store_add(
