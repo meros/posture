@@ -19,7 +19,7 @@ flowchart LR
   (`wp_viewporter`) and converts the colours, which the player names with `wp_color_representation`.
 - **The right colours everywhere.** sway's usual renderer cannot be told how a video's colours are coded,
   and would show HD video with the wrong reds and greens. There the card's video unit makes RGB of each
-  picture first. The picture stays on the card; it costs about 10 ms/s and 10 MB more at 1080p, 30/s, and
+  picture first. The picture stays on the card; it costs a few ms/s and 10 MB more at 1080p, 30/s, and
   no time of the 3D engine.
 - **One decoder for all screens.** Each screen has a surface and shows the same pictures.
 - **No wake-up without a picture.** The next picture goes out when the compositor asked for one and it
@@ -63,22 +63,41 @@ All three use the same driver. FFmpeg does it in one thread, and has the way bac
 ## What it costs
 
 One laptop with Intel Lunar Lake graphics, 2026-12-29, videos made with FFmpeg's test sources. The
-compositor is Poise without a screen, drawing on the card at 60 Hz. The computer was busy with other
-work, which makes the processor times rough. Wake-ups, the share of time each part of the card is busy,
-and memory hardly change with that.
+compositor is Poise without a screen, of the video's size, drawing on the card at 60 Hz. The computer was
+calm. Each row is one run of five seconds, so processor times are good to a few ms/s. "a + b" is the
+player and Poise.
 
-| Video | Player | Processor, player | Wake-ups/s, player | Decoder busy | 3D busy, player + Poise | Memory, player |
+| Video | Player | Processor, ms/s | Wake-ups/s, player | Decoder busy | 3D busy | Memory, player |
 |---|---|---|---|---|---|---|
 | none, a picture | | 0 | 0 | 0 | 0 | 0 |
-| 1080p, 24/s, H.264 | mpvpaper 1.9 | 52 ms/s | 567 | 5.4 % | 0.8 + 2.7 % | 89 MB |
-| | `posture-video` | 33 ms/s | 28 | 5.9 % | 0 + 2.8 % | 34 MB |
-| 1080p, 30/s, H.264 | mpvpaper 1.9 | 57 ms/s | 566 | 7.1 % | 1.0 + 3.5 % | 76 MB |
-| | `posture-video` | 19 ms/s | 37 | 7.4 % | 0 + 3.5 % | 36 MB |
-| 1080p, 60/s, H.264 | mpvpaper 1.9 | 153 ms/s | 678 | | | 84 MB |
-| | `posture-video` | 40 ms/s | 88 | | | 38 MB |
+| 1080p, 24/s, H.264 | mpvpaper 1.9 | 41 + 17 | 453 | 6.3 % | 1.0 + 3.4 % | 99 MB |
+| | `posture-video` | 16 + 11 | 24 | 6.3 % | 0 + 3.3 % | 37 MB |
+| 1080p, 30/s, H.264 | mpvpaper 1.9 | 38 + 19 | 528 | 7.8 % | 1.2 + 4.1 % | 98 MB |
+| | `posture-video` | 8 + 15 | 30 | 7.8 % | 0 + 4.2 % | 37 MB |
+| 1080p, 60/s, H.264 | mpvpaper 1.9 | 70 + 36 | 799 | 15.2 % | 2.5 + 8.2 % | 98 MB |
+| | `posture-video` | 16 + 20 | 110 | 15.4 % | 0 + 8.4 % | 37 MB |
+| 4K, 24/s, HEVC | mpvpaper 1.9 | 38 + 11 | 452 | 15.2 % | 2.5 + 11.9 % | 164 MB |
+| | `posture-video` | 15 + 12 | 25 | 14.9 % | 0 + 11.1 % | 66 MB |
+| 4K, 30/s, HEVC | mpvpaper 1.9 | 47 + 11 | 507 | 17.8 % | 3.0 + 14.0 % | 162 MB |
+| | `posture-video` | 21 + 16 | 31 | 18.4 % | 0 + 13.3 % | 65 MB |
+| 4K, 60/s, HEVC | mpvpaper 1.9 | 158 + 61 | 714 | 38.3 % | 6.1 + 26.6 % | 163 MB |
+| | `posture-video` | 34 + 23 | 96 | 34.9 % | 0 + 26.2 % | 65 MB |
 
-In sway with two screens at 1080p, 30/s: mpvpaper 80 ms/s and 467 wake-ups, sway 3D 3.1 %.
-`posture-video` 25 ms/s and 33 wake-ups, and sway drew nothing: it handed the pictures on as they were.
+Every picture was shown and none late, at 24, 30 and 60 a second, in 1080p and at 30 and 60 in 4K. On a
+computer that is very busy some of 60 come late (56 a second were shown at 1080p, 49 in 4K). The memory is
+the process's own; the pictures on the card take 30 MB more at 1080p and 94 MB in 4K (mpvpaper: 72 and
+about 240 MB).
+
+In sway with two screens of 1080p, where the player also makes RGB of an HD video:
+
+| Video | Player | Processor, ms/s, player + sway | Wake-ups/s, player | 3D busy, player + sway |
+|---|---|---|---|---|
+| 1080p, 30/s, H.264 | mpvpaper 1.9 | 25 + 7 | 496 | 2.1 + 3.2 % |
+| | `posture-video` | 11 + 4 | 30 | 0 + 0 % |
+| 4K, 30/s, HEVC | mpvpaper 1.9 | 36 + 8 | 483 | 3.2 + 2.9 % |
+| | `posture-video` | 34 + 4 | 31 | 0 + 0 % |
+
+sway drew nothing with `posture-video`: it handed the pictures on as they were.
 
 Poise draws only the part of the video that shows between the windows, and asks a video that is covered
 for no more pictures (1080p, 30/s):
@@ -90,8 +109,7 @@ for no more pictures (1080p, 30/s):
 | one over all, with gaps or round corners | 5.7 % | 1.8 % | plays |
 | one over all of it | 5.8 % | 0 % | sleeps, decoder closed after 10 s |
 
-**Not measured:** the power it takes, other cards than Intel's, and 4K and 60 pictures a second on a
-calm computer. On the busy one, 57 of the 60 pictures a second were shown at 1080p.
+**Not measured:** the power it takes, other cards than Intel's, and several days without a stop.
 
 `dev/video-wallpaper.sh` checks the behaviour from end to end, and with `PSTR_GPU=1` that the player
 keeps to its targets: at most 1.5 wake-ups a picture, no picture lost at 30/s, 80 MB, and no wake-up at
