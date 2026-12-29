@@ -93,6 +93,26 @@
             inherit pkgs;
             inherit (posturePkg) wifi-join;
           };
+          # Their scripts alone, in a minute: nix build -L .#test-scripts
+          test-scripts = import ./nix/test-scripts.nix {
+            inherit pkgs;
+            tests = {
+              inherit (self.packages.${system})
+                install-test
+                pc-test
+                autostart-test
+                wifi-test
+                ;
+              pair-test = import ./nix/pair-test.nix {
+                inherit pkgs;
+                posture = self;
+                # No input of this flake, and the script does not need it.
+                poise.nixosModules.default = { lib, ... }: {
+                  options.programs.poise.enable = lib.mkEnableOption "Poise";
+                };
+              };
+            };
+          };
         }
       );
 
