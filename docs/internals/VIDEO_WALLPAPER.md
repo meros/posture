@@ -44,6 +44,12 @@ Its unit takes away the network and limits the memory.
 is chosen by itself gets its first picture as a still (`crates/system/src/video_still.rs`), made by
 `posture-video --first-picture`: only the player opens video files.
 
+**Behind the lock screen** the video plays on where the compositor shows it there, and rests when the
+screen goes off. Poise shows its background layer behind the lock and nothing above it, so in Poise the
+player sits on that layer. In sway it sits on the bottom layer: there the still is a program's, which may
+start again and would cover it. SwayFX can have a command `lock_wallpaper <namespace>`; the locker says
+`lock_wallpaper posture-video` before each lock. Other compositors show the still, and the player rests.
+
 ## Why FFmpeg
 
 | | Processor time for a picture, 1080p30 | Comes with Posture anyway | Codecs |
