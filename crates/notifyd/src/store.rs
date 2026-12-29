@@ -287,15 +287,26 @@ impl NotificationStore {
         let mut pending = PendingCallbacks::new();
         // `open_ids` covers transient notifications too, so this is the only
         // reliable way to tell a real close from a no-op on an unknown id.
-        if self.open_ids.remove(&id) {
-            self.context.forget(id);
+        if self.closed(id, reason, &mut pending) {
             self.notifications.retain(|n| n.id != id);
-            for cb in self.on_close.pending() {
-                pending.close.push((cb, id, reason));
-            }
             self.collect_change(&mut pending);
         }
         pending
+    }
+
+    /// Take `id` off the open ones and tell its observers. `false` when it
+    /// was not open. A summary card goes with the last one it counts.
+    fn closed(&mut self, id: u32, reason: CloseReason, pending: &mut PendingCallbacks) -> bool {
+        if !self.open_ids.remove(&id) {
+            return false;
+        }
+        for cb in self.on_close.pending() {
+            pending.close.push((cb, id, reason));
+        }
+        for card in self.context.forget(id) {
+            self.closed(card, CloseReason::Dismissed, pending);
+        }
+        true
     }
 
     /// Close several notifications as one: a sender's group, dismissed or
@@ -306,13 +317,7 @@ impl NotificationStore {
         let mut pending = PendingCallbacks::new();
         let mut any = false;
         for id in ids {
-            if self.open_ids.remove(id) {
-                self.context.forget(*id);
-                any = true;
-                for cb in self.on_close.pending() {
-                    pending.close.push((cb, *id, reason));
-                }
-            }
+            any |= self.closed(*id, reason, &mut pending);
         }
         if any {
             self.notifications.retain(|n| !ids.contains(&n.id));
@@ -325,16 +330,9 @@ impl NotificationStore {
     pub fn clear_all(&mut self) -> PendingCallbacks {
         let ids: Vec<u32> = self.notifications.iter().map(|n| n.id).collect();
         self.notifications.clear();
-        for id in &ids {
-            self.open_ids.remove(id);
-            self.context.forget(*id);
-        }
-
         let mut pending = PendingCallbacks::new();
         for id in ids {
-            for cb in self.on_close.pending() {
-                pending.close.push((cb, id, CloseReason::Dismissed));
-            }
+            self.closed(id, CloseReason::Dismissed, &mut pending);
         }
         self.collect_change(&mut pending);
         pending
@@ -655,6 +653,57 @@ mod tests {
         let _ = store.close(a.id, CloseReason::Dismissed);
         let summary = store.context_mut().set_signals(Default::default()).unwrap();
         assert_eq!(summary.total(), 1);
+    }
+
+    /// The card after sharing the screen, with two notifications behind it.
+    fn summary_of_two() -> (StoreRef, [u32; 3], Rc<RefCell<Vec<u32>>>) {
+        let store: StoreRef = Rc::new(RefCell::new(NotificationStore::new()));
+        presenting(&mut store.borrow_mut());
+        let a = store_add(&store, notif(None, Urgency::Normal));
+        let b = store_add(&store, notif(None, Urgency::Normal));
+        let card = Rc::new(std::cell::Cell::new(0));
+        let seen = card.clone();
+        store
+            .borrow()
+            .connect_notify(move |n| seen.set(n.id))
+            .forever();
+        let closed = Rc::new(RefCell::new(Vec::new()));
+        let log = closed.clone();
+        store
+            .borrow()
+            .connect_close(move |id, _| log.borrow_mut().push(id))
+            .forever();
+        crate::context::update(&store, |c| c.set_signals(Default::default()));
+        assert!(![0, a, b].contains(&card.get()), "a card of its own");
+        (store, [a, b, card.get()], closed)
+    }
+
+    #[test]
+    fn the_summary_goes_with_the_last_one_it_counts() {
+        let (store, [a, b, card], closed) = summary_of_two();
+        store_close(&store, a, CloseReason::CloseCall);
+        assert_eq!(*closed.borrow(), [a]);
+        store_close(&store, b, CloseReason::CloseCall);
+        assert_eq!(*closed.borrow(), [a, b, card]);
+    }
+
+    #[test]
+    fn the_summary_goes_when_all_are_closed_as_one() {
+        let (store, [a, b, card], closed) = summary_of_two();
+        store_close_all_of(&store, &[a, b], CloseReason::Dismissed);
+        assert_eq!(*closed.borrow(), [a, b, card]);
+
+        let (store, [a, b, card], closed) = summary_of_two();
+        store_clear_all(&store);
+        assert_eq!(*closed.borrow(), [a, b, card]);
+    }
+
+    #[test]
+    fn a_summary_that_was_put_away_is_not_closed_again() {
+        let (store, [a, b, card], closed) = summary_of_two();
+        store_close(&store, card, CloseReason::Dismissed);
+        store_close_all_of(&store, &[a, b], CloseReason::Dismissed);
+        assert_eq!(*closed.borrow(), [card, a, b]);
     }
 
     #[test]
