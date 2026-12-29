@@ -267,9 +267,10 @@ pkgs.testers.runNixOSTest {
         reboot()
         assert (now := opened()) == ["Chat", "Notes", "Radio"], now
         machine.fail(alice("systemctl --user is-active posture-autostart.target"))
-        # And there is nothing to ask.
+        # And there is nothing to ask. A boot, since a quick login finds the
+        # session's targets still up, and then the session opens nothing anew.
         machine.succeed(alice("posture settings reset startup"))
-        log_out_and_in()
+        reboot()
         assert (now := opened()) == ["Chat", "Notes", "Radio"], now
         assert questions() == []
 
