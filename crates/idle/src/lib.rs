@@ -301,6 +301,7 @@ pub fn run() -> ! {
                 Effect::Brightness(scope, level) => outputs.brightness(scope, level),
                 Effect::StartLocker(reason) => locker::start(tx.clone(), reason),
                 Effect::Prewarm => locker::prewarm(),
+                Effect::HurryLocker => locker::hurry(),
                 Effect::HoldUnlock(hold) => locker::hold_unlock(hold),
                 Effect::ReleaseSleepInhibitor => logind.release_sleep_inhibitor(),
                 Effect::SetLockedHint(locked) => logind.set_locked_hint(locked),

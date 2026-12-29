@@ -72,6 +72,8 @@ pub(crate) enum Effect {
     Brightness(&'static str, Light),
     /// Start a supervised locker for this reason.
     StartLocker(&'static str),
+    /// The locker that is being started is needed now ([`super::locker::hurry`]).
+    HurryLocker,
     /// Warm the next locker.
     Prewarm,
     /// Tell the locker to accept no unlock (`true`), or that unlocks count
@@ -324,6 +326,9 @@ fn ensure_locked(s: &mut State, reason: &'static str, out: &mut Vec<Effect>) {
     }
     if s.locker_active {
         log::info!("lock: locker already running — skip ({reason})");
+        if !s.locker_confirmed {
+            out.push(Effect::HurryLocker);
+        }
         return;
     }
     s.locker_active = true;

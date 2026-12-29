@@ -469,8 +469,14 @@ fn a_second_trigger_while_locking_starts_no_second_locker() {
     let w = Fake::new();
     let mut s = state(&w);
     step(&mut s, Input::Event(Ev::LockSignal), &w);
-    assert!(step(&mut s, Input::Event(Ev::Idled(Timeout::Lock)), &w).is_empty());
-    assert!(step(&mut s, Input::Event(Ev::SessionActive(false)), &w).is_empty());
+    assert_eq!(
+        step(&mut s, Input::Event(Ev::Idled(Timeout::Lock)), &w),
+        [Effect::HurryLocker]
+    );
+    assert_eq!(
+        step(&mut s, Input::Event(Ev::SessionActive(false)), &w),
+        [Effect::HurryLocker]
+    );
 }
 
 #[test]
@@ -950,4 +956,19 @@ fn only_a_computer_on_its_battery_suspends() {
         let suspends = out.iter().any(|e| matches!(e, Effect::Suspend));
         assert_eq!(suspends, battery);
     }
+}
+
+/// A locker that dies again and again is waited for between two tries, and
+/// whoever locks in that time must not wait too.
+#[test]
+fn a_lock_request_hurries_the_locker_that_is_starting() {
+    let w = Fake::new();
+    let mut s = state(&w);
+    step(&mut s, Input::Event(Ev::Idled(Timeout::Lock)), &w);
+    step(&mut s, Input::Event(Ev::LockerCrashed), &w);
+    let again = step(&mut s, Input::Event(Ev::SessionActive(false)), &w);
+    assert!(again.contains(&Effect::HurryLocker), "{again:?}");
+    step(&mut s, Input::Event(Ev::LockerUp), &w);
+    let locked = step(&mut s, Input::Event(Ev::SessionActive(false)), &w);
+    assert!(!locked.contains(&Effect::HurryLocker), "{locked:?}");
 }

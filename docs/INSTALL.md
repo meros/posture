@@ -146,6 +146,18 @@ setup, so lock once and unlock with your password too.
 If the lock screen ever fails, switch to a text console with `Ctrl+Alt+F3`, log in, and run
 `loginctl unlock-session` with the number of the session that `loginctl` lists.
 
+### Without a password
+
+The screen locks after five minutes, before every sleep, and when you switch to a text console.
+
+- An account whose password is empty opens the lock with any character and `Enter`, as it can log in at a
+  text console. To refuse that, set `security.pam.services.posture-lock.allowNullPassword = false`.
+- An account with no password at all, such as one that is only ever logged in automatically, cannot open
+  it. Posture cannot see that from inside the session, so it locks. Set a password, or on a kiosk turn the
+  idle manager off: `systemd.user.services.posture-idle.enable = false;`.
+
+### Fingerprints
+
 A fingerprint reader works on the lock screen when `services.fprintd.enable` is on and your finger is
 enrolled with `fprintd-enroll`.
 
