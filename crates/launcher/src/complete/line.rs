@@ -61,6 +61,8 @@ pub struct Word {
     pub variable: Option<String>,
     /// The word is `~` and no more.
     pub tilde: bool,
+    /// A word of the program's own completes it, not a file.
+    pub of_program: bool,
     /// The folder that a relative path starts from; None when an earlier `cd`
     /// went somewhere unknown.
     pub folder: Option<PathBuf>,
@@ -372,6 +374,7 @@ impl Reader<'_> {
             equals: before.equals,
             variable: before.variable,
             tilde: before.tilde,
+            of_program: false,
             folder: taken.folder,
             text,
         });

@@ -7,6 +7,7 @@
 //! | `quote.rs` | writing a name so that the shell reads it back, and showing one |
 //! | `files.rs` | what is in a folder |
 //! | `commands.rs` | the programs on the PATH |
+//! | `programs.rs` | the options and subcommands of a program, when Tab asks |
 //!
 //! What is typed is never run, and nothing in it is evaluated but `~` and the
 //! variables of the environment. [`Completer::ask`] answers from a worker,
@@ -16,6 +17,7 @@
 mod commands;
 mod files;
 mod line;
+mod programs;
 mod quote;
 #[cfg(test)]
 mod tests;
@@ -29,6 +31,7 @@ use std::time::{Duration, Instant};
 use commands::Commands;
 use files::{FileKind, LastFolder, Listing};
 use line::{Context, Place, Word};
+use programs::{Offer, Source};
 use quote::{Quote, Shell};
 
 /// Rows an answer has at most; [`Answer::total`] says how many there are.
@@ -49,6 +52,8 @@ pub enum Kind {
     Folder,
     File,
     Variable,
+    /// An option or another word that the program takes.
+    Argument,
 }
 
 /// One way to complete the word.
@@ -58,6 +63,10 @@ pub struct Match {
     pub kind: Kind,
     /// The name as it can be shown.
     pub shown: String,
+    /// What it does, when the program's completions say so.
+    pub note: String,
+    /// More of the word follows it.
+    open: bool,
 }
 
 /// A change to the line: `text` in place of the bytes `from..to`, and then
@@ -93,6 +102,8 @@ pub struct Answer {
     pub hint: Option<String>,
     /// Another answer follows, when the links among the matches are followed.
     pub more: bool,
+    /// The program may know more ([`Completer::ask_program`]).
+    pub can_ask: bool,
     word: Option<Word>,
     shell: Option<Shell>,
 }
@@ -112,6 +123,8 @@ pub struct Setup {
     pub path: String,
     /// The home folder, in which every command starts.
     pub home: PathBuf,
+    /// Where shared files are, `XDG_DATA_DIRS`.
+    pub data: String,
 }
 
 impl Setup {
@@ -128,8 +141,20 @@ impl Setup {
             home: posture_base_core::paths::home()
                 .filter(|home| home.is_dir())
                 .unwrap_or_else(|| "/".into()),
+            data: posture_base_core::sway::ipc::compositor_var("XDG_DATA_DIRS")
+                .or_else(|| std::env::var("XDG_DATA_DIRS").ok())
+                .unwrap_or_default(),
         })
     }
+}
+
+/// What a program offered last. Typing on goes through these, and starts
+/// nothing.
+struct Offers {
+    /// The line up to the part of the word that they complete.
+    before: String,
+    typed: String,
+    list: Vec<Offer>,
 }
 
 type Read = dyn Fn(&Path, &dyn Fn() -> bool) -> io::Result<Listing> + Send + Sync;
@@ -143,6 +168,9 @@ struct Shared {
     commands: Commands,
     read: Box<Read>,
     setup: Option<Setup>,
+    /// Who knows the words of programs; None for the one on this computer.
+    source: Option<Source>,
+    offers: Mutex<Option<Offers>>,
 }
 
 /// Finds completions on a worker. One for each command line.
@@ -189,6 +217,8 @@ impl Completer {
                 commands: Commands::default(),
                 read,
                 setup,
+                source: None,
+                offers: Mutex::default(),
             }),
         }
     }
@@ -196,6 +226,17 @@ impl Completer {
     /// Complete `line` at the byte `cursor`. Whoever asked before gets no
     /// further answer. No answer at all comes while a folder does not answer.
     pub fn ask(&self, line: &str, cursor: usize) -> async_channel::Receiver<Answer> {
+        self.work(line, cursor, false)
+    }
+
+    /// Ask the program of `line` itself what can stand at `cursor`, because
+    /// Tab was pressed. Its completions are a program that runs for a moment.
+    /// The answer has no matches when it knows none.
+    pub fn ask_program(&self, line: &str, cursor: usize) -> async_channel::Receiver<Answer> {
+        self.work(line, cursor, true)
+    }
+
+    fn work(&self, line: &str, cursor: usize, program: bool) -> async_channel::Receiver<Answer> {
         let (tx, rx) = async_channel::bounded(2);
         let shared = self.shared.clone();
         let turn = shared.latest.fetch_add(1, Ordering::AcqRel) + 1;
@@ -213,7 +254,7 @@ impl Completer {
             let working = working;
             let shared = &*working.0;
             let stop = || shared.latest.load(Ordering::Acquire) != turn;
-            shared.answer(&line, cursor, &stop, &mut |answer| {
+            shared.answer(&line, cursor, program, &stop, &mut |answer| {
                 if !stop() {
                     let _ = tx.send_blocking(answer);
                 }
@@ -226,6 +267,7 @@ impl Completer {
     pub fn rest(&self) {
         self.shared.latest.fetch_add(1, Ordering::AcqRel);
         self.shared.last.forget();
+        *self.shared.offers() = None;
     }
 
     /// Read the commands now, so that the first letter finds them.
@@ -251,6 +293,7 @@ impl Shared {
         &self,
         line: &str,
         cursor: usize,
+        program: bool,
         stop: &dyn Fn() -> bool,
         send: &mut dyn FnMut(Answer),
     ) {
@@ -267,7 +310,7 @@ impl Shared {
             },
             home_of: &home_of,
         };
-        let none = Answer {
+        let mut none = Answer {
             line: line.to_string(),
             cursor,
             shell: Some(shell),
@@ -281,6 +324,26 @@ impl Shared {
         }
         if word.tilde {
             return send(home_folder(none, word));
+        }
+        let question = question(line, &word);
+        if program {
+            let offers = question.as_ref().and_then(|words| {
+                let folder = word.folder.as_deref()?;
+                let source = self.source.as_ref().or_else(|| Source::here(setup))?;
+                Some(source.ask(words, folder, setup, stop))
+            });
+            if !stop() {
+                *self.offers() = offers.and_then(|list| Offers::new(line, &word, list));
+                send(self.offered(&none, &word).unwrap_or(none));
+            }
+            return;
+        }
+        none.can_ask =
+            question.is_some() && (self.source.is_some() || Source::here(setup).is_some());
+        if question.is_some()
+            && let Some(answer) = self.offered(&none, &word)
+        {
+            return send(answer);
         }
         let mut found = match self.look(word.clone(), setup, stop) {
             Ok(found) => found,
@@ -320,6 +383,30 @@ impl Shared {
             }
         }
         send(files_answer(none, found, false));
+    }
+
+    fn offers(&self) -> std::sync::MutexGuard<'_, Option<Offers>> {
+        self.offers.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The program's words from last time that still fit, if any do.
+    fn offered(&self, none: &Answer, word: &Word) -> Option<Answer> {
+        let offers = self.offers();
+        let offers = offers.as_ref()?;
+        let typed = none.line[..none.cursor].strip_prefix(offers.before.as_str())?;
+        if !typed.starts_with(offers.typed.as_str()) || !programs::is_plain(typed) {
+            return None;
+        }
+        let fit = |o: &&Offer| o.word.starts_with(typed);
+        let list: Vec<Match> = offers.list.iter().filter(fit).map(offer_match).collect();
+        if list.is_empty() {
+            return None;
+        }
+        let mut word = word.clone();
+        let at = word.text.len() - typed.len();
+        (word.path_at, word.name_at, word.of_program) = (at, at, true);
+        word.name_raw = Some((offers.before.len(), Quote::None));
+        Some(offers_answer(none.clone(), word, list))
     }
 
     fn look(&self, word: Word, setup: &Setup, stop: &dyn Fn() -> bool) -> Result<Found, Stuck> {
@@ -427,6 +514,80 @@ impl Shared {
     }
 }
 
+/// The words up to the cursor, to ask their program about the last one. None
+/// when they are not for a program, or say more than they are.
+fn question(line: &str, word: &Word) -> Option<Vec<String>> {
+    let Place::Argument(before) = &word.place else {
+        return None;
+    };
+    let mut words: Vec<String> = before.iter().cloned().collect::<Option<_>>()?;
+    let typed = std::str::from_utf8(&word.text).ok()?;
+    // As it stands in the line: no quotes, no variable.
+    let written = line[..word.cursor].ends_with(typed) && word.quote == Quote::None;
+    let own = matches!(words[0].as_str(), "cd" | "pushd" | "rmdir");
+    words.push(typed.to_string());
+    let plain = words.iter().all(|w| programs::is_plain(w)) && !words[0].starts_with('-');
+    (written && !own && plain && !words[0].is_empty()).then_some(words)
+}
+
+impl Offers {
+    fn new(line: &str, word: &Word, mut list: Vec<Offer>) -> Option<Offers> {
+        let typed = std::str::from_utf8(&word.text).ok()?;
+        // They complete the word, or what stands after its last `=` or `:`.
+        let whole = list.iter().any(|o| o.word.starts_with(typed));
+        let at = if whole {
+            0
+        } else {
+            typed.rfind(['=', ':']).map_or(0, |at| at + 1)
+        };
+        let typed = &typed[at..];
+        list.retain(|o| o.word.starts_with(typed));
+        (!list.is_empty()).then(|| Offers {
+            before: line[..word.cursor - typed.len()].to_string(),
+            typed: typed.to_string(),
+            list,
+        })
+    }
+}
+
+fn offer_match(offer: &Offer) -> Match {
+    Match {
+        name: offer.word.clone().into_bytes(),
+        kind: Kind::Argument,
+        shown: offer.word.clone(),
+        note: offer.note.clone(),
+        open: offer.open,
+    }
+}
+
+fn offers_answer(none: Answer, word: Word, mut list: Vec<Match>) -> Answer {
+    let shell = none.shell.unwrap_or(Shell::Sh);
+    let common = match list.as_slice() {
+        [one] => edit(&word, &none.line, shell, one),
+        many => {
+            let names: Vec<_> = many
+                .iter()
+                .map(|m| (m.name.clone(), FoundKind::Program))
+                .collect();
+            let common = in_common(&names);
+            (common.len() > word.name().len())
+                .then(|| place(&word, &none.line, shell, common, Tail::Open))
+                .flatten()
+        }
+    };
+    let total = list.len();
+    list.truncate(MAX_LISTED);
+    Answer {
+        hint: common.as_ref().and_then(|edit| hint_of(edit, &none, &word)),
+        typed: String::from_utf8_lossy(word.name()).chars().count(),
+        total,
+        list,
+        common,
+        word: Some(word),
+        ..none
+    }
+}
+
 /// A folder that has not answered another worker.
 struct Stuck;
 
@@ -502,6 +663,8 @@ fn to_match((name, kind): (Vec<u8>, FoundKind)) -> Match {
             FoundKind::File(FileKind::Folder) => Kind::Folder,
             FoundKind::File(_) => Kind::File,
         },
+        note: String::new(),
+        open: false,
     }
 }
 
@@ -639,7 +802,8 @@ fn edit(word: &Word, line: &str, shell: Shell, m: &Match) -> Option<Edit> {
     match m.kind {
         Kind::Variable => variable_edit(word, line, m),
         Kind::Folder => place(word, line, shell, &m.name, Tail::Folder),
-        Kind::Program | Kind::File => place(word, line, shell, &m.name, Tail::End),
+        Kind::Argument if m.open => place(word, line, shell, &m.name, Tail::Open),
+        Kind::Program | Kind::File | Kind::Argument => place(word, line, shell, &m.name, Tail::End),
     }
 }
 
@@ -658,7 +822,7 @@ fn place(word: &Word, line: &str, shell: Shell, name: &[u8], tail: Tail) -> Opti
     let at_start = whole && word.name_at == word.path_at;
     let mut text = String::new();
     // A name that would read as an option.
-    if at_start && name.starts_with(b"-") && word.place != Place::Command {
+    if at_start && name.starts_with(b"-") && !word.of_program && word.place != Place::Command {
         text.push_str("./");
     }
     text.push_str(&quote::write(missing, shell, quote, at_start)?);

@@ -33,6 +33,9 @@ const MAX_BUFFER_LINES: i32 = 600;
 /// The list of the line before stands this long while no answer comes.
 const STALE: Duration = Duration::from_millis(150);
 
+/// Tab goes on with the files when the program has said nothing for this long.
+const PROGRAM: Duration = Duration::from_millis(150);
+
 /// An answer that will say what its links lead to waits this long for that.
 const LINKS: Duration = Duration::from_millis(40);
 
@@ -40,6 +43,7 @@ const FOLDER: &str = "󰉋";
 const FILE: &str = "󰈔";
 const VARIABLE: &str = "󰫧";
 const EARLIER: &str = "󰋚";
+const ARGUMENT: &str = "󰘍";
 
 thread_local! {
     static HISTORY: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -124,6 +128,12 @@ struct QuakeInner {
     chosen: Cell<Option<usize>>,
     /// Tab came before the answer.
     tab_waits: Cell<bool>,
+    /// The program of this line has been asked for its words.
+    asked: Cell<bool>,
+    /// Goes on with Tab when it does not answer.
+    program: Timeout,
+    /// Tab waits for the program.
+    program_waits: Cell<bool>,
     /// Escape closed the list of this line.
     closed: Cell<bool>,
     /// The grey text, and whether it is an earlier command.
@@ -173,6 +183,9 @@ impl QuakeCurtain {
             shown: Cell::new(0),
             chosen: Cell::new(None),
             tab_waits: Cell::new(false),
+            asked: Cell::new(false),
+            program: Timeout::new(),
+            program_waits: Cell::new(false),
             closed: Cell::new(false),
             ghost: RefCell::default(),
             browsing: Cell::new(None),
@@ -297,6 +310,9 @@ impl QuakeCurtain {
         *inner.answer.borrow_mut() = None;
         self.choose(None);
         inner.tab_waits.set(false);
+        inner.asked.set(false);
+        inner.program.cancel();
+        inner.program_waits.set(false);
         inner.closed.set(false);
         inner.output.set(false);
         ui::show_quake_output(&inner.card, false);
@@ -384,12 +400,20 @@ impl QuakeCurtain {
     /// Put `rows` in the list.
     fn show(&self, rows: Rows) {
         let inner = &self.inner;
-        // (glyph, name, characters typed, kind)
-        let items: Vec<(&str, String, usize, &str)> = match &rows {
+        // (glyph, name, characters typed, kind, note)
+        let items: Vec<(&str, String, usize, &str, String)> = match &rows {
             Rows::Earlier(cmds) => {
                 let typed = inner.line.borrow().text.chars().count();
                 cmds.iter()
-                    .map(|cmd| (EARLIER, cmd.clone(), typed, "earlier command"))
+                    .map(|cmd| {
+                        (
+                            EARLIER,
+                            cmd.clone(),
+                            typed,
+                            "earlier command",
+                            String::new(),
+                        )
+                    })
                     .collect()
             }
             Rows::Matches => self.with_answer(|a| {
@@ -399,8 +423,10 @@ impl QuakeCurtain {
                         Kind::Folder => (FOLDER, "folder"),
                         Kind::File => (FILE, "file"),
                         Kind::Variable => (VARIABLE, "variable"),
+                        Kind::Argument if m.shown.starts_with('-') => (ARGUMENT, "option"),
+                        Kind::Argument => (ARGUMENT, "argument"),
                     };
-                    (glyph, m.shown.clone(), a.typed, kind)
+                    (glyph, m.shown.clone(), a.typed, kind, m.note.clone())
                 };
                 a.list.iter().map(item).collect()
             }),
@@ -415,8 +441,8 @@ impl QuakeCurtain {
         for (i, widget) in widgets.iter().enumerate() {
             widget.root.set_visible(i < items.len());
         }
-        for (widget, (glyph, name, typed, kind)) in widgets.iter().zip(&items) {
-            ui::set_quake_row(widget, glyph, name, *typed, kind, "");
+        for (widget, (glyph, name, typed, kind, note)) in widgets.iter().zip(&items) {
+            ui::set_quake_row(widget, glyph, name, *typed, kind, note);
         }
         drop(widgets);
         inner.shown.set(items.len());
@@ -523,12 +549,67 @@ impl QuakeCurtain {
             inner.tab_waits.set(forward);
             return;
         }
+        if inner.program_waits.get() || self.ask_program(forward) {
+            return;
+        }
         if forward && let Some(edit) = self.with_answer(|a| a.common.clone()) {
             self.apply(&edit);
             return;
         }
         self.open_list();
         self.step(forward, true);
+    }
+
+    /// Tab where the program may know the word: ask it, once for each line.
+    /// Says whether Tab waits for that.
+    fn ask_program(&self, forward: bool) -> bool {
+        let inner = &self.inner;
+        let line = inner.line.borrow().clone();
+        // A path with matches is a path.
+        let is_path = self.with_answer(|a| {
+            let word = line.text[..line.cursor].rsplit(' ').next();
+            !a.list.is_empty() && word.is_some_and(|w| w.contains('/'))
+        });
+        if is_path || !self.with_answer(|a| a.can_ask) || inner.asked.replace(true) {
+            return false;
+        }
+        inner.program_waits.set(true);
+        let weak = Rc::downgrade(inner);
+        inner.program.arm(PROGRAM, move || {
+            if let Some(inner) = weak.upgrade()
+                && inner.program_waits.take()
+            {
+                QuakeCurtain { inner }.complete(forward);
+            }
+        });
+        let answers = inner.completer.ask_program(&line.text, line.cursor);
+        let weak = Rc::downgrade(inner);
+        glib::spawn_future_local(async move {
+            let answer = answers.recv().await;
+            let Some(inner) = weak.upgrade() else { return };
+            // Another line has asked, or will, for itself.
+            if *inner.line.borrow() != line || !inner.asked.get() || inner.output.get() {
+                return;
+            }
+            let quake = QuakeCurtain { inner };
+            let inner = &quake.inner;
+            inner.program.cancel();
+            let waits = inner.program_waits.take();
+            // Late, it does not take a row from under the keys.
+            if let Ok(answer) = answer
+                && !answer.list.is_empty()
+                && inner.chosen.get().is_none()
+                && (waits || !inner.closed.get())
+            {
+                *inner.answer.borrow_mut() = Some(answer);
+                inner.closed.set(false);
+                quake.show(Rows::Matches);
+            }
+            if waits {
+                quake.complete(forward);
+            }
+        });
+        true
     }
 
     /// Show the matches, also where they wait to be asked for.
@@ -902,9 +983,7 @@ impl QuakeCurtain {
                 hints.push(("↑", "Last command"));
             }
         } else {
-            if !self.with_answer(|a| a.list.is_empty() && a.common.is_none())
-                && inner.answer.borrow().is_some()
-            {
+            if self.with_answer(|a| a.can_ask || !a.list.is_empty() || a.common.is_some()) {
                 hints.push(("Tab", "Complete"));
             }
             hints.extend([("↵", "Run"), ("Ctrl+↵", "Run and show the output here")]);
