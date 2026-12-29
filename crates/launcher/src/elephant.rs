@@ -109,7 +109,15 @@ fn response_item(payload: &[u8]) -> Option<SearchResult> {
 
 // ── Socket path ─────────────────────────────────────────────────────────────
 
+/// A socket of a test's own, in place of the session's.
+#[cfg(test)]
+pub(crate) static TEST_SOCKET: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
 fn socket_path() -> PathBuf {
+    #[cfg(test)]
+    if let Some(p) = TEST_SOCKET.lock().unwrap().clone() {
+        return p;
+    }
     // The harnesses point this at nothing for a Helm with no elephant
     // (`POSTURE_ELEPHANT_SOCKET=/nonexistent`), and at a socket nobody
     // listens on for one that does not answer.
