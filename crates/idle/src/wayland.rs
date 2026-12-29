@@ -23,7 +23,7 @@ use std::time::Duration;
 
 use wayland_client::backend::WaylandError;
 use wayland_client::protocol::{wl_registry, wl_seat::WlSeat};
-use wayland_client::{Connection, Dispatch, QueueHandle};
+use wayland_client::{ConnectError, Connection, Dispatch, DispatchError, QueueHandle};
 use wayland_protocols::ext::idle_notify::v1::client::{
     ext_idle_notification_v1::{self, ExtIdleNotificationV1},
     ext_idle_notifier_v1::ExtIdleNotifierV1,
@@ -181,6 +181,9 @@ pub fn start(tx: Sender<Ev>, initial: Timeouts) -> Rearm {
         .name("idle-wayland".into())
         .spawn(move || {
             if let Err(e) = watch(tx.clone(), initial, update_rx, wake_rx) {
+                if is_connection(e.as_ref()) {
+                    posture_system::logout::exit_with_compositor();
+                }
                 let _ = tx.send(Ev::Fatal(format!("idle notify watcher: {e}")));
             }
         })
@@ -217,6 +220,11 @@ impl App {
             timeouts.suspend_ms / 1000
         );
     }
+}
+
+/// The connection failed, and not something that the compositor lacks.
+fn is_connection(e: &(dyn std::error::Error + 'static)) -> bool {
+    e.is::<ConnectError>() || e.is::<DispatchError>() || e.is::<WaylandError>()
 }
 
 fn watch(

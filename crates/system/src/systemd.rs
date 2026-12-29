@@ -168,6 +168,17 @@ pub fn reload_user() -> Result<(), String> {
     systemctl(Manager::User, &["daemon-reload".to_string()])
 }
 
+/// The environment that the user manager gives to what it starts.
+pub fn user_environment() -> Result<Properties, String> {
+    let out = command(Manager::User, &["show-environment"])
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| format!("systemctl show-environment: {e}"))?;
+    Ok(Properties(
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    ))
+}
+
 /// What `systemctl show` printed: `Key=value` lines.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Properties(String);

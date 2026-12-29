@@ -1,6 +1,6 @@
 //! Idle manager — `posture idle` replaces swayidle.
 //!
-//! Runs as its own process (a systemd user service in sway-session.target),
+//! Runs as its own process (a systemd user service in graphical-session.target),
 //! deliberately NOT inside the panel daemon: the lock lifecycle must not die
 //! with a panel crash. Three sources feed one event loop on this thread:
 //!

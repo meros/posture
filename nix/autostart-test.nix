@@ -142,7 +142,10 @@ pkgs.testers.runNixOSTest {
             if "posture" in line and ("Failed with result" in line or "crash-report" in line)
         ]
         assert not bad, "\n".join(bad)
-        failed = machine.succeed(alice("systemctl --user list-units --failed --plain --no-legend"))
+        # Ours: GTK's own portal service ends with an error whenever its display goes.
+        failed = machine.succeed(
+            alice("systemctl --user list-units --failed --plain --no-legend 'posture*'")
+        )
         assert not failed.strip(), failed
         assert machine.execute(f"ls -A {REPORTS} | grep .")[0] != 0, "there is a crash report"
 
@@ -264,7 +267,8 @@ pkgs.testers.runNixOSTest {
 
     with subtest("a crash of Posture still gives a report, and Posture comes back"):
         [shell, idle, agent] = pids()
-        machine.succeed(f"kill -SEGV {shell}")
+        # As a panic ends it. Rust ignores the first SIGSEGV that comes from outside.
+        machine.succeed(f"kill -ABRT {shell}")
         machine.wait_until_succeeds(f"ls -A {REPORTS} | grep .", timeout=120)
         machine.wait_until_succeeds(
             alice("busctl --user status org.kde.StatusNotifierWatcher"), timeout=60

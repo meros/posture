@@ -17,6 +17,7 @@ pub mod capture;
 pub mod clipboard;
 pub mod inhibit;
 pub mod lid;
+pub mod logout;
 pub mod mpris;
 pub mod parent_pid;
 pub mod power;
