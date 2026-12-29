@@ -308,10 +308,16 @@ thread_local! {
     static OPEN_CENTRE: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
 }
 
+/// Say in the log that a quiet stretch ended. How many were held, not from
+/// whom: the log goes along with a report.
+fn log_over(summary: &Summary) {
+    log::info!("quiet: over, {} held", summary.total());
+}
+
 /// Post the end card. Transient: it is a count of what history already
 /// holds, so it does not go there itself.
 fn post(store: &StoreRef, summary: Summary) {
-    log::info!("quiet: over, {} held ({})", summary.total(), summary.body());
+    log_over(&summary);
     let id = store_add(
         store,
         Notification {
@@ -566,6 +572,19 @@ mod tests {
         // Counted once: the next stretch starts from nothing.
         c.set_signals(sharing());
         assert_eq!(c.set_signals(Signals::default()), None);
+    }
+
+    #[test]
+    fn the_log_says_how_many_were_held_and_not_from_whom() {
+        posture_base_core::logring::init();
+        let mut c = Context::default();
+        c.set_signals(sharing());
+        c.hold(&n(1, "Clinic", Urgency::Normal));
+        c.hold(&n(2, "Bank", Urgency::Normal));
+        log_over(&c.set_signals(Signals::default()).unwrap());
+        let log = posture_base_core::logring::tail(200);
+        let line = log.iter().find(|l| l.contains("quiet: over")).unwrap();
+        assert!(line.ends_with("quiet: over, 2 held"), "{line}");
     }
 
     #[test]

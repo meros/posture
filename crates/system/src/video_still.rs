@@ -15,6 +15,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use posture_base_core::logring::unnamed;
 use posture_model::wallpaper::{is_image, is_video};
 
 use crate::video_wallpaper::player;
@@ -47,7 +48,10 @@ pub fn still_for(video: &Path) -> Result<PathBuf, String> {
         return Ok(still);
     }
     make(&player, &video, &still).map_err(|e| {
-        log::warn!("wallpaper: no still of {}: {e}", video.display());
+        log::warn!(
+            "wallpaper: no still of the video: {}",
+            unnamed(&e.to_string())
+        );
         format!("{name} cannot be the wallpaper: no video in it can be read.")
     })?;
     Ok(still)

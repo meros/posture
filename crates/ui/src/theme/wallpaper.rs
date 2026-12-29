@@ -27,6 +27,7 @@ use material_colors::color::Rgb as MaterialRgb;
 use material_colors::quantize::{Quantizer, QuantizerCelebi};
 use material_colors::score::Score;
 
+use posture_base_core::logring::unnamed;
 use posture_model::store;
 use posture_tokens::{Backdrop, Oklch, Palette, Rgb, tint};
 
@@ -289,7 +290,7 @@ fn pick(counts: &[(Rgb, u32)], ranked: &[Rgb]) -> Option<Sample> {
 /// The image, decoded small, as opaque pixels, and its luminance grid.
 fn sample(path: &Path) -> Option<(Vec<MaterialRgb>, Grid)> {
     let pixbuf = gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(path, SAMPLE, SAMPLE, true)
-        .map_err(|e| log::warn!("wallpaper: cannot read {}: {e}", path.display()))
+        .map_err(|e| log::warn!("wallpaper: cannot read it: {}", unnamed(&e.to_string())))
         .ok()?;
     let channels = pixbuf.n_channels() as usize;
     let stride = pixbuf.rowstride() as usize;
@@ -560,8 +561,7 @@ fn refresh() {
                 return false;
             };
             log::info!(
-                "wallpaper: {} -> {:?}, text on {:?}",
-                image.display(),
+                "wallpaper: {:?}, text on {:?}",
                 sample.colours.as_ref().map(Sample::hues),
                 sample.grid.text_backdrop()
             );

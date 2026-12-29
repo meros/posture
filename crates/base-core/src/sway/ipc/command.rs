@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use swayipc::Connection;
 
 use super::connect::connect;
+use crate::logring::unnamed;
 
 /// Fire a sway command (workspace switch on bar click, etc.) without
 /// blocking the GTK thread. Each call opens a throwaway connection —
@@ -45,7 +46,7 @@ pub fn run_commands(cmds: Vec<String>) {
                             log::debug!("sway ipc: `{cmd}`: {e}");
                         }
                     }
-                    Err(e) => log::warn!("sway ipc: `{cmd}` failed: {e}"),
+                    Err(e) => log::warn!("sway ipc: `{}` failed: {e}", shown(&cmd)),
                 }
             }
         },
@@ -136,7 +137,7 @@ fn run_one_with_reconnect(conn: &mut Option<Connection>, cmd: &str) {
             Err(e) => {
                 *conn = None;
                 if attempt == 1 {
-                    log::warn!("sway ipc: `{cmd}` failed: {e}");
+                    log::warn!("sway ipc: `{}` failed: {e}", shown(cmd));
                 }
             }
         }
@@ -155,13 +156,13 @@ pub fn sway_refuses(cmd: &str, then: impl FnOnce(bool) + 'static) {
                 let mut c = connect()?;
                 let version = c.get_version()?.human_readable;
                 if !names_sway(&version) {
-                    log::info!("sway ipc: not asked `{cmd}`: this is {version}");
+                    log::info!("sway ipc: not asked `{}`: this is {version}", shown(&cmd));
                     return Ok(false);
                 }
                 Ok(c.run_command(&cmd)?.iter().any(Result::is_err))
             };
             ask().unwrap_or_else(|e: swayipc::Error| {
-                log::info!("sway ipc: no answer to `{cmd}`: {e}");
+                log::info!("sway ipc: no answer to `{}`: {e}", shown(&cmd));
                 false
             })
         },
@@ -181,5 +182,47 @@ pub fn run_command_blocking(cmd: &str) -> Result<(), String> {
     connect()
         .and_then(|mut c| c.run_command(cmd))
         .and_then(|outcomes| outcomes.into_iter().find(Result::is_err).unwrap_or(Ok(())))
-        .map_err(|e| format!("sway ipc: command `{cmd}` failed: {e}"))
+        .map_err(|e| {
+            let why = unnamed(&e.to_string());
+            format!("sway ipc: command `{}` failed: {why}", shown(cmd))
+        })
+}
+
+/// `cmd` for the log: without what it runs (a command typed in the launcher,
+/// a web search) and without what it quotes (a wallpaper, a workspace).
+fn shown(cmd: &str) -> String {
+    let cmd = unnamed(cmd);
+    let runs = if cmd.starts_with("exec ") {
+        Some("exec".len())
+    } else {
+        cmd.find(" exec ").map(|at| at + " exec".len())
+    };
+    match runs {
+        Some(end) => format!("{} …", &cmd[..end]),
+        None => cmd,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_logged_command_says_neither_what_it_runs_nor_what_it_names() {
+        for (cmd, logged) in [
+            ("exec xdg-open https://example.org/?q=rash", "exec …"),
+            ("[con_id=7] exec secret-tool", "[con_id=7] exec …"),
+            (
+                "output * bg \"/home/ada/x.png\" fill",
+                "output * bg \"…\" fill",
+            ),
+            (
+                "workspace \"Acme\"; [con_id=7] focus",
+                "workspace \"…\"; [con_id=7] focus",
+            ),
+            ("[con_id=7] focus", "[con_id=7] focus"),
+        ] {
+            assert_eq!(shown(cmd), logged);
+        }
+    }
 }

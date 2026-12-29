@@ -601,6 +601,7 @@ fn build_footer(state: &Rc<State>, status: &gtk4::Label, undo_btn: &gtk4::Button
             let state = state.clone();
             move || Some(state.tuning.borrow().as_nix(&state.system))
         },
+        || format!("Copied. {}", posture_model::store::NIX_PASTE),
     );
 
     let (footer, shared_status) = posture_settings_kit::form::footer(&[undo_btn, &reset, &copy]);

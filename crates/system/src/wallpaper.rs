@@ -96,7 +96,7 @@ fn video_speed() -> f64 {
 /// Replay the saved pick at panel startup.
 pub fn apply_saved() {
     if let Some(w) = store::current().wallpaper {
-        log::info!("wallpaper: replaying {}", w.path.display());
+        log::info!("wallpaper: replaying the saved one");
         apply(&w);
     } else {
         // No pick: sway's config line stands, and only the video it may

@@ -35,6 +35,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gtk4::prelude::*;
 use gtk4::{Button, Label, ListBox, RevealerTransitionType, Spinner, Switch};
 
+use posture_base_core::logring::unnamed;
 use posture_base_core::spawn::spawn_work;
 use posture_devices::network::{
     ActiveConnection, ConnectivityState, ICON_DISCONNECTED, ICON_ETHERNET, NmResult, display_name,
@@ -739,7 +740,7 @@ impl NetworkSection {
         let weak = self.downgrade();
         spawn_work(work, move |result| {
             if let NmResult::Failure(msg) = &result {
-                log::info!("network: {msg}");
+                log::info!("network: {}", unnamed(msg));
             }
             let Some(s) = weak.upgrade().map(NetworkSection) else {
                 return;
@@ -872,7 +873,7 @@ impl NetworkSection {
             },
             move |r| {
                 if let Err(e) = r {
-                    log::info!("network: tailscale: {e}");
+                    log::info!("network: tailscale: {}", unnamed(&e));
                 }
                 if let Some(s) = weak.upgrade() {
                     NetworkSection(s).read_tailscale();

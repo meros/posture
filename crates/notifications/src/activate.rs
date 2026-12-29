@@ -97,7 +97,8 @@ fn send_action(store: &StoreRef, id: u32, key: &str, token: Option<String>) {
     } else {
         ""
     };
-    log::info!("Action invoked: notification {id}, action {key}{with}");
+    // Not the key: the sender chose it.
+    log::info!("Action invoked: notification {id}{with}");
     store::store_action_invoked(store, id, key, token.as_deref());
 }
 

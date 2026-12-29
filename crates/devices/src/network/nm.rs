@@ -320,7 +320,7 @@ pub fn activate_by_id(conn: &Connection, id: &str) -> Result<(), String> {
         .into_iter()
         .find(|(_, name, _)| name == id)
         .map(|(path, _, _)| path)
-        .ok_or_else(|| format!("no connection named {id}"))?;
+        .ok_or_else(|| format!("no connection named “{id}”"))?;
     activate(conn, &path, &AtomicBool::new(false))
 }
 
@@ -350,7 +350,7 @@ pub fn deactivate_by_id(conn: &Connection, id: &str) -> Result<(), String> {
     let active = paths(conn, MANAGER_PATH, IFACE_MANAGER, "ActiveConnections")
         .into_iter()
         .find(|path| prop::<String>(conn, path, IFACE_ACTIVE, "Id").as_deref() == Some(id))
-        .ok_or_else(|| format!("{id} is not active"))?;
+        .ok_or_else(|| format!("“{id}” is not active"))?;
     deactivate(conn, &active)
 }
 

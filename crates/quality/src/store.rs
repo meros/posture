@@ -307,7 +307,8 @@ pub(super) mod tests {
             .args([name, "--nocapture"])
             .env_clear()
             .envs([(CHILD, "1"), ("PATH", "/var/empty")])
-            .env("TMPDIR", &home);
+            .env("TMPDIR", &home)
+            .env("HOME", &home);
         // SAFETY: unshare is async-signal-safe and touches no memory.
         unsafe {
             child.pre_exec(|| {

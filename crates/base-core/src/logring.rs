@@ -100,3 +100,64 @@ pub fn tail(n: usize) -> Vec<String> {
         .cloned()
         .collect()
 }
+
+/// `text` for the log, with what stands between quotes left out. The log
+/// goes along with a report, and what a service or the compositor quotes is a
+/// name: a network, a file, a workspace.
+///
+/// A `'` opens a quote only at the start of a word and closes one only at the
+/// end of a word, so an apostrophe is neither. A quote that is not closed
+/// runs to the end.
+pub fn unnamed(text: &str) -> String {
+    let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    let mut before = None;
+    while let Some(c) = chars.next() {
+        out.push(c);
+        let close = match c {
+            '"' | '`' => c,
+            '\'' if !word(before) => c,
+            '“' => '”',
+            '‘' => '’',
+            _ => {
+                before = Some(c);
+                continue;
+            }
+        };
+        out.push('…');
+        while let Some(c) = chars.next() {
+            if c == close && !(matches!(c, '\'' | '’') && word(chars.peek().copied())) {
+                out.push(c);
+                break;
+            }
+        }
+        before = Some(close);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_quoted_is_not_logged() {
+        for (said, logged) in [
+            (
+                "Connection 'Ada's net' is not available on device wlan0",
+                "Connection '…' is not available on device wlan0",
+            ),
+            (
+                "Unable to access background file \"/home/ada/x.png\": no",
+                "Unable to access background file \"…\": no",
+            ),
+            ("“Office VPN” is not active", "“…” is not active"),
+            ("it can't, and `won't`", "it can't, and `…`"),
+            ("cut off: 'Ada's ne", "cut off: '…"),
+            ("no quotes", "no quotes"),
+        ] {
+            assert_eq!(unnamed(said), logged);
+        }
+    }
+}

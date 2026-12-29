@@ -101,6 +101,16 @@ pub struct Displays {
 }
 
 impl Displays {
+    /// Whether a profile names a screen by its serial number. A pattern for
+    /// any, and the word for a screen that has none, are not one.
+    pub(super) fn has_serials(&self) -> bool {
+        self.profiles
+            .iter()
+            .flat_map(|p| &p.outputs)
+            .filter_map(|o| o.criteria.serial.as_deref())
+            .any(|s| s != "Unknown" && s.chars().any(|c| !matches!(c, '*' | '?')))
+    }
+
     /// Drop what cannot be applied: a scale outside what sway accepts, an
     /// empty name, a profile with no outputs.
     pub(super) fn sanitized(self) -> Displays {

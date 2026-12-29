@@ -47,7 +47,9 @@ Each report is a folder in `~/.local/state/posture/reports`, which only you can 
 | `screenshot.png` | The picture, if you attached one |
 | `log.txt` | The last 80 log lines, if attached. A crash always has them |
 
-In logs and crash details your home directory is written as `~`. Posture keeps at most 50 reports
+In logs and crash details your home directory is written as `~`, and the name of your computer is left
+out. The log does not say who sent a notification, which network or VPN you use, or what you typed in
+the launcher. The message of a crash can still hold a piece of text that was on the screen. Posture keeps at most 50 reports
 and 200 MB, and deletes the ones not seen for longest first.
 
 If you open an issue on [GitHub](https://github.com/meros/posture), copy in only the parts of

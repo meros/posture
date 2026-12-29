@@ -140,13 +140,22 @@ fn execute(words: &[&str]) -> Result<String, String> {
             Ok(String::new())
         }
         ["nix", sections @ ..] if !sections.is_empty() => {
-            Settings::load().as_nix(sections).ok_or_else(|| {
+            let settings = Settings::load();
+            let nix = settings.as_nix(sections).ok_or_else(|| {
                 format!(
                     "`{}` has no Nix form; the sections are {}",
                     sections.join(" "),
                     Settings::NIX_SECTIONS.join(", ")
                 )
-            })
+            })?;
+            // Beside the option, not in it: that is piped into a file.
+            if settings.nix_has_serials(sections) {
+                eprintln!("posture settings: the serial numbers of your screens are in this");
+            }
+            if settings.nix_rounds_place(sections) {
+                eprintln!("posture settings: your place is rounded to whole degrees");
+            }
+            Ok(nix)
         }
         ["apply"] => {
             let settings = Settings::load();

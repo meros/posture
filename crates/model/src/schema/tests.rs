@@ -666,3 +666,89 @@ fn write_settings_defaults() {
     let path = format!("{dir}/data/settings-defaults.json");
     std::fs::write(path, defaults_json()).unwrap();
 }
+
+/// A person's settings, with all they hold that says who or where they are.
+fn personal(home: &str) -> Settings {
+    let mut s = Settings::default();
+    for (key, value) in [
+        (
+            "wallpaper.path",
+            serde_json::json!(format!("{home}/family.mkv")),
+        ),
+        ("daylight.latitude", serde_json::json!(12.3456)),
+        ("daylight.longitude", serde_json::json!(-45.6789)),
+        (
+            "capture.folder",
+            serde_json::json!(format!("{home}/Shots/work")),
+        ),
+        (
+            "displays.profiles",
+            serde_json::json!([{
+                "name": "desk",
+                "outputs": [{
+                    "match": {"make": "Acme", "model": "A1", "serial": "SN0042"},
+                    "enabled": true,
+                }],
+            }]),
+        ),
+    ] {
+        s.set(key, value).unwrap();
+    }
+    s
+}
+
+#[test]
+fn a_nix_copy_holds_no_exact_place_no_home_and_no_unmentioned_serial() {
+    let home = posture_base_core::paths::home().unwrap();
+    let home = home.to_str().unwrap();
+    let s = personal(home);
+    for section in Settings::NIX_SECTIONS {
+        let nix = s.as_nix(&[section]).unwrap();
+        let says = s.nix_says(&[section]);
+        for exact in ["12.3", "45.6", "family", home] {
+            assert!(!nix.contains(exact), "{section} gives away {exact}: {nix}");
+        }
+        assert_eq!(
+            nix.contains("SN0042"),
+            says.contains("with the serial numbers of your screens"),
+            "{section}: {says}"
+        );
+        assert_eq!(
+            nix.contains("latitude = 12.0;"),
+            says.contains("Your place is rounded"),
+            "{section}: {says}"
+        );
+    }
+    let nix = s.as_nix(&["look", "daylight", "night_light"]).unwrap();
+    assert!(nix.contains("    latitude = 12.0;\n"), "{nix}");
+    assert!(nix.contains("    longitude = -46.0;\n"), "{nix}");
+    let nix = s.as_nix(&["capture"]).unwrap();
+    assert!(nix.contains("folder = \"~/Shots/work\";"), "{nix}");
+    assert_eq!(s.daylight().latitude, Some(12.3456), "the settings keep it");
+}
+
+#[test]
+fn a_nix_copy_with_nothing_personal_in_it_says_only_where_to_paste() {
+    let mut s = Settings::default();
+    let all = Settings::NIX_SECTIONS;
+    assert_eq!(
+        s.nix_says(&all),
+        "Copied. Paste it into your NixOS configuration"
+    );
+    // A pattern for any serial number, and what a screen without one says.
+    for serial in ["*", "Unknown"] {
+        s.set(
+            "displays.profiles",
+            serde_json::json!([{
+                "name": "desk",
+                "outputs": [{"match": {"serial": serial}, "enabled": true}],
+            }]),
+        )
+        .unwrap();
+        assert_eq!(
+            s.nix_says(&all),
+            "Copied. Paste it into your NixOS configuration",
+            "{serial}"
+        );
+    }
+}

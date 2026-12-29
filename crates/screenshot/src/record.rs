@@ -165,11 +165,7 @@ fn spawn(store: &StoreRef, path: PathBuf, target: Vec<String>) {
             a.started = Instant::now();
         }
     });
-    log::info!(
-        "record: wf-recorder {} -> {}",
-        target.join(" "),
-        path.display()
-    );
+    log::info!("record: wf-recorder {}", target.join(" "));
 
     let store = store.clone();
     posture_base_core::spawn::spawn_work(
