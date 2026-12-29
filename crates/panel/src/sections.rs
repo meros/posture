@@ -21,6 +21,9 @@ pub(super) struct SwitchEntry {
     pub(super) spec: tiles::TileSpec,
     pub(super) active: Cell<bool>,
     pub(super) status: RefCell<String>,
+    /// Whether this computer has what the switch turns on. Without it the
+    /// search does not offer the switch.
+    pub(super) there: Cell<bool>,
 }
 
 impl SwitchEntry {
@@ -29,6 +32,7 @@ impl SwitchEntry {
             spec,
             active: Cell::new(false),
             status: RefCell::new(String::new()),
+            there: Cell::new(true),
         })
     }
 
@@ -37,9 +41,8 @@ impl SwitchEntry {
         let weak = Rc::downgrade(self);
         move |text, on| {
             if let Some(entry) = weak.upgrade() {
-                if let Some(on) = on {
-                    entry.active.set(on);
-                }
+                entry.there.set(on.is_some());
+                entry.active.set(on == Some(true));
                 *entry.status.borrow_mut() = text.to_string();
             }
         }
@@ -56,6 +59,7 @@ impl SwitchEntry {
             move || read(),
             move |state| {
                 let Some(entry) = weak.upgrade() else { return };
+                entry.there.set(state != tiles::TileState::Unavailable);
                 let on = matches!(state, tiles::TileState::Active);
                 entry.active.set(on);
                 if let Some(cb) = on_state {
@@ -165,6 +169,10 @@ impl Sections {
         };
         sections.network.connect_tile_status(wifi.follower());
         sections.bluetooth.connect_tile_status(bluetooth.follower());
+        // That told them what an empty reading says. Nothing was read yet, so
+        // the search offers both until a reading says otherwise.
+        wifi.there.set(true);
+        bluetooth.there.set(true);
         Rc::new(sections)
     }
 
@@ -193,5 +201,22 @@ pub(super) fn state_line_str(on: bool, status: &str) -> String {
         status.to_string()
     } else {
         format!("{state} · {status}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_switch_is_there_as_long_as_its_hardware_is() {
+        let entry = SwitchEntry::new(tiles::bluetooth_spec());
+        let tell = entry.follower();
+        tell("On", Some(true));
+        assert!(entry.there.get() && entry.active.get());
+        tell("", None);
+        assert!(!entry.there.get() && !entry.active.get());
+        tell("Off", Some(false));
+        assert!(entry.there.get() && !entry.active.get());
     }
 }

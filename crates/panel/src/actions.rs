@@ -69,7 +69,7 @@ pub(super) fn deck_actions(sections: &Sections, query: &str) -> Vec<posture_laun
     use posture_launcher::Action;
     let emit_durations = query_mentions_duration(query);
     let mut out = Vec::new();
-    for sw in &sections.switches {
+    for sw in sections.switches.iter().filter(|sw| sw.there.get()) {
         let status = sw.status.borrow();
         out.push(Action::new(
             &format!("tile:{}", sw.spec.label),
