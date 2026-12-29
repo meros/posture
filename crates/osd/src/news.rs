@@ -70,7 +70,9 @@ impl Osd {
 
     /// Show `news` on its screen, in place of what the card says now.
     fn news(&self, news: &PoiseNews, fullscreen: bool) {
-        if !wanted() || !shows(news, fullscreen) {
+        let shows = wanted() && shows(news, fullscreen);
+        log::debug!("osd: news {:?}, shown: {shows}", news.text);
+        if !shows {
             return;
         }
         self.showing.set(Showing::Other);
