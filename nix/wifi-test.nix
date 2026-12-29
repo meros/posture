@@ -148,6 +148,13 @@ pkgs.testers.runNixOSTest {
         return machine.succeed("ls /etc/NetworkManager/system-connections").split()
 
 
+    def secrets(name, setting):
+        # The command that asks NetworkManager. `nmcli -s` leaves the password out about once in
+        # thirty times, of any network.
+        path = machine.succeed(f"nmcli -g NAME,DBUS-PATH connection | sed -n 's/^{name}://p'").strip()
+        return f"busctl call org.freedesktop.NetworkManager {path} org.freedesktop.NetworkManager.Settings.Connection GetSecrets s {setting}"
+
+
     def is_up(name):
         machine.wait_until_succeeds(
             f"nmcli -t -f GENERAL.CONNECTION,GENERAL.STATE device show wlan0 | tr '\\n' ' ' | grep -F '{name} GENERAL.STATE:100'",
@@ -173,19 +180,23 @@ pkgs.testers.runNixOSTest {
             assert on_disk() == [], on_disk()
 
     with subtest("a saved password stays until another one works"):
-        shown = "nmcli -s -g 802-11-wireless-security.psk,connection.zone connection show Kitchen"
+        def is_kept():
+            assert saved() == ["Kitchen"], saved()
+            psk = machine.succeed(secrets("Kitchen", "802-11-wireless-security"))
+            assert '"psk" s "hunter22"' in psk, psk
+            files = machine.succeed("grep -h -e ^psk= -e ^zone= /etc/NetworkManager/system-connections/*")
+            assert sorted(files.split()) == ["psk=hunter22", "zone=home"], files
+
         assert join("Kitchen", "hunter22", hidden=False) == "joined"
         machine.succeed("nmcli connection modify Kitchen connection.zone home")
         said = join("Kitchen", "hunter23", hidden=False)
         assert said == "Wrong password", said
-        assert saved() == ["Kitchen"] and on_disk() == ["Kitchen.nmconnection"], f"{saved()} {on_disk()}"
-        assert sorted(machine.succeed(shown).split()) == ["home", "hunter22"], machine.succeed(shown)
+        is_kept()
         assert join("Kitchen", hidden=False) == "joined"
         # What it is given is saved: the right one takes the place of a wrong one.
         machine.succeed("nmcli connection modify Kitchen 802-11-wireless-security.psk hunter23")
         assert join("Kitchen", "hunter22", hidden=False) == "joined"
-        assert saved() == ["Kitchen"], saved()
-        assert sorted(machine.succeed(shown).split()) == ["home", "hunter22"], machine.succeed(shown)
+        is_kept()
         machine.succeed("systemctl restart NetworkManager")
         is_up("Kitchen")
         machine.succeed("nmcli connection delete Kitchen")
@@ -247,12 +258,12 @@ pkgs.testers.runNixOSTest {
         is_up("Office")
 
     with subtest("only its owner reads the password"):
-        password = "nmcli -s -g 802-1x.password connection show Office"
-        assert machine.succeed(person("alice", password)).strip() == "correct-horse"
-        read = machine.execute(person("bob", password) + " 2>&1")[1]
-        assert "correct-horse" not in read, read
+        asked = secrets("Office", "802-1x")
+        assert '"password" s "correct-horse"' in machine.succeed(person("alice", asked))
+        refused, read = machine.execute(person("bob", asked) + " 2>&1")
+        assert refused != 0 and "correct-horse" not in read, read
         # What the other choice says about everybody is true too.
         assert sign_in(everybody=True) == "joined"
-        assert machine.succeed(person("bob", password)).strip() == "correct-horse"
+        assert '"password" s "correct-horse"' in machine.succeed(person("bob", secrets("Office", "802-1x")))
   '';
 }
