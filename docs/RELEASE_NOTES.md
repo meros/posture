@@ -33,6 +33,9 @@ Tested together with Poise 0.10.0.
   for Poise have it. Take `posture-jump`, `posture jump` and the mode `posture-jump` out of a
   config of your own. On sway there is no switcher from Posture.
 
+- **`posture` with an unknown word**: In a terminal it now says so and ends with 2. It used to open or close
+  the launcher. A key binding with an unknown word still does.
+
 ### What you get
 
 - **Launcher and bar**: Launcher and control panel in one search field (`Super+Space`),

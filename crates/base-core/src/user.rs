@@ -1,6 +1,7 @@
 //! Who a uid is: the login name from the passwd database. The lock screen
 //! authenticates as the current user, user switching compares against it,
-//! and the polkit agent names the identity a dialog asks for.
+//! and the polkit agent names the identity a dialog asks for. And how they
+//! write a number.
 
 /// The login name of `uid`, from its passwd entry.
 pub fn name_of(uid: u32) -> Option<String> {
@@ -26,12 +27,25 @@ pub fn name_of(uid: u32) -> Option<String> {
     Some(name.to_string_lossy().into_owned()).filter(|n| !n.is_empty())
 }
 
+/// The user this process runs as.
+pub fn uid() -> u32 {
+    // SAFETY: getuid cannot fail and touches no memory.
+    unsafe { libc::getuid() }
+}
+
 /// The user running this process: the passwd entry for our uid
 /// (authoritative), `$USER` as the fallback for odd environments.
 pub fn current() -> Option<String> {
     // SAFETY: getuid cannot fail.
-    name_of(unsafe { libc::getuid() })
-        .or_else(|| std::env::var("USER").ok().filter(|u| !u.is_empty()))
+    name_of(uid()).or_else(|| std::env::var("USER").ok().filter(|u| !u.is_empty()))
+}
+
+/// Whether this user writes 1,5 and not 1.5, by the locale that the toolkit
+/// took from the environment.
+pub fn decimal_comma() -> bool {
+    // SAFETY: the string belongs to the C library, and its first byte is read
+    // at once.
+    unsafe { *libc::nl_langinfo(libc::RADIXCHAR) as u8 == b',' }
 }
 
 #[cfg(test)]

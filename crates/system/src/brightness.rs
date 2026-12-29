@@ -6,6 +6,12 @@
 
 use std::process::Command;
 
+/// Whether this computer has a screen whose brightness it can set. A monitor
+/// on a cable is none, whatever its own buttons can do.
+pub fn exists() -> bool {
+    std::fs::read_dir("/sys/class/backlight").is_ok_and(|mut d| d.next().is_some())
+}
+
 /// The backlight as a percentage, or `None` when `brightnessctl` fails or
 /// says something this does not read.
 pub fn read() -> Option<u32> {
@@ -42,8 +48,12 @@ pub fn set_and_wait(pct: u32) {
 }
 
 /// Move the backlight `step` percent up or down, and wait until it has,
-/// so a [`read`] after it sees the new level.
+/// so a [`read`] after it sees the new level. Down ends at 1 %: at 0 some
+/// screens go dark, and the key that brings the light back is hard to find.
 pub fn adjust(step: u32, up: bool) {
+    if !up && read().is_some_and(|now| now <= step) {
+        return set_and_wait(1);
+    }
     let sign = if up { '+' } else { '-' };
     let _ = Command::new("brightnessctl")
         .args(["--class=backlight", "set", &format!("{step}%{sign}")])

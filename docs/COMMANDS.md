@@ -42,6 +42,7 @@ These go to the shell that is already running.
 
 | Command | What it does |
 |---|---|
+| `posture --help` | List the commands |
 | `posture --version` | Print the version and the commit it was built from |
 | `posture settings …` | Read and change settings ([SETTINGS.md](SETTINGS.md#from-the-command-line)) |
 | `posture lock` | Lock the screen |

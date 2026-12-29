@@ -27,6 +27,14 @@ pub struct ResolvedIdentity {
     pub uid: u32,
 }
 
+/// Put the person at the screen first when they are an administrator: the card
+/// asks for the first one's password, and polkit names them in an order of its
+/// own.
+fn own_first(identities: &mut [ResolvedIdentity], uid: u32) {
+    // Stable, so the others keep polkit's order.
+    identities.sort_by_key(|i| i.uid != uid);
+}
+
 /// A polkit auth request, normalised for the GTK main thread.
 #[derive(Debug, Clone)]
 pub struct AuthRequest {
@@ -88,7 +96,7 @@ impl Agent {
             identities.len()
         );
 
-        let resolved: Vec<ResolvedIdentity> = identities
+        let mut resolved: Vec<ResolvedIdentity> = identities
             .iter()
             .filter_map(|(kind, ident_details)| {
                 if kind != "unix-user" {
@@ -107,6 +115,7 @@ impl Agent {
                 "no usable unix-user identities in auth request".into(),
             ));
         }
+        own_first(&mut resolved, posture_base_core::user::uid());
 
         let (reply_tx, reply_rx) = oneshot::channel();
         let request = AuthRequest {
@@ -661,5 +670,22 @@ mod tests {
         assert!(result.is_err());
         assert!(calls.is_empty());
         assert!(slept.iter().sum::<Duration>() >= REGISTER_PATIENCE);
+    }
+
+    #[test]
+    fn the_card_asks_the_person_at_the_screen() {
+        let order = |uid| -> Vec<u32> {
+            let mut of: Vec<ResolvedIdentity> = [1000, 1001, 1002]
+                .map(|uid| ResolvedIdentity {
+                    username: format!("u{uid}"),
+                    uid,
+                })
+                .into();
+            own_first(&mut of, uid);
+            of.iter().map(|i| i.uid).collect()
+        };
+        assert_eq!(order(1001), [1001, 1000, 1002]);
+        // Who is no administrator chooses one.
+        assert_eq!(order(1234), [1000, 1001, 1002]);
     }
 }

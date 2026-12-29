@@ -414,6 +414,7 @@ impl NetworkSection {
             ui::Kind::Secondary,
         );
         editor.add_css_class("section-launch-btn");
+        editor.set_visible(glib::find_program_in_path("nm-connection-editor").is_some());
         editor.connect_clicked(|_| {
             let _ = std::process::Command::new("nm-connection-editor").spawn();
         });

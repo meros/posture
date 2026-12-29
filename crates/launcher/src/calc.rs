@@ -22,7 +22,11 @@
 
 /// The value of `input`, or `None` when it is not arithmetic this reads.
 pub fn eval(input: &str) -> Option<f64> {
-    let tokens = lex(input)?;
+    eval_in(input, posture_base_core::user::decimal_comma())
+}
+
+fn eval_in(input: &str, decimal_comma: bool) -> Option<f64> {
+    let tokens = lex(input, decimal_comma)?;
     let mut p = Parser { tokens, pos: 0 };
     let v = p.expr()?;
     (p.pos == p.tokens.len() && v.is_finite()).then_some(v)
@@ -33,7 +37,7 @@ pub fn eval(input: &str) -> Option<f64> {
 /// number or a word that happens to be a constant ("e") does not turn every
 /// query into a calculator row.
 pub fn looks_like_arithmetic(input: &str) -> bool {
-    let Some(tokens) = lex(input) else {
+    let Some(tokens) = lex(input, posture_base_core::user::decimal_comma()) else {
         return false;
     };
     let has_op = tokens.iter().any(|t| {
@@ -76,7 +80,25 @@ fn is_constant(name: &str) -> bool {
     matches!(name, "pi" | "π" | "e" | "tau" | "τ")
 }
 
-fn lex(input: &str) -> Option<Vec<Tok>> {
+/// A number with its separators as somebody typed them. A point is always the
+/// decimal sign. A comma is too, unless it can only group thousands
+/// (`1,000,000`, `1,234.5`); one comma before three digits is either, and
+/// `decimal_comma`, how this user writes numbers, decides. `1_000` groups for
+/// everybody.
+fn number(text: &str, decimal_comma: bool) -> Option<f64> {
+    let text: String = text.chars().filter(|c| *c != '_').collect();
+    let whole_end = text.find(['.', 'e', 'E']).unwrap_or(text.len());
+    let groups: Vec<&str> = text[..whole_end].split(',').collect();
+    let grouped = groups.len() > 1
+        && (1..=3).contains(&groups[0].len())
+        && groups[1..].iter().all(|g| g.len() == 3)
+        && (groups.len() > 2 || text[whole_end..].starts_with('.') || !decimal_comma);
+    text.replace(',', if grouped { "" } else { "." })
+        .parse()
+        .ok()
+}
+
+fn lex(input: &str, decimal_comma: bool) -> Option<Vec<Tok>> {
     let mut out = Vec::new();
     let chars: Vec<char> = input.chars().collect();
     let mut i = 0;
@@ -116,14 +138,8 @@ fn lex(input: &str) -> Option<Vec<Tok>> {
                         i += 1;
                     }
                 }
-                // A comma is the Swedish decimal separator; there is no
-                // thousands separator to confuse it with (`1_000` groups).
-                let text: String = chars[start..i]
-                    .iter()
-                    .filter(|c| **c != '_')
-                    .map(|c| if *c == ',' { '.' } else { *c })
-                    .collect();
-                out.push(Tok::Num(text.parse().ok()?));
+                let text: String = chars[start..i].iter().collect();
+                out.push(Tok::Num(number(&text, decimal_comma)?));
             }
             '+' | '-' | '*' | '/' | '%' | '^' => {
                 out.push(Tok::Op(c));
@@ -337,6 +353,22 @@ mod tests {
         close("3 × 4", 12.0);
         close("12 ÷ 4", 3.0);
         close("5 − 2", 3.0);
+    }
+
+    #[test]
+    fn a_comma_groups_or_divides_as_the_user_writes_it() {
+        for decimal_comma in [false, true] {
+            let n = |s| number(s, decimal_comma);
+            assert_eq!(n("1,5"), Some(1.5));
+            assert_eq!(n("0,25"), Some(0.25));
+            assert_eq!(n("1.000"), Some(1.0));
+            assert_eq!(n("1,234.5"), Some(1234.5));
+            assert_eq!(n("1,000,000"), Some(1e6));
+            assert_eq!(n("1,00,000"), None);
+        }
+        // Three thousand, or three.
+        assert_eq!(eval_in("1,000*3", false), Some(3000.0));
+        assert_eq!(eval_in("1,000*3", true), Some(3.0));
     }
 
     #[test]

@@ -97,15 +97,16 @@ enum OsdDisplay {
 /// `wpctl` dependency: it is answered from `posture_audio`'s snapshot on the
 /// GTK thread, which is both faster and the only way the OSD and the panel
 /// slider can agree on what the volume is.
-fn execute_command(cmd: &OsdCommand) -> OsdDisplay {
-    match cmd {
+/// `None`: nothing to show.
+fn execute_command(cmd: &OsdCommand) -> Option<OsdDisplay> {
+    Some(match cmd {
         OsdCommand::BrightnessRaise => {
             brightness::adjust(keys().brightness_step.into(), true);
-            read_brightness_display()
+            return read_brightness_display();
         }
         OsdCommand::BrightnessLower => {
             brightness::adjust(keys().brightness_step.into(), false);
-            read_brightness_display()
+            return read_brightness_display();
         }
         OsdCommand::CapsLock => {
             read_lock_display("capslock", icons::CAPS_ON, icons::CAPS_OFF, "CAPS")
@@ -120,7 +121,7 @@ fn execute_command(cmd: &OsdCommand) -> OsdDisplay {
         | OsdCommand::OutputVolumeLower
         | OsdCommand::OutputVolumeMuteToggle
         | OsdCommand::InputVolumeMuteToggle => volume_display(0.0, true, false, 1.0),
-    }
+    })
 }
 
 /// Turn a volume into what the OSD draws.
@@ -153,15 +154,19 @@ fn volume_display(volume: f64, muted: bool, is_mic: bool, ceiling: f64) -> OsdDi
     }
 }
 
-fn read_brightness_display() -> OsdDisplay {
-    // A failed read draws 0 %, as it always has.
-    let pct = brightness::read().unwrap_or(0);
+fn read_brightness_display() -> Option<OsdDisplay> {
+    brightness_display(brightness::read())
+}
 
-    OsdDisplay::Bar {
+/// No card without a backlight to read: "0 %" on a monitor that stays bright
+/// only puzzles.
+fn brightness_display(pct: Option<u32>) -> Option<OsdDisplay> {
+    let pct = pct?;
+    Some(OsdDisplay::Bar {
         icon: icons::BRIGHTNESS.to_string(),
         fraction: pct as f64 / 100.0,
         text: format!("{}%", pct),
-    }
+    })
 }
 
 fn read_lock_display(lock_name: &str, icon_on: &str, icon_off: &str, label: &str) -> OsdDisplay {
@@ -512,7 +517,11 @@ impl Osd {
         let osd = self.clone();
         spawn_work(
             move || execute_command(&cmd),
-            move |display| osd.show_display(&display),
+            move |display| {
+                if let Some(display) = display {
+                    osd.show_display(&display);
+                }
+            },
         );
     }
 
@@ -715,5 +724,11 @@ mod tests {
             bar(volume_display(0.8, true, false, 1.0)),
             (0.0, "Muted".into())
         );
+    }
+
+    #[test]
+    fn a_brightness_key_without_a_backlight_draws_no_card() {
+        assert!(brightness_display(None).is_none());
+        assert_eq!(bar(brightness_display(Some(40)).unwrap()).1, "40%");
     }
 }

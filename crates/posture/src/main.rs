@@ -31,10 +31,46 @@ fn version(rev: Option<&'static str>) -> String {
     }
 }
 
+/// What `posture --help` prints: the commands of docs/COMMANDS.md. The words
+/// that only Posture's own parts use are not here.
+const HELP: &str = "\
+Usage: posture [COMMAND]
+
+Without a command: open or close the launcher, or start the shell.
+
+  toggle                     open or close the launcher
+  launcher                   open the launcher
+  page PREFIX                open a page, such as :wifi or :look
+  keybinds [show|hide]       the list of keys
+  screenshot [region|window|screen|pick|record]
+  pin [region]               keep the workspace, or a part of a window, in sight
+  label [clear]              name the workspace
+  osd --output-volume raise|lower|mute-toggle
+  osd --input-volume mute-toggle
+  osd --brightness raise|lower
+  report [region|window|screen|none]
+                             save a problem report on this computer
+
+  settings [get|set|...]     read and change settings: posture settings --help
+  lock                       lock the screen
+  lock --check               could the lock be opened again?
+  dmenu [--prompt TEXT]      pick a line of standard input
+  share                      the chooser for screen sharing, run by the portal
+  --version
+
+More: https://github.com/meros/posture/blob/main/docs/COMMANDS.md";
+
 fn main() {
     // Before the logger, the panic note and the settings: it only prints.
     if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V")) {
         println!("{}", version(option_env!("POSTURE_REV")));
+        return;
+    }
+    if matches!(
+        std::env::args().nth(1).as_deref(),
+        Some("--help" | "-h" | "help")
+    ) {
+        println!("{HELP}");
         return;
     }
     // Before anything reads the environment.
