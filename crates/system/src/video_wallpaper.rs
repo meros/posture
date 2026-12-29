@@ -16,6 +16,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use posture_base_core::sway::features;
 use posture_model::wallpaper::{VideoStart, VideoState};
 use serde::Deserialize;
 
@@ -25,6 +26,9 @@ const UNIT: &str = "posture-wallpaper-video.service";
 
 /// The program that plays it, beside this one.
 const PLAYER: &str = "posture-video";
+
+/// The layer-shell namespace of its surfaces (`crates/video/src/screens.rs`).
+const NAMESPACE: &str = "posture-video";
 
 /// The longest that a player gets to open its socket and answer: it starts
 /// in about a tenth of a second.
@@ -59,6 +63,37 @@ fn env() -> PathBuf {
     dir().join("wallpaper-video.env")
 }
 
+/// Where the video goes. Poise draws the still itself, and behind its lock
+/// screen it shows the background layer and nothing above. In sway the still
+/// is a program's, which may start again at any time and would then cover a
+/// video on the background layer.
+fn layer() -> &'static str {
+    // Twice: a busy computer may miss the first answer, and the player keeps
+    // its layer for as long as it runs.
+    match features::known_or_ask().or_else(features::ask_now) {
+        Some(f) if f.listed() => "background",
+        _ => "bottom",
+    }
+}
+
+/// Before a lock: tell the compositor that the video is the wallpaper, so that
+/// it plays on behind the lock screen. SwayFX can have this command
+/// (`lock_wallpaper`) and forgets it when its config is read again. Without
+/// it, and in Poise which needs none, nothing happens. Blocking, for one
+/// question to the compositor, and only while there is a video.
+pub fn show_behind_lock() {
+    if dry_session() || !env().exists() {
+        return;
+    }
+    let told = posture_base_core::sway::ipc::connect()
+        .and_then(|mut c| c.run_command(format!("lock_wallpaper {NAMESPACE}")));
+    match told {
+        Ok(answers) if answers.iter().all(Result::is_ok) => {}
+        Ok(_) => log::debug!("wallpaper: the compositor has no lock_wallpaper"),
+        Err(e) => log::info!("wallpaper: {e}"),
+    }
+}
+
 /// The unit that plays the video `env` names, with `player`.
 ///
 /// What a video file could do through a fault in a decoder is held here and
@@ -67,7 +102,7 @@ fn env() -> PathBuf {
 /// and no more memory than an 8K video takes. These are the limits that a
 /// user's systemd can set everywhere; those with a namespace of their own
 /// fail to start where a distribution forbids them to users.
-fn job(player: &Path, env: &Path, socket: &Path) -> Transient {
+fn job(player: &Path, layer: &str, env: &Path, socket: &Path) -> Transient {
     let job = Transient::new(
         UNIT,
         [
@@ -78,6 +113,8 @@ fn job(player: &Path, env: &Path, socket: &Path) -> Transient {
             "${SPEED}",
             "--state",
             "${STATE}",
+            "--layer",
+            layer,
             "--",
             "${VIDEO}",
         ],
@@ -307,7 +344,7 @@ pub fn follow(video: Option<PathBuf>, speed: f64, turn: u64) {
     }
     stop(there);
     if write(&start, "")
-        && let Err(e) = job(&player, &env(), &socket()).start()
+        && let Err(e) = job(&player, layer(), &env(), &socket()).start()
     {
         log::warn!("wallpaper: {e}");
     }
@@ -337,6 +374,7 @@ mod tests {
     fn the_unit_plays_what_the_environment_file_names() {
         let args = job(
             Path::new("/usr/bin/posture-video"),
+            "bottom",
             Path::new("/run/user/1/posture/wallpaper-video.env"),
             Path::new("/run/user/1/posture/wallpaper-video.sock"),
         )
@@ -352,8 +390,15 @@ mod tests {
         assert_eq!(
             args[argv..].join(" "),
             "/usr/bin/posture-video --socket /run/user/1/posture/wallpaper-video.sock \
-             --speed ${SPEED} --state ${STATE} -- ${VIDEO}"
+             --speed ${SPEED} --state ${STATE} --layer bottom -- ${VIDEO}"
         );
+    }
+
+    /// The program is not a part of this one, so nothing else would notice.
+    #[test]
+    fn the_player_is_known_by_its_own_name() {
+        let player = include_str!("../../video/src/screens.rs");
+        assert!(player.contains(&format!("const NAMESPACE: &str = {NAMESPACE:?};")));
     }
 
     #[test]

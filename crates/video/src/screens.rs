@@ -35,8 +35,9 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::{
 use wayland_protocols::wp::viewporter::client::{
     wp_viewport::WpViewport, wp_viewporter::WpViewporter,
 };
+pub use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1::Layer;
 use wayland_protocols_wlr::layer_shell::v1::client::{
-    zwlr_layer_shell_v1::{Layer, ZwlrLayerShellV1},
+    zwlr_layer_shell_v1::ZwlrLayerShellV1,
     zwlr_layer_surface_v1::{self, Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1},
 };
 
@@ -101,6 +102,7 @@ struct Feedback {
 pub struct State {
     globals: Globals,
     qh: QueueHandle<State>,
+    layer: Layer,
     screens: HashMap<u32, Screen>,
     buffers: HashMap<BufferKey, Shown>,
     generation: Generation,
@@ -120,7 +122,7 @@ pub struct Desktop {
 }
 
 impl Desktop {
-    pub fn connect() -> Result<Desktop, String> {
+    pub fn connect(layer: Layer) -> Result<Desktop, String> {
         let connection = Connection::connect_to_env().map_err(|e| format!("no Wayland: {e}"))?;
         let (globals, mut queue) =
             registry_queue_init::<State>(&connection).map_err(|e| format!("Wayland: {e}"))?;
@@ -140,6 +142,7 @@ impl Desktop {
         let mut state = State {
             globals: bound,
             qh: qh.clone(),
+            layer,
             screens: HashMap::new(),
             buffers: HashMap::new(),
             generation: 0,
@@ -249,8 +252,7 @@ impl State {
         let layer = self.globals.layers.get_layer_surface(
             &surface,
             Some(&output),
-            // Above the still, which sway's own program may draw again at any time.
-            Layer::Bottom,
+            self.layer,
             NAMESPACE.into(),
             qh,
             name,

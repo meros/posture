@@ -74,7 +74,7 @@ impl VideoState {
 /// The version of what Posture and its player say to each other. A player
 /// that was started with another one is replaced; an update that keeps it
 /// leaves the video playing.
-const PLAYER: &str = "PLAYER=1";
+const PLAYER: &str = "PLAYER=2";
 
 /// How the player starts, also after a crash: the unit's environment file.
 #[derive(Debug, Clone, PartialEq)]
@@ -261,7 +261,7 @@ seat \"*\" {
         let text = start.text();
         assert_eq!(
             text,
-            "PLAYER=1\nVIDEO=/w/a beach.mp4\nSPEED=0.5\nSTATE=pause\n"
+            "PLAYER=2\nVIDEO=/w/a beach.mp4\nSPEED=0.5\nSTATE=pause\n"
         );
         assert_eq!(VideoStart::read(&text), Some(start));
         // The file mpvpaper was started with: that player goes.

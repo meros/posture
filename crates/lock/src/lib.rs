@@ -436,6 +436,7 @@ pub fn run(args: impl Iterator<Item = String>) -> ! {
         posture_model::store::init();
     }
 
+    posture_system::video_wallpaper::show_behind_lock();
     // After the LOCK command, never before it: creating this arms the
     // compositor's backdrop for one lock, and that arming expires.
     let fade = fade::LockFade::new();
