@@ -18,9 +18,10 @@
 
 use std::collections::HashMap;
 
+use super::join::{DeviceStates, until_up};
 use posture_base_core::dbus::{self, as_string};
 use zbus::blocking::{Connection, Proxy};
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
+use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue};
 
 pub const SERVICE: &str = "org.freedesktop.NetworkManager";
 pub const MANAGER_PATH: &str = "/org/freedesktop/NetworkManager";
@@ -328,18 +329,11 @@ pub fn activate_by_id(conn: &Connection, id: &str) -> Result<(), String> {
         None => root.clone(),
     };
 
+    let states = DeviceStates::of(conn, wifi_dev.as_deref().unwrap_or("/"))?;
     let active_path: OwnedObjectPath = proxy(conn, MANAGER_PATH, IFACE_MANAGER)?
         .call("ActivateConnection", &(&target, &dev, &root))
         .map_err(|e| dbus_message(&e))?;
-
-    let dev_str = wifi_dev.as_deref().unwrap_or("/");
-    wait_for_active_connection(
-        conn,
-        active_path.as_str(),
-        dev_str,
-        None,
-        std::time::Duration::from_secs(12),
-    )
+    until_up(conn, active_path.as_str(), states)
 }
 
 /// Deactivate whichever active connection carries this id.
@@ -379,137 +373,6 @@ pub fn deactivate_active_wifi(conn: &Connection) -> Result<(), String> {
         }
     }
     Err("No active Wi-Fi connection".to_string())
-}
-
-/// Join a network that has no stored connection yet.
-///
-/// The settings dictionary is the minimum NetworkManager needs to build one:
-/// the SSID, the key management, the passphrase, and — for a network that
-/// does not broadcast — the flag that makes it probe by name instead of
-/// waiting to see it in a scan.
-pub fn add_and_activate(
-    conn: &Connection,
-    device_path: &str,
-    ssid: &str,
-    password: &str,
-    security: &str,
-    hidden: bool,
-) -> Result<(), String> {
-    let mut wireless: HashMap<&str, Value> = HashMap::new();
-    wireless.insert("ssid", Value::from(ssid.as_bytes().to_vec()));
-    if hidden {
-        wireless.insert("hidden", Value::from(true));
-    }
-
-    let mut connection: HashMap<&str, Value> = HashMap::new();
-    connection.insert("id", Value::from(ssid));
-    connection.insert("type", Value::from("802-11-wireless"));
-
-    let mut settings: HashMap<&str, HashMap<&str, Value>> = HashMap::new();
-    settings.insert("connection", connection);
-    settings.insert("802-11-wireless", wireless);
-
-    if !password.is_empty() {
-        let mut sec: HashMap<&str, Value> = HashMap::new();
-        if security.contains("WPA3") && !security.contains("WPA2") {
-            // SAE still takes its key in `psk`; without it the join could
-            // only ever fail.
-            sec.insert("key-mgmt", Value::from("sae"));
-            sec.insert("psk", Value::from(password));
-        } else if security.contains("WEP") {
-            sec.insert("key-mgmt", Value::from("none"));
-            sec.insert("wep-key0", Value::from(password));
-            sec.insert("wep-key-type", Value::from(1u32));
-        } else {
-            sec.insert("key-mgmt", Value::from("wpa-psk"));
-            sec.insert("psk", Value::from(password));
-        }
-        settings.insert("802-11-wireless-security", sec);
-        settings
-            .get_mut("802-11-wireless")
-            .expect("just inserted")
-            .insert("security", Value::from("802-11-wireless-security"));
-    } else if security.contains("OWE") {
-        let mut sec: HashMap<&str, Value> = HashMap::new();
-        sec.insert("key-mgmt", Value::from("owe"));
-        settings.insert("802-11-wireless-security", sec);
-        settings
-            .get_mut("802-11-wireless")
-            .expect("just inserted")
-            .insert("security", Value::from("802-11-wireless-security"));
-    }
-
-    let device = ObjectPath::try_from(device_path).map_err(|e| e.to_string())?;
-    let root = ObjectPath::try_from("/").map_err(|e| e.to_string())?;
-
-    let (new_conn_path, active_path): (OwnedObjectPath, OwnedObjectPath) =
-        proxy(conn, MANAGER_PATH, IFACE_MANAGER)?
-            .call("AddAndActivateConnection", &(&settings, &device, &root))
-            .map_err(|e| dbus_message(&e))?;
-
-    wait_for_active_connection(
-        conn,
-        active_path.as_str(),
-        device_path,
-        Some(new_conn_path.as_str()),
-        std::time::Duration::from_secs(15),
-    )
-}
-
-/// Wait for an active connection to settle into `Activated` (state 2) or fail.
-pub fn wait_for_active_connection(
-    conn: &Connection,
-    active_path: &str,
-    device_path: &str,
-    new_conn_path: Option<&str>,
-    timeout: std::time::Duration,
-) -> Result<(), String> {
-    let deadline = std::time::Instant::now() + timeout;
-
-    while std::time::Instant::now() < deadline {
-        let state = prop::<u32>(conn, active_path, IFACE_ACTIVE, "State");
-        match state {
-            Some(2) => {
-                // NM_ACTIVE_CONNECTION_STATE_ACTIVATED
-                return Ok(());
-            }
-            Some(3) | Some(4) | None => {
-                // NM_ACTIVE_CONNECTION_STATE_DEACTIVATING / DEACTIVATED or connection disappeared
-                let reason_msg = read_device_failure_reason(conn, device_path)
-                    .unwrap_or_else(|| "Connection failed".to_string());
-
-                if let Some(cp) = new_conn_path {
-                    let _ = proxy(conn, cp, IFACE_CONNECTION)
-                        .and_then(|p| p.call::<_, _, ()>("Delete", &()).map_err(|e| e.to_string()));
-                }
-                return Err(reason_msg);
-            }
-            _ => {
-                // State 1 (ACTIVATING) or unknown - continue polling
-            }
-        }
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    }
-
-    if let Some(cp) = new_conn_path {
-        let _ = proxy(conn, cp, IFACE_CONNECTION)
-            .and_then(|p| p.call::<_, _, ()>("Delete", &()).map_err(|e| e.to_string()));
-    }
-    Err("Connection timed out".to_string())
-}
-
-pub fn read_device_failure_reason(conn: &Connection, device_path: &str) -> Option<String> {
-    let (_, reason) = prop::<(u32, u32)>(conn, device_path, IFACE_DEVICE, "StateReason")?;
-    match reason {
-        7 => Some("Password required".to_string()),
-        8 => Some("Incorrect password / authentication failed".to_string()),
-        11 => Some("Configuration failed".to_string()),
-        12 => Some("IP configuration failed".to_string()),
-        53 => Some("Connection timed out".to_string()),
-        54 => Some("Authentication failed".to_string()),
-        55 => Some("Supplicant failed".to_string()),
-        _ => None,
-    }
 }
 
 pub fn as_u32(value: &OwnedValue) -> Option<u32> {

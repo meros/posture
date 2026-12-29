@@ -290,6 +290,7 @@ pub const QUICK: &[Quick] = &[
             "wireguard",
             "hotspot",
             "ssid",
+            "hidden network",
         ],
     },
     Quick {
@@ -933,6 +934,13 @@ mod tests {
         }
         assert_eq!(Target::from_id_in(FIXTURE, "look\tNope\tMode"), None);
         assert_eq!(Target::from_id_in(FIXTURE, ":nothing"), None);
+    }
+
+    #[test]
+    fn a_hidden_network_is_joined_from_the_wifi_page() {
+        let first = &Index::new(FIXTURE).find("hidden network")[0];
+        assert_eq!(first.target, Target::Page(":wifi"));
+        assert!(first.clear);
     }
 
     #[test]

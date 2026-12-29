@@ -55,6 +55,11 @@ high quality and a headset with a microphone, and "Test microphone" shows its le
 
 <img src="screenshots/audio.webp" width="480" alt="The sound page with output devices, a volume slider for each app, input devices and a microphone test">
 
+## Wi-Fi
+
+`:wifi` lists the networks in range, VPNs and saved networks. A network that does not show its name is
+under "Join a hidden network…".
+
 ## Bluetooth
 
 Pair, connect and forget devices on one page. The pairing code appears in the device's row, and so
