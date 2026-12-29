@@ -87,6 +87,7 @@ static SEGMENTS: [Toggle<Bar>; 6] = [
 fn on_host(label: &str, host: Host) -> bool {
     match label {
         "Presence" => host.presence,
+        "Battery" => host.battery,
         _ => true,
     }
 }
@@ -428,7 +429,7 @@ mod tests {
     use super::*;
 
     /// The segments that need something of the host.
-    const PARTS: [&str; 1] = ["Presence"];
+    const PARTS: [&str; 2] = ["Presence", "Battery"];
 
     #[test]
     fn only_a_host_with_the_part_has_its_switch() {

@@ -49,7 +49,7 @@ struct Timer {
     set: fn(&mut Idle, u32),
 }
 
-const TIMERS: [Timer; 6] = [
+static TIMERS: [Timer; 6] = [
     Timer {
         label: "Dim after",
         hint: "Fade the backlight after this much idle time. Any input restores it.",
@@ -59,14 +59,14 @@ const TIMERS: [Timer; 6] = [
     },
     Timer {
         label: "Lock after",
-        hint: "Lock after this long without input. Held off while the presence sensor sees you; No Lock stops it.",
+        hint: "Lock after this long without input. Held off while a presence sensor sees you, if there is one; No Lock stops it.",
         ladder: LOCK_LADDER,
         get: |i| i.lock_after_s,
         set: |i, v| i.lock_after_s = v,
     },
     Timer {
         label: "Dim while locked",
-        hint: "Fade the backlight after this long without input on the lock screen. Keeps the screen on for face unlock; any input restores it.",
+        hint: "Fade the backlight after this long without input on the lock screen. Any input restores it.",
         ladder: LOCK_DIM_LADDER,
         get: |i| i.lock_dim_after_s,
         set: |i, v| i.lock_dim_after_s = v,
@@ -98,7 +98,7 @@ const TIMERS: [Timer; 6] = [
 /// their daytime counterparts so both halves of a decision read alike.
 /// Suspend is absent on purpose: it is battery-only, and a shorter night
 /// suspend would stop an overnight job (`Idle::resolve`).
-const NIGHT_TIMERS: [Timer; 3] = [
+static NIGHT_TIMERS: [Timer; 3] = [
     Timer {
         label: "Dim after",
         hint: "How long idle before the screen dims, in the night window.",
@@ -124,27 +124,45 @@ const NIGHT_TIMERS: [Timer; 3] = [
 
 /// The status line at the system default, so it says what the default is
 /// rather than that there is one.
-fn describe(idle: &Idle) -> String {
-    let mut text = format!(
-        "System default: dim {} at {}%, lock {}, dim {} into the lock, screen off {} ({} on battery), suspend {} on battery",
-        form::duration_label(idle.dim_after_s).to_lowercase(),
-        idle.dim_level,
-        form::duration_label(idle.lock_after_s).to_lowercase(),
-        form::duration_label(idle.lock_dim_after_s).to_lowercase(),
-        form::duration_label(idle.blank_after_s).to_lowercase(),
-        form::duration_label(idle.blank_after_on(true)).to_lowercase(),
-        form::duration_label(idle.suspend_after_s).to_lowercase(),
-    );
+fn describe(idle: &Idle, host: Host) -> String {
+    let lower = |secs| form::duration_label(secs).to_lowercase();
+    let mut text = "System default: ".to_string();
+    if host.backlight {
+        text.push_str(&format!(
+            "dim {} at {}%, ",
+            lower(idle.dim_after_s),
+            idle.dim_level
+        ));
+    }
+    text.push_str(&format!("lock {}, ", lower(idle.lock_after_s)));
+    if host.backlight {
+        text.push_str(&format!(
+            "dim {} into the lock, ",
+            lower(idle.lock_dim_after_s)
+        ));
+    }
+    text.push_str(&format!("screen off {}", lower(idle.blank_after_s)));
+    if host.battery {
+        text.push_str(&format!(
+            " ({} on battery), suspend {} on battery",
+            lower(idle.blank_after_on(true)),
+            lower(idle.suspend_after_s)
+        ));
+    }
     if idle.night {
         text.push_str(&format!(
-            "; {:02}:{:02}–{:02}:{:02} dim {}, lock {}, screen off {}",
+            "; {:02}:{:02}–{:02}:{:02} {}lock {}, screen off {}",
             idle.night_from_h,
             idle.night_from_m,
             idle.night_to_h,
             idle.night_to_m,
-            form::duration_label(idle.night_dim_after_s).to_lowercase(),
-            form::duration_label(idle.night_lock_after_s).to_lowercase(),
-            form::duration_label(idle.night_blank_after_s).to_lowercase(),
+            if host.backlight {
+                format!("dim {}, ", lower(idle.night_dim_after_s))
+            } else {
+                String::new()
+            },
+            lower(idle.night_lock_after_s),
+            lower(idle.night_blank_after_s),
         ));
     }
     text
@@ -175,6 +193,9 @@ fn subtitle_for(label: &str) -> Option<&'static str> {
 fn on_host(label: &str, host: Host) -> bool {
     match label {
         "Lock when I walk away" => host.presence,
+        // The dimming is the backlight's; there is no other.
+        "Dim after" | "Dim while locked" | "Dim to" => host.backlight,
+        "Screen off on battery" | "Suspend after" => host.battery,
         "Face unlock"
         | "Face for administrator access"
         | "Pill under the lens"
@@ -185,17 +206,19 @@ fn on_host(label: &str, host: Host) -> bool {
 }
 
 struct State {
-    /// One per [`TIMERS`] entry, in order, with the rungs its dropdown was
+    /// The [`TIMERS`] that the host has, with the rungs each dropdown was
     /// built from.
-    dropdowns: Vec<(gtk4::DropDown, Durations)>,
-    /// The same, one per [`NIGHT_TIMERS`] entry.
-    night_dropdowns: Vec<(gtk4::DropDown, Durations)>,
+    dropdowns: Vec<(&'static Timer, gtk4::DropDown, Durations)>,
+    /// The same of [`NIGHT_TIMERS`].
+    night_dropdowns: Vec<(&'static Timer, gtk4::DropDown, Durations)>,
     night: gtk4::Switch,
     /// Everything the switch governs, so one `set_sensitive` covers it.
     night_body: gtk4::Box,
     opens: Clock,
     closes: Clock,
-    dim_level: gtk4::Scale,
+    /// `None` without a backlight.
+    dim_level: Option<gtk4::Scale>,
+    host: Host,
     /// The [`LOCK`] entries that the host has ([`on_host`]). A switch that is
     /// not on the page must not be kept: its handler holds this state, and
     /// only what is in the tree is cut loose when settings close.
@@ -272,7 +295,7 @@ impl State {
     fn draw(&self) {
         let settings = store::current();
         let idle = settings.idle();
-        for (timer, (dropdown, durations)) in TIMERS.iter().zip(&self.dropdowns) {
+        for (timer, dropdown, durations) in &self.dropdowns {
             let value = (timer.get)(&idle);
             // A value outside the rungs this dropdown was built with (the
             // file changed under us) has nowhere to go; the nearest rung is
@@ -282,7 +305,7 @@ impl State {
                 None => log::warn!("idle settings: {} = {value}s is not a rung", timer.label),
             }
         }
-        for (timer, (dropdown, durations)) in NIGHT_TIMERS.iter().zip(&self.night_dropdowns) {
+        for (timer, dropdown, durations) in &self.night_dropdowns {
             let value = (timer.get)(&idle);
             match durations.index_of(value) {
                 Some(i) => dropdown.set_selected(i as u32),
@@ -304,7 +327,9 @@ impl State {
                 None => log::warn!("idle settings: night window minute {minute} is not a rung"),
             }
         }
-        self.dim_level.set_value(f64::from(idle.dim_level));
+        if let Some(dim_level) = &self.dim_level {
+            dim_level.set_value(f64::from(idle.dim_level));
+        }
         for (row, switch) in &self.lock {
             switch.set_active((row.get)(&idle));
         }
@@ -315,7 +340,7 @@ impl State {
         form::set_source(
             &self.status,
             settings.idle.is_some() || settings.elevate.is_some(),
-            &describe(&idle),
+            &describe(&idle, self.host),
         );
     }
 }
@@ -340,7 +365,7 @@ impl IdlePane {
 
         let idle = store::current().idle();
         let mut dropdowns = Vec::new();
-        for timer in &TIMERS {
+        for timer in TIMERS.iter().filter(|t| on_host(t.label, host)) {
             let durations = Durations::new(timer.ladder, (timer.get)(&idle));
             let labels = durations.labels();
             let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
@@ -349,7 +374,7 @@ impl IdlePane {
                 form::subtitle(&row, line);
             }
             group.append(&row);
-            dropdowns.push((dropdown, durations));
+            dropdowns.push((timer, dropdown, durations));
         }
 
         let (dim_row, dim_level) = scale_row(
@@ -359,7 +384,10 @@ impl IdlePane {
             |v| format!("{v:.0}%"),
         );
         form::subtitle(&dim_row, "How dark the screen dims");
-        group.append(&dim_row);
+        let dim_level = on_host("Dim to", host).then_some(dim_level);
+        if dim_level.is_some() {
+            group.append(&dim_row);
+        }
 
         // The night window. The switch is the first row and the rest hangs
         // off `night_body`, so turning it off greys the values instead of
@@ -393,14 +421,14 @@ impl IdlePane {
         night_body.append(&closes_row);
 
         let mut night_dropdowns = Vec::new();
-        for timer in &NIGHT_TIMERS {
+        for timer in NIGHT_TIMERS.iter().filter(|t| on_host(t.label, host)) {
             let durations = Durations::new(timer.ladder, (timer.get)(&idle));
             let labels = durations.labels();
             let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
             let (row, dropdown) = dropdown_row(timer.label, timer.hint, &labels);
             form::dependent(&[&row]);
             night_body.append(&row);
-            night_dropdowns.push((dropdown, durations));
+            night_dropdowns.push((timer, dropdown, durations));
         }
         night_group.append(&night_body);
 
@@ -455,6 +483,7 @@ impl IdlePane {
                 rungs: closes_rungs,
             },
             dim_level: dim_level.clone(),
+            host,
             lock: lock_switches,
             elevate,
             status,
@@ -469,24 +498,26 @@ impl IdlePane {
             });
         }
 
-        for (index, (dropdown, _)) in state.dropdowns.iter().enumerate() {
+        for (index, (timer, dropdown, _)) in state.dropdowns.iter().enumerate() {
+            let timer = *timer;
             let state = state.clone();
             dropdown.connect_selected_notify(move |d| {
-                let (_, durations) = &state.dropdowns[index];
+                let (_, _, durations) = &state.dropdowns[index];
                 let Some(secs) = durations.at(d.selected() as usize) else {
                     return;
                 };
-                state.edit(|idle| (TIMERS[index].set)(idle, secs));
+                state.edit(|idle| (timer.set)(idle, secs));
             });
         }
-        for (index, (dropdown, _)) in state.night_dropdowns.iter().enumerate() {
+        for (index, (timer, dropdown, _)) in state.night_dropdowns.iter().enumerate() {
+            let timer = *timer;
             let state = state.clone();
             dropdown.connect_selected_notify(move |d| {
-                let (_, durations) = &state.night_dropdowns[index];
+                let (_, _, durations) = &state.night_dropdowns[index];
                 let Some(secs) = durations.at(d.selected() as usize) else {
                     return;
                 };
-                state.edit(|idle| (NIGHT_TIMERS[index].set)(idle, secs));
+                state.edit(|idle| (timer.set)(idle, secs));
             });
         }
         {
@@ -536,7 +567,7 @@ impl IdlePane {
                 state.edit(|idle| (entry.set)(idle, on));
             });
         }
-        {
+        if let Some(dim_level) = &dim_level {
             let state = state.clone();
             dim_level.connect_value_changed(move |s| {
                 let level = (s.value() / 5.0).round() as u8 * 5;
@@ -625,7 +656,14 @@ mod tests {
         let titles = |host| -> Vec<&str> { search(host).iter().map(|e| e.title).collect() };
         assert_eq!(search(Host::FULL).len(), SEARCH.len());
         let bare = titles(Host::BARE);
-        assert_eq!(bare.len(), SEARCH.len() - 6);
+        assert_eq!(bare.len(), SEARCH.len() - 12);
+        // A desktop PC: what is left of the timers can happen there.
+        for gone in ["Dim after", "Dim to", "Dim while locked", "Suspend after"] {
+            assert!(!bare.contains(&gone), "{gone}");
+        }
+        assert!(bare.contains(&"Lock after") && bare.contains(&"Screen off after"));
+        let text = describe(&Idle::default(), Host::BARE);
+        assert!(!text.contains("dim") && !text.contains("battery"), "{text}");
         for part in ["Lock", "Administrator access"] {
             assert!(search(Host::BARE).iter().all(|e| e.group != part), "{part}");
         }

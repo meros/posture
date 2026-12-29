@@ -256,6 +256,7 @@ fn defer_to_service() -> bool {
     // person's own panel unit through their user manager: `queue` says so
     // and skips it.
     log::warn!("no panel owns {APP_ID}; starting {PANEL_UNIT} rather than becoming one");
+    eprintln!("posture: the shell is not running. Starting {PANEL_UNIT}; try again in a moment.");
     // Queued: nothing here waits on the unit, and the caller may be a
     // watcher loop that must get its thread back.
     let unit = posture_system::systemd::Unit::user(PANEL_UNIT);
@@ -426,10 +427,19 @@ fn dispatch(
         // shows or hides the panel.
         PanelCommand::Toggle | PanelCommand::Activate => app.activate(),
         PanelCommand::Unknown(word) => {
-            // Kept as it always was: an unknown word shows or hides the
-            // panel. Said here, so a typo in a keybind is findable.
-            log::warn!("Unknown command {word:?}; toggling the panel");
-            app.activate();
+            match cmdline {
+                // In a terminal somebody is there to read it.
+                Some(_) => print_to(
+                    cmdline,
+                    &format!("posture: there is no command {word:?}. See: posture --help\n"),
+                ),
+                // From a key an unknown word shows or hides the panel. Said
+                // here, so a typo in a keybind is findable.
+                None => {
+                    log::warn!("Unknown command {word:?}; toggling the panel");
+                    app.activate();
+                }
+            }
         }
     }
 }
@@ -779,15 +789,14 @@ pub fn run() {
             .skip(1)
             .map(|a| a.to_string_lossy().to_string())
             .collect();
-        dispatch(
-            app,
-            &state_clone,
-            &store_cmdline,
-            PanelCommand::parse(&args),
-            Some(cmdline),
-        );
+        let command = PanelCommand::parse(&args);
+        let code = match command {
+            PanelCommand::Unknown(_) | PanelCommand::BadOsd(_) => glib::ExitCode::from(2),
+            _ => glib::ExitCode::SUCCESS,
+        };
+        dispatch(app, &state_clone, &store_cmdline, command, Some(cmdline));
 
-        glib::ExitCode::SUCCESS
+        code
     });
 
     // ── Keys from sway with no process in between ───────────────────────────

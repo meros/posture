@@ -1,6 +1,6 @@
 //! The parts of the shell that only some machines can have: NixOS, a face
-//! service, the presence sensor, the sudo card, a battery and the optional
-//! mpvpaper. Where one is missing the shell must not mention it: no bar
+//! service, the presence sensor, the sudo card, a battery, a
+//! backlight and the optional mpvpaper. Where one is missing the shell must not mention it: no bar
 //! segment, no settings row, no search hit.
 //!
 //! [`Host`] says what this machine has. Everything that draws one of these
@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use posture_base_core::{auth_providers, face};
-use posture_system::{power, presence::Presence, wallpaper};
+use posture_system::{brightness, power, presence::Presence, wallpaper};
 
 /// What this machine has. Reading it costs a few `stat` calls and the names
 /// of the kernel's sensors, and starts no process, so it is fine on the main
@@ -30,6 +30,8 @@ pub struct Host {
     pub video_wallpaper: bool,
     /// It has a battery.
     pub battery: bool,
+    /// It has a screen whose brightness it can set.
+    pub backlight: bool,
 }
 
 impl Host {
@@ -41,6 +43,7 @@ impl Host {
         sudo_card: false,
         video_wallpaper: false,
         battery: false,
+        backlight: false,
     };
     /// A machine with all of it.
     pub const FULL: Host = Host {
@@ -50,27 +53,29 @@ impl Host {
         sudo_card: true,
         video_wallpaper: true,
         battery: true,
+        backlight: true,
     };
 
-    /// This machine. NixOS and the battery are read once per process, since a
+    /// This machine. NixOS, the battery and the backlight are read once per process, since a
     /// settings page and its search entries have to agree; the rest can come
     /// late and is looked up on every call.
     ///
     /// `POSTURE_HOST` replaces the reading, for a render or a test: a comma
     /// list of `nixos`, `face`, `presence`, `sudo-card`,
-    /// `video-wallpaper` and `battery`, or `none`.
+    /// `video-wallpaper`, `battery` and `backlight`, or `none`.
     pub fn here() -> Host {
         static NAMED: OnceLock<Option<Host>> = OnceLock::new();
-        static FIXED: OnceLock<(bool, bool)> = OnceLock::new();
+        static FIXED: OnceLock<(bool, bool, bool)> = OnceLock::new();
         if let Some(host) =
             NAMED.get_or_init(|| std::env::var("POSTURE_HOST").ok().map(|s| Host::named(&s)))
         {
             return *host;
         }
-        let (nixos, battery) = *FIXED.get_or_init(|| {
+        let (nixos, battery, backlight) = *FIXED.get_or_init(|| {
             let nixos = Path::new("/etc/NIXOS").exists();
             let battery = power::find_battery_path().is_some();
-            (nixos, battery)
+            let backlight = brightness::exists();
+            (nixos, battery, backlight)
         });
         Host {
             nixos,
@@ -79,6 +84,7 @@ impl Host {
             sudo_card: auth_providers::get().sudo_card.is_some(),
             video_wallpaper: wallpaper::video_player().is_some(),
             battery,
+            backlight,
         }
     }
 
@@ -92,6 +98,7 @@ impl Host {
             sudo_card: has("sudo-card"),
             video_wallpaper: has("video-wallpaper"),
             battery: has("battery"),
+            backlight: has("backlight"),
         }
     }
 }
@@ -105,7 +112,7 @@ mod tests {
         assert_eq!(Host::named("none"), Host::BARE);
         assert_eq!(Host::named(""), Host::BARE);
         assert_eq!(
-            Host::named("nixos, face, presence, sudo-card, video-wallpaper, battery"),
+            Host::named("nixos, face, presence, sudo-card, video-wallpaper, battery, backlight"),
             Host::FULL
         );
         assert_eq!(
