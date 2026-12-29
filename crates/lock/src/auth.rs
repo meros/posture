@@ -144,18 +144,61 @@ impl UnlockGate {
 
 /// Blocking PAM authenticate + account check. Run on a worker thread only —
 /// pam_unix deliberately delays ~2s on failure, which would freeze the UI.
-pub fn pam_verify(user: &str, password: &str) -> Result<(), String> {
-    let mut client = pam::Client::with_password(lock_pam::SERVICE)
-        .map_err(|e| format!("PAM init failed: {e}"))?;
+pub fn pam_verify(user: &str, password: &str) -> Result<(), Refused> {
+    let mut client = pam::Client::with_password(lock_pam::SERVICE).map_err(refused)?;
     // Authenticate only — no session is opened, so nothing to close on drop.
     client.close_on_drop = false;
     client.conversation_mut().set_credentials(user, password);
-    client.authenticate().map_err(|e| e.to_string())
+    client.authenticate().map_err(refused)
+}
+
+/// Why PAM did not let the user in.
+#[derive(Debug)]
+pub struct Refused {
+    /// For the journal.
+    pub why: String,
+    /// What the card says. `None` is a wrong password.
+    pub say: Option<&'static str>,
+}
+
+fn refused(e: pam::PamError) -> Refused {
+    use pam::PamReturnCode as Code;
+    let say = match e.0 {
+        // What pam_unix answers to any text that is not the password, and also
+        // for an account that has none.
+        Code::Auth_Err | Code::User_Unknown | Code::Perm_Denied => None,
+        Code::MaxTries => Some("Too many attempts. Wait a while"),
+        Code::Acct_Expired => Some("This account has expired"),
+        Code::New_Authtok_Reqd | Code::Cred_Expired | Code::AuthTok_Expired => {
+            Some("The password has expired. Set a new one at a text console")
+        }
+        _ => Some("The password could not be checked. The journal says why"),
+    };
+    Refused {
+        why: e.to_string(),
+        say,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_refused_password_is_called_wrong() {
+        let say = |code| refused(pam::PamError(code)).say;
+        assert_eq!(say(pam::PamReturnCode::Auth_Err), None);
+        assert!(
+            say(pam::PamReturnCode::Acct_Expired)
+                .unwrap()
+                .contains("expired")
+        );
+        assert!(
+            say(pam::PamReturnCode::Module_Unknown)
+                .unwrap()
+                .contains("not be checked")
+        );
+    }
 
     #[test]
     fn only_the_first_authenticator_unlocks() {

@@ -197,7 +197,8 @@ impl After {
 /// Screenshots and recordings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Capture {
-    /// Where shots land. Empty is `~/Pictures/Screenshots`.
+    /// Where shots land. Empty is `Screenshots` in the user's
+    /// folder for pictures.
     #[serde(default)]
     pub folder: String,
     #[serde(default)]

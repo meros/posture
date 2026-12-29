@@ -142,6 +142,8 @@ pub struct SurfaceSet {
     /// row stands under it. Off, the card is the lock's, for the session's
     /// own user, who is never named.
     greeter: Rc<Cell<bool>>,
+    /// The clock counts to twelve.
+    clock_12h: Rc<Cell<bool>>,
     /// The user the greeter's card is for, whose button reads as selected.
     active_user: Rc<RefCell<String>>,
     /// Known users, one button each under the card (only when more than
@@ -628,6 +630,12 @@ impl SurfaceSet {
         });
     }
 
+    /// The 12-hour clock ("2:05"), as the bar has it. Call before any
+    /// `build_surface`.
+    pub fn set_clock_12h(&self, on: bool) {
+        self.clock_12h.set(on);
+    }
+
     /// Tick: clock and date on every surface.
     pub fn tick(&self) {
         for s in self.inner.borrow().iter() {
@@ -662,7 +670,8 @@ impl SurfaceSet {
 
     fn update_surface_clock(&self, s: &Surface) {
         if let Ok(now) = glib::DateTime::now_local() {
-            if let (Ok(h), Ok(m)) = (now.format("%H"), now.format("%M")) {
+            let hour = if self.clock_12h.get() { "%-I" } else { "%H" };
+            if let (Ok(h), Ok(m)) = (now.format(hour), now.format("%M")) {
                 // Optically centre the colon between lining figures: on the
                 // baseline a display colon sits visibly low. Pango `rise` is
                 // in 1/1024ths of a point (~15 pt at 136 px).

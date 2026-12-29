@@ -17,24 +17,20 @@ use std::path::{Path, PathBuf};
 use gtk4::prelude::*;
 use gtk4::{gdk, gdk_pixbuf};
 
+use posture_base_core::paths;
 use posture_notifyd::store::{StoreRef, store_add};
 use posture_notifyd::{ImageData, ImageSource, Notification, Urgency};
 
 use super::capture::Image;
 
 /// Where shots land: the Alerts tab's Capture folder, or
-/// `~/Pictures/Screenshots`, which matches what the panel button wrote
-/// before, so an existing folder keeps growing rather than being orphaned.
+/// `Screenshots` in the user's folder for pictures.
 fn directory() -> PathBuf {
-    let home = posture_base_core::paths::home().unwrap_or_else(|| "/tmp".into());
     let folder = posture_model::store::current().capture().folder;
     if folder.is_empty() {
-        return home.join("Pictures/Screenshots");
+        return paths::pictures_dir().join("Screenshots");
     }
-    match folder.strip_prefix("~/") {
-        Some(rest) => home.join(rest),
-        None => PathBuf::from(folder),
-    }
+    paths::expand_home(&folder)
 }
 
 /// `screenshot-20260811-140632.png` — sortable, and readable as a time,

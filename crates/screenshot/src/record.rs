@@ -42,9 +42,7 @@ struct Active {
 
 /// Where video recordings land.
 fn video_directory() -> PathBuf {
-    posture_base_core::paths::home()
-        .unwrap_or_else(|| "/tmp".into())
-        .join("Videos/Recordings")
+    posture_base_core::paths::videos_dir().join("Recordings")
 }
 
 fn stamp() -> String {
@@ -231,10 +229,6 @@ fn finished() {
 }
 
 fn saved(store: &StoreRef, path: PathBuf, length: Duration, asked: bool) {
-    let file_name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
     let summary = if asked {
         format!("Recording saved · {}", clock(length))
     } else {
@@ -245,7 +239,7 @@ fn saved(store: &StoreRef, path: PathBuf, length: Duration, asked: bool) {
         Notification {
             app_name: "Screen Recorder".into(),
             summary,
-            body: format!("{file_name} in Videos/Recordings"),
+            body: posture_base_core::paths::shown(&path),
             actions: vec![
                 ("open".to_string(), "Play".to_string()),
                 ("delete".to_string(), "Delete".to_string()),

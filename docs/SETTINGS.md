@@ -49,8 +49,8 @@ to night.
 one in your compositor's config. Reloading that config puts its own picture back; to keep yours, add
 `exec_always posture settings apply` to it.
 
-The page offers the pictures in `~/Pictures/wallpapers`, a folder you make yourself, and "Browse…"
-takes one from anywhere.
+The page offers the pictures in `wallpapers` in your pictures folder (`~/Pictures/wallpapers`), a
+folder you make yourself, and "Browse…" takes one from anywhere.
 
 A picture with a video of the same name beside it (`beach.jpg` and `beach.mp4`, `.webm` or `.mkv`)
 stands for that video. Posture plays it with [mpvpaper](https://github.com/GhostNaN/mpvpaper), which
@@ -205,7 +205,7 @@ height are fixed.
 
 | Name | Default | What it does |
 |---|---|---|
-| `bar.clock_24h` | `true` | 14:05 instead of 2:05 PM |
+| `bar.clock_24h` | `true` | 14:05 instead of 2:05 PM, also on the lock screen |
 | `bar.clock_date` | `false` | Show weekday and date beside the time |
 | `bar.media` | `true` | Show what is playing |
 | `bar.tray` | `true` | Show app tray icons |
@@ -298,7 +298,7 @@ screenshot.
 | `alerts.quiet_when_mirrored` | `true` | While one display mirrors another |
 | `alerts.quiet_when_fullscreen` | `true` | While a window is full screen |
 | `alerts.quiet_in_calls` | `false` | While the camera or a call app runs |
-| `capture.folder` | `~/Pictures/Screenshots` | Where screenshots are saved. An empty value means the default |
+| `capture.folder` | `Screenshots` in your pictures folder | Where screenshots are saved. An empty value means the default |
 | `capture.after` | `both` | `both` (save and copy), `save`, `copy` |
 | `capture.annotate` | `false` | Open the editor on every screenshot |
 

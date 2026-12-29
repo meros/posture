@@ -475,6 +475,14 @@ pub fn run() {
     let state_clone = state.clone();
     let store_startup = store.clone();
     app.connect_startup(move |app| {
+        if !gtk4_layer_shell::is_supported() {
+            // Not a failure to start again from: the next try ends the same way.
+            eprintln!(
+                "posture: this compositor has no layer shell, which the bar and every card need. \
+                 Posture runs on Poise and sway."
+            );
+            std::process::exit(0);
+        }
         // Before the first resolution: this process resolves `auto` for
         // every other one (`theme::own_mode`).
         theme::own_mode();
