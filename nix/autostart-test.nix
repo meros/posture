@@ -102,6 +102,8 @@ pkgs.testers.runNixOSTest {
 
         retry(there, timeout_seconds=180)
         machine.succeed(alice("systemctl --user is-active posture"))
+        # Sway's own bar would answer for the tray at some logins.
+        machine.fail("pgrep -x swaybar")
         # What it decided takes a moment to happen.
         machine.sleep(6)
 
@@ -120,6 +122,10 @@ pkgs.testers.runNixOSTest {
 
 
     def reboot():
+        global session
+        # Sway's socket is named after its process, and that number can be the
+        # same after a boot. The note of the boot before is gone in any case.
+        session = ""
         machine.shutdown()
         machine.start()
         logged_in()

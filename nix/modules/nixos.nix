@@ -234,11 +234,13 @@ in
       "poise/config.d/posture-poise.conf" = lib.mkIf cfg.keys.enable {
         source = "${keys}/posture-poise.conf";
       };
-      # Posture brings the bar. This hides the one in sway's default config.
+      # Posture brings the bar, so the one in sway's default config does not
+      # start. Hidden is not enough: at some logins it is the first to take the
+      # tray's name on the bus, and then no app gets an answer from the tray.
       "sway/config.d/posture-bar.conf".text =
         unlessMasked (
-          pkgs.writeText "posture-hide-bar.conf" ''
-            exec_always swaymsg -q bar bar-0 mode invisible
+          pkgs.writeText "posture-no-bar.conf" ''
+            bar bar-0 swaybar_command true
           ''
         )
         + "\n";
