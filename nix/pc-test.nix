@@ -1,6 +1,7 @@
 # Posture on somebody else's computer: a desktop PC without a battery, a backlight, Wi-Fi, Bluetooth
 # or a fingerprint reader, a user who is not the first one and whose password is empty, SDDM, and a
-# lock screen that dies. What nix/install-test.nix has is not here again.
+# lock screen that dies. Then docs/INSTALL.md further on: a sway config of the user's own, a user who
+# does not want Posture, and removal. What nix/install-test.nix has is not here again.
 #
 #   nix build -L .#pc-test     (screenshots in ./result)
 { pkgs, module }:
@@ -33,6 +34,9 @@ pkgs.testers.runNixOSTest {
       autoLogin.user = "kim";
     };
 
+    # "Remove" in the guide.
+    specialisation.removed.configuration.programs.posture.enable = pkgs.lib.mkForce false;
+
     virtualisation = {
       memorySize = 3072;
       cores = 2;
@@ -59,6 +63,28 @@ pkgs.testers.runNixOSTest {
             f"test $(journalctl -b --no-pager -t posture-idle | grep -c -- {shlex.quote(text)}) -ge {count}",
             timeout=120,
         )
+
+
+    def sway(command):
+        return kim(f"sh -c 'SWAYSOCK=$(ls -t /run/user/1234/sway-ipc.* | head -1) swaymsg {command}'")
+
+
+    def log_in_again():
+        machine.succeed("systemctl stop display-manager")
+        machine.wait_until_fails("pgrep -u kim -x sway", timeout=60)
+        machine.wait_until_fails(kim("systemctl --user is-active posture"), timeout=60)
+        machine.succeed("rm -f /run/user/1234/sway-ipc.*")
+        machine.succeed("systemctl start display-manager")
+        machine.wait_until_succeeds(sway("-t get_version"), timeout=120)
+
+
+    def without_posture():
+        """Sway as it is without Posture: its own bar and keys, and none of Posture's programs."""
+        machine.sleep(10)
+        machine.fail("pgrep -u kim -f '[b]in/.*posture'")
+        machine.fail(sway("-r -t get_config") + " | grep -q 'nop posture'")
+        mode = machine.succeed(sway("-r -t get_bar_config bar-0") + " | grep -o '\"mode\": *\"[a-z]*\"'")
+        assert "dock" in mode, mode
 
 
     LOCK = kim("loginctl lock-session $(loginctl show-user kim -P Display)")
@@ -104,5 +130,40 @@ pkgs.testers.runNixOSTest {
     with subtest("nothing crashed on the way"):
         for unit in ["posture", "posture-idle", "posture-polkit-agent"]:
             assert machine.succeed(kim(f"systemctl --user show {unit} -P NRestarts")).strip() == "0", unit
+
+    with subtest("a sway config of one's own, with the line from the guide"):
+        machine.succeed(
+            kim("mkdir -p /home/kim/.config/sway"),
+            "printf 'include /etc/sway/config.d/*\\nbindsym Mod4+d exec touch /tmp/own-key\\n'"
+            " > /home/kim/.config/sway/config",
+        )
+        log_in_again()
+        machine.wait_until_succeeds(kim("systemctl --user is-active posture"), timeout=120)
+        machine.succeed(sway("-r -t get_config") + " | grep -q 'nop posture toggle'")
+        machine.sleep(5)
+        machine.screenshot("own-config")
+        # Bound twice, and the user's own line is the last.
+        machine.send_key("meta_l-d")
+        machine.wait_until_succeeds("test -e /tmp/own-key", timeout=20)
+        machine.succeed("rm /home/kim/.config/sway/config")
+
+    with subtest("a user who does not want Posture has plain sway"):
+        machine.succeed(kim("systemctl --user mask posture posture-idle posture-polkit-agent"))
+        log_in_again()
+        without_posture()
+        machine.screenshot("masked")
+
+    with subtest("and gets it back"):
+        machine.succeed(kim("systemctl --user unmask posture posture-idle posture-polkit-agent"))
+        log_in_again()
+        machine.wait_until_succeeds(kim("systemctl --user is-active posture"), timeout=120)
+
+    with subtest("removed, nothing of it is left but the user's own files"):
+        machine.succeed("/run/current-system/specialisation/removed/bin/switch-to-configuration test")
+        log_in_again()
+        without_posture()
+        machine.fail("ls -d /etc/posture /etc/pam.d/posture* /etc/sway/config.d/posture* 2>/dev/null | grep .")
+        machine.fail("command -v posture")
+        machine.screenshot("removed")
   '';
 }
