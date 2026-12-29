@@ -276,16 +276,16 @@ pkgs.testers.runNixOSTest {
         on_workspace(1)
 
     with step("another layout for the workspace says its name"):
-        def said(layout):
+        def changed_to(layout):
             def ask():
                 machine.succeed(in_session(f"poisectl poise_engine {layout}"))
                 # Said again each second, so the card of the last time is still there.
                 return shows("posture-osd")()
             return ask
 
-        until("the card", said("dwindle"), 30)
+        until("the card", changed_to("dwindle"), 30)
         shot("layout-dwindle")
-        until("the card", said("manual"), 30)
+        until("the card", changed_to("manual"), 30)
         until("closed", hides("posture-osd"), 30)
 
     with step("Print takes a picture"):
