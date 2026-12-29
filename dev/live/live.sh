@@ -8,9 +8,11 @@
 #   dev/live/live.sh --unmeasured COMMIT  the same without the measurements of this computer
 #   dev/live/live.sh --back               the version before; the system's own when there is none
 #   dev/live/live.sh --auto               for a timer: the newest tested commit, once it can be
+#   dev/live/live.sh --status             which version runs, and whether it was measured
 #
-# It installs only what passed: the workflows Checks and Main on GitHub for exactly this commit, and,
-# when something changed that draws, dev/gate.sh --bin here.
+# It installs only what passed the workflows Checks and Main on GitHub, for exactly this commit. When
+# something changed that draws, dev/gate.sh --bin here must pass too. On battery the timer installs first
+# and measures later.
 #
 # Posture is the lock screen. So nothing is restarted unless every sign says that the screen is open
 # and that nobody types a password; a sign that cannot be read counts as a locked screen.
@@ -24,7 +26,8 @@ export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNT
 PATH="$PATH:$HOME/.nix-profile/bin:/etc/profiles/per-user/$(id -un)/bin:/run/current-system/sw/bin"
 
 PROFILE="$HOME/.local/state/nix/profiles/posture"
-# One file for each commit: `ready STORE`, `live`, `1 attempt` or `failed: why`.
+# One file for each commit: `ready STORE measured|same|unmeasured`, `live`, `1 attempt` or `failed: why`.
+# `measured` has the last commit that was measured, or that draws the same as that one.
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/posture/live"
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/posture"
 OFF="$CONFIG/no-live"
@@ -56,16 +59,19 @@ main() {
     local mode=install here
     case "${1:-}" in
         -h | --help) help; return ;;
-        --auto | --back) mode="${1#--}"; shift; [[ $# == 0 ]] || mode=usage ;;
+        --auto | --back | --status) mode="${1#--}"; shift; [[ $# == 0 ]] || mode=usage ;;
         --unmeasured) mode=unmeasured; shift; [[ $# == 1 ]] || mode=usage ;;
         -* | "") mode=usage ;;
         *) [[ $# == 1 ]] || mode=usage ;;
     esac
-    [[ $mode != usage ]] || refuse "usage: dev/live/live.sh [--unmeasured] COMMIT | --back | --auto"
+    [[ $mode != usage ]] || refuse "usage: dev/live/live.sh [--unmeasured] COMMIT | --back | --auto | --status"
 
     here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     CHECKOUT="$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")"
     mkdir -p "$STATE" "$(dirname "$PROFILE")"
+    in_use >/dev/null || refuse "this system's Posture does not follow a profile (dev/live/README.md)"
+    [[ -e "$STATE/measured" ]] || in_use | cut -d' ' -f2 >"$STATE/measured"
+    [[ $mode != status ]] || { status; return; }
     exec 9>"$STATE/lock"
     if ! flock -n 9; then
         [[ $mode != auto ]] || refuse "another one is at work"
@@ -73,7 +79,6 @@ main() {
         systemctl --user stop "$UNIT"
         flock -w 60 9 || refuse "another one is at work"
     fi
-    in_use >/dev/null || refuse "this system's Posture does not follow a profile (dev/live/README.md)"
 
     case $mode in
         auto) while look; do :; done ;;
@@ -123,7 +128,7 @@ look() {
     git -C "$CHECKOUT" fetch --quiet origin main || { say "GitHub does not answer"; return 1; }
     git -C "$CHECKOUT" merge-base --is-ancestor "$running" origin/main 2>/dev/null \
         || { say "$(short "$running") is not on main: leaving it"; return 1; }
-    [[ "$(git -C "$CHECKOUT" rev-parse origin/main)" != "$running" ]] || { say "up to date"; return 1; }
+    [[ "$(git -C "$CHECKOUT" rev-parse origin/main)" != "$running" ]] || { say "up to date"; late; return 1; }
 
     local states
     states="$(github "$running" origin/main)" || { say "GitHub does not answer"; return 1; }
@@ -135,7 +140,7 @@ look() {
 
     # What GitHub still tests is prepared meanwhile, so that a pass is all it waits for.
     sha="${target:-$newest}"
-    [[ -n "$sha" ]] || { say "no newer commit has passed"; return 1; }
+    [[ -n "$sha" ]] || { say "no newer commit has passed"; late; return 1; }
     local code=0
     prepare "$sha" auto || code=$?
     case $code in
@@ -169,15 +174,19 @@ github() {
     done < <(git -C "$CHECKOUT" rev-list --first-parent "$1..$2")
 }
 
-# The slow work, which changes nothing: build the package, and measure it when it draws differently
-# from the version in use. 1: this commit failed. 2: not now.
+# The slow work, which changes nothing: build the package, and measure it when it draws differently from
+# the version in use. On battery the timer leaves the measurements for later (late).
+# 1: this commit failed. 2: not now.
 prepare() {
-    local sha="$1" how="$2" store running code=0 draws=""
-    [[ "$(record "$sha")" != "ready $(readlink -f "$STATE/next")" ]] || return 0
+    local sha="$1" how="$2" store running code=0 kind=same must="" was
     read -r _ running <<<"$(in_use)"
-    if [[ "$how" != unmeasured ]] && draws "$running" "$sha"; then
-        [[ "$how" != auto ]] || systemd-ac-power || { say "on battery: $(short "$sha") has to be measured, which waits"; return 2; }
-        draws=1
+    if draws "$running" "$sha"; then
+        kind=unmeasured
+        [[ "$how" == unmeasured ]] || { [[ "$how" == auto ]] && ! systemd-ac-power; } || must=1
+    fi
+    was="$(record "$sha")"
+    if [[ "$was" == "ready $(readlink -f "$STATE/next") "* ]]; then
+        [[ -n "$must" && "$was" != *" measured" ]] || return 0
     fi
     say "preparing $(short "$sha")"
     # Below the desktop: it may run while somebody works. The link keeps it from garbage collection.
@@ -186,12 +195,13 @@ prepare() {
     # It loads here, and a password could open its lock.
     "$store/bin/posture" lock --check || return 1
 
-    if [[ -n "$draws" ]]; then
+    if [[ -n "$must" ]]; then
         measure "$store" "$sha" || code=$?
         # 2: no GPU. 3: the computer was busy.
         case $code in 0) ;; 1) return 1 ;; *) say "$(short "$sha") could not be measured: the computer is busy"; return 2 ;; esac
+        kind=measured
     fi
-    echo "ready $store" >"$STATE/$sha"
+    echo "ready $store $kind" >"$STATE/$sha"
 }
 
 # Posture as the flake has it, beside a file `commit` for whoever chooses between this and the
@@ -235,7 +245,60 @@ measure() {
 waits() {
     [[ ! -e "$STATE/waits" ]] || return 0
     : >"$STATE/waits"
-    tell normal "A Posture update waits" "It draws differently and is measured first, on mains power while the computer is calm. At once: dev/live/live.sh --unmeasured $(short "$1")"
+    tell normal "A Posture update waits" "It is measured when the computer is calm. At once: dev/live/live.sh --unmeasured $(short "$1")"
+}
+
+# The version in use, when it draws differently from the last one that was measured: `STORE COMMIT`.
+unmeasured() {
+    local store running last
+    read -r store running <<<"$(in_use)"
+    last="$(record measured)"
+    # Not after going back, and not for a working tree.
+    [[ "$running" != "$last" ]] && has "$running" "$last" || return 0
+    if draws "$last" "$running"; then echo "$store $running"; else echo "$running" >"$STATE/measured"; fi
+}
+# The commits after the last measured one, up to $1, that draw differently.
+suspects() {
+    local sha
+    for sha in $(git -C "$CHECKOUT" rev-list --first-parent "$(record measured)..$1"); do
+        ! draws "$sha^" "$sha" || git -C "$CHECKOUT" log -1 --format='%h %s' "$sha"
+    done
+}
+
+# Measures what was installed without it, once the computer has mains power and is calm. A version that is
+# too slow stays, and the owner decides.
+late() {
+    local store sha _ code list
+    read -r store sha <<<"$(unmeasured)"
+    [[ -n "$sha" ]] || return 0
+    # Twice, because the first time something else can have been in the way.
+    for _ in 1 2; do
+        systemd-ac-power || { say "$(short "$sha") is installed, not yet measured: on battery"; return 0; }
+        say "measuring $(short "$sha"), which is installed"
+        code=0
+        measure "$store" "$sha" || code=$?
+        [[ $code == 1 ]] || break
+    done
+    case $code in
+        0) say "$(short "$sha") is measured: good"; rm -f "$STATE/slow" ;;
+        1) systemd-ac-power || return 0
+            list="$(suspects "$sha")"
+            say "SLOW: $(short "$sha") draws too slowly here. One of these did it: $list"
+            printf '%s draws too slowly here, since one of these:\n%s\n' "$(short "$sha")" "$list" >"$STATE/slow"
+            tell critical "Posture draws too slowly" "It stays installed. One of these did it: $list" ;;
+        *) say "$(short "$sha") is installed, not yet measured: the computer is busy"; return 0 ;;
+    esac
+    echo "$sha" >"$STATE/measured"
+}
+
+status() {
+    local sha
+    read -r _ sha <<<"$(in_use)"
+    echo "Posture $(git -C "$CHECKOUT" log -1 --format='%h %s' "$sha" 2>/dev/null || echo "$sha")"
+    read -r _ sha <<<"$(unmeasured)"
+    [[ -z "$sha" ]] || printf 'Installed, not yet measured:\n%s\n' "$(suspects "$sha")"
+    [[ ! -e "$STATE/slow" ]] || cat "$STATE/slow"
+    [[ ! -e "$OFF" ]] || echo "The timer is off: $OFF"
 }
 
 # Why a restart would lock the owner out or disturb them. Nothing when it would not.
@@ -288,8 +351,9 @@ wait_until_free() {
 
 # Commit $1 is ready and nothing is in the way. Back to what was there when it does not work.
 install() {
-    local sha="$1" store before used commit started=$SECONDS
-    store="$(cut -d' ' -f2 <<<"$(record "$sha")")"
+    local sha="$1" store kind was before used commit started=$SECONDS
+    read -r _ store kind <<<"$(record "$sha")"
+    read -r _ was <<<"$(in_use)"
     before="$(generation)"
     # Stopped halfway, the commands and the services would be two versions.
     trap '' TERM
@@ -306,6 +370,11 @@ install() {
         [[ "$used" == "$store" ]] || { say "a system switch brought $(short "$commit") meanwhile, which runs now"; return 1; }
         echo live >"$STATE/$sha"
         rm -f "$STATE/waits"
+        case $kind in
+            measured) echo "$sha" >"$STATE/measured"; rm -f "$STATE/slow" ;;
+            same) [[ "$(record measured)" != "$was" ]] || echo "$sha" >"$STATE/measured" ;;
+            *) say "$(short "$sha") is installed, not yet measured" ;;
+        esac
         nix-env --profile "$PROFILE" --delete-generations "+$KEEP" 2>/dev/null || true
         # What runs next comes from the checkout. One that stands on a branch stays.
         [[ "$(git -C "$CHECKOUT" symbolic-ref --short HEAD 2>/dev/null)" != main ]] \

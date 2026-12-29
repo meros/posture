@@ -391,20 +391,69 @@ class Live(unittest.TestCase):
         self.assertEqual([line.split()[0] for line in self.log("measure", "restart", "told")], ["measure", "told", "measure"])
         self.run_live("--unmeasured", busy)
         self.assertEqual(self.log("measure", "restart"), [f"restart {busy}"])
+        self.write("gate", "0")
+        self.run_live("--auto")
+        self.assertEqual(self.log("measure"), ["measure"])
 
         self.write("gate", "1")
         self.merge("slow", file="crates/ui/c.rs")
         self.assertIn("twice", self.run_live("--auto"))
         self.assertEqual(self.log("measure", "restart"), ["measure", "measure"])
-        self.write("gate", "0")
+
+    def test_on_battery_it_installs_first_and_measures_later(self):
+        self.installed()
+        kinds = lambda: [" ".join(line.split()[:2]) for line in self.log("measure", "restart", "told")]
+        updated = "told --app-name"
         (self.t / "battery").touch()
-        sha = self.merge("on battery", "pending", file="crates/ui/d.rs")
+        one = self.merge("one draws", file="crates/ui/a.rs")
+        self.assertIn("not yet measured", self.run_live("--auto"))
+        self.assertEqual(kinds(), [f"restart {one}", updated])
+        two = self.merge("two does not")
         self.run_live("--auto")
-        self.assertEqual(self.log("measure", "restart", "told"), [])
-        self.github(sha, "success")
+        self.assertEqual(kinds(), [f"restart {two}", updated])
+        status = self.run_live("--status")
+        self.assertIn("one draws", status)
+        self.assertNotIn("two does not", status.split("measured:")[1])
+
+        # On mains power, but busy: again later. Then once for both.
+        (self.t / "battery").unlink()
+        self.write("gate", "3")
+        self.assertIn("busy", self.run_live("--auto"))
+        self.write("gate", "0")
+        self.assertIn("measured: good", self.run_live("--auto"))
         self.run_live("--auto")
+        self.assertEqual(kinds(), ["measure", "measure"])
+        self.assertNotIn("measured", self.run_live("--status"))
+
+        # Too slow: it stays, and the owner hears which commits it can be, once.
+        (self.t / "battery").touch()
+        slow = self.merge("three draws", file="crates/ui/c.rs")
         self.run_live("--auto")
-        self.assertEqual([line.split()[0] for line in self.log("measure", "restart", "told")], ["told"])
+        self.assertEqual(kinds(), [f"restart {slow}", updated])
+        (self.t / "battery").unlink()
+        self.write("gate", "1")
+        self.run_live("--auto")
+        log = self.log()
+        self.assertEqual([line.split()[0] for line in log], ["measure", "measure", "told"])
+        self.assertIn("three draws", log[-1])
+        self.assertNotIn("one draws", log[-1])
+        self.run_live("--auto")
+        self.assertEqual(self.log(), [])
+        self.assertIn("too slowly", self.run_live("--status"))
+
+    def test_built_on_battery_and_installed_on_mains_power_is_measured_first(self):
+        self.installed()
+        (self.t / "battery").touch()
+        new = self.merge("new", "pending", file="crates/ui/a.rs")
+        live = self.start("--auto")
+        self.until("build")
+        time.sleep(0.5)
+        self.assertEqual(self.log("measure", "restart"), [])
+        (self.t / "battery").unlink()
+        self.until("measure")
+        self.github(new, "success")
+        live.communicate(timeout=30)
+        self.assertEqual(self.log("measure", "restart"), ["measure", f"restart {new}"])
 
 
 if __name__ == "__main__":
