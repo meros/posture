@@ -15,7 +15,9 @@ Newest first. Each version starts with what you must do.
 
 ## 0.1.0 (not released yet)
 
-These notes grow with `main` until there is a tag. The first release of Posture, a desktop shell in one Rust and GTK 4 program for sway-compatible
+These notes grow with `main` until there is a tag.
+
+The first release of Posture, a desktop shell in one Rust and GTK 4 program for sway-compatible
 Wayland compositors. It is for people with a tiling desktop on sway or Poise on NixOS who want one
 program and one look instead of a bar, a launcher, a notification daemon, a locker, and more.
 Tested together with Poise 0.10.0.
