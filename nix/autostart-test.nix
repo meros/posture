@@ -5,12 +5,13 @@
 #   nix build -L .#autostart-test     (screenshots in ./result)
 { pkgs, module }:
 let
-  # An app that says that it was opened, and whether there was a tray, and stays.
+  # An app that says that it was opened, and whether there was a tray, and stays until its compositor
+  # goes.
   app = pkgs.writeShellScript "pretend-app" ''
     tray=$(${pkgs.systemd}/bin/busctl --user get-property org.kde.StatusNotifierWatcher \
       /StatusNotifierWatcher org.kde.StatusNotifierWatcher IsStatusNotifierHostRegistered 2>&1)
     echo "$1 $tray" >> /tmp/opened
-    exec -a "pretend-$1" ${pkgs.coreutils}/bin/sleep infinity
+    while [ -S "$SWAYSOCK" ]; do ${pkgs.coreutils}/bin/sleep 0.5; done
   '';
   entry =
     name: more:
@@ -92,13 +93,15 @@ pkgs.testers.runNixOSTest {
 
         def there(_):
             global session
-            _, now = machine.execute(alice("systemctl --user show graphical-session.target -P InvocationID"))
-            session = now.strip()
-            return session not in ("", before)
+            failed, note = machine.execute(f"cat {NOTE}")
+            if failed:
+                return False
+            # A sway of its own at every login.
+            session = json.loads(note)["socket"]
+            return session != before
 
         retry(there, timeout_seconds=180)
-        machine.wait_until_succeeds(alice("systemctl --user is-active posture"), timeout=120)
-        machine.wait_until_succeeds(f"grep {session} {NOTE}", timeout=120)
+        machine.succeed(alice("systemctl --user is-active posture"))
         # What it decided takes a moment to happen.
         machine.sleep(6)
 
@@ -131,7 +134,7 @@ pkgs.testers.runNixOSTest {
 
 
     def running(name):
-        return machine.succeed(f"pgrep -u alice -f ^pretend-{name}").split()
+        return machine.succeed(f"pgrep -u alice -f 'pretend-app {name}'").split()
 
 
     def questions():
@@ -235,13 +238,22 @@ pkgs.testers.runNixOSTest {
 
     with subtest("a restart neither stops nor opens an app"):
         chat, notes = running("Chat"), running("Notes")
-        machine.succeed("pkill -u alice -f ^pretend-Radio")
+        machine.succeed("pkill -u alice -f 'pretend-app Radio'")
         restart_posture()
         machine.succeed(alice("systemctl --user daemon-reload"))
         restart_posture()
         assert (running("Chat"), running("Notes")) == (chat, notes)
         assert opened() == []
-        machine.fail("pgrep -u alice -f ^pretend-Radio")
+        machine.fail("pgrep -u alice -f 'pretend-app Radio'")
+
+    with subtest("a quick login after that opens them once more"):
+        # sway can leave the session's target up behind it, and linger does.
+        machine.succeed("loginctl enable-linger alice")
+        log_out_and_in()
+        assert (now := opened()) == ["Chat", "Notes", "Radio"], now
+        restart_posture()
+        assert opened() == []
+        machine.succeed("loginctl disable-linger alice")
 
     with subtest("after a boot they open once more"):
         reboot()

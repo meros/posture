@@ -11,7 +11,7 @@
 //! - **Not twice.** When the session starts systemd's target itself, Posture
 //!   leaves it alone.
 //! - **Only at a login.** The first shell of a session decides and writes down
-//!   that it did, with the session's own id. A restart or an update of the shell
+//!   that it did, with what tells the session apart ([`Login`]). A restart or an update of the shell
 //!   finds that note and starts nothing, whatever the setting says by then.
 //!
 //! systemd starts all entries or none, the system's with the user's, so
@@ -166,12 +166,39 @@ fn read(path: &Path, own: bool, desktops: &[String]) -> Option<Entry> {
 
 // ── The decision ────────────────────────────────────────────────────────
 
+/// What tells one login from another. The runtime folder can outlive a logout.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Login {
+    /// The `InvocationID` of the session's target.
+    session: String,
+    /// logind's id of the session on the screen.
+    #[serde(default)]
+    logind: String,
+    /// The compositor's socket, which sway names after its process.
+    #[serde(default)]
+    socket: String,
+}
+
+impl Login {
+    /// The target can stay up from one login to the next: sway does not always
+    /// get to stop it, and with linger the user's manager stays. Then a new
+    /// login has another logind session and another compositor. One of them
+    /// alone is not enough: Poise can be replaced in a running session.
+    fn is(&self, other: &Login) -> bool {
+        let moved = |a: &str, b: &str| !a.is_empty() && !b.is_empty() && a != b;
+        self.session == other.session
+            && !(moved(&self.logind, &other.logind) && moved(&self.socket, &other.socket))
+    }
+}
+
 /// What the shells of a session leave for the next one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Note {
-    /// The `InvocationID` of the session's target. The runtime folder can
-    /// outlive a logout.
-    session: String,
+    #[serde(flatten)]
+    login: Login,
+    /// Posture has started the apps in this session.
+    #[serde(default)]
+    opened: bool,
     /// The question has been put in this session.
     #[serde(default)]
     asked: bool,
@@ -182,13 +209,16 @@ struct Note {
 struct Seen {
     /// [`UNIT`] is there, and not masked.
     unit: bool,
-    /// The session's id; `None` when its target is not up.
-    session: Option<String>,
-    /// How long the session has been up.
+    /// `None` when the session's target is not up.
+    login: Option<Login>,
+    /// How long the session's target has been up.
     age: Duration,
-    /// The session starts them itself: systemd's target is up or on its way,
-    /// or a unit that is not ours wants it.
+    /// How long the compositor's socket has been there.
+    socket_age: Duration,
+    /// systemd's target is up or on its way.
     running: bool,
+    /// A unit that is not ours wants it: the session starts them itself.
+    wanted: bool,
 }
 
 /// What there is to do about these apps when a shell starts.
@@ -203,22 +233,33 @@ pub enum Look {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Decision {
-    Start,
+    /// `again`: ours is still up from the login before.
+    Start {
+        again: bool,
+    },
     Look(Look),
 }
 
 /// The rules at the top of this module. `answer` is the setting.
 fn decide(seen: &Seen, note: Option<&Note>, answer: Option<bool>) -> Decision {
     let nothing = Decision::Look(Look::Nothing);
-    let (true, Some(session)) = (seen.unit, &seen.session) else {
+    let (true, Some(login)) = (seen.unit, &seen.login) else {
         return nothing;
     };
-    if seen.running {
+    let ours = note.filter(|n| n.login.is(login));
+    // The target is the one of the login before, and so is what it started.
+    let left = note.filter(|n| ours.is_none() && n.login.session == login.session);
+    let again = left.is_some_and(|n| n.opened);
+    if seen.wanted || (seen.running && !again) {
         return nothing;
     }
-    let ours = note.filter(|n| n.session == *session);
+    let age = if left.is_some() {
+        seen.socket_age
+    } else {
+        seen.age
+    };
     match answer {
-        Some(true) if ours.is_none() && seen.age < LOGIN => Decision::Start,
+        Some(true) if ours.is_none() && age < LOGIN => Decision::Start { again },
         Some(_) => nothing,
         None => Decision::Look(Look::MayAsk {
             asked: ours.is_some_and(|n| n.asked),
@@ -246,7 +287,30 @@ fn see() -> Option<Seen> {
     let mut props = vec!["ActiveState", "Job"];
     props.extend(WANTING);
     let target = ask(SYSTEMD_TARGET, &props)?;
-    Some(seen(&unit, &session, &target, monotonic()?))
+    let mut seen = seen(&unit, &session, &target, monotonic()?);
+    if let Some(login) = &mut seen.login {
+        login.logind = logind_session();
+        login.socket = std::env::var("SWAYSOCK").unwrap_or_default();
+        seen.socket_age = std::fs::metadata(&login.socket)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|made| made.elapsed().ok())
+            .unwrap_or(Duration::MAX);
+    }
+    Some(seen)
+}
+
+/// logind's id of the user's session on the screen, or nothing.
+fn logind_session() -> String {
+    // SAFETY: no arguments, and it cannot fail.
+    let user = unsafe { libc::getuid() }.to_string();
+    std::process::Command::new("loginctl")
+        .args(["show-user", &user, "--property=Display", "--value"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .inspect_err(|e| log::warn!("autostart: loginctl: {e}"))
+        .unwrap_or_default()
 }
 
 /// The units that pull systemd's target in, as its properties name them. Only
@@ -266,18 +330,22 @@ fn seen(
         .unwrap_or(0);
     Seen {
         unit: unit.get("LoadState") == "loaded",
-        session: (session.get("ActiveState") == "active" && !id.is_empty()).then(|| id.to_string()),
+        login: (session.get("ActiveState") == "active" && !id.is_empty()).then(|| Login {
+            session: id.to_string(),
+            ..Login::default()
+        }),
         age: now.saturating_sub(Duration::from_micros(since)),
+        socket_age: Duration::MAX,
         running: ["active", "activating", "reloading"].contains(&target.get("ActiveState"))
             // Not up yet, but on its way with the rest of the session. No job
             // is an empty line, or a zero.
-            || !["", "0"].contains(&target.get("Job"))
-            // The unit that will pull it in may only start after this look
-            // (uwsm, Home Manager).
-            || WANTING
-                .iter()
-                .flat_map(|by| target.get(by).split_whitespace())
-                .any(|by| by != UNIT),
+            || !["", "0"].contains(&target.get("Job")),
+        // The unit that will pull it in may only start after this look (uwsm,
+        // Home Manager).
+        wanted: WANTING
+            .iter()
+            .flat_map(|by| target.get(by).split_whitespace())
+            .any(|by| by != UNIT),
     }
 }
 
@@ -325,11 +393,12 @@ pub fn first_look(answer: Option<bool>) -> Look {
     let decision = decide(&seen, note.as_ref(), answer);
     // Before anything starts: without the note, the next shell would decide
     // once more.
-    if let (true, Some(session)) = (seen.unit, &seen.session)
-        && note.is_none_or(|n| n.session != *session)
+    if let (true, Some(login)) = (seen.unit, &seen.login)
+        && note.is_none_or(|n| !n.login.is(login))
     {
         let note = Note {
-            session: session.clone(),
+            login: login.clone(),
+            opened: matches!(decision, Decision::Start { .. }),
             asked: false,
         };
         if let Err(e) = write_note(&path, &note) {
@@ -342,7 +411,16 @@ pub fn first_look(answer: Option<bool>) -> Look {
             log::info!("autostart: {look:?}");
             look
         }
-        Decision::Start => {
+        Decision::Start { again } => {
+            if again {
+                // Down first, or starting it does nothing. An app that is still
+                // open stays: systemd's target only wants them.
+                for unit in [UNIT, SYSTEMD_TARGET] {
+                    if let Err(e) = Unit::user(unit).run(Verb::Stop) {
+                        log::warn!("autostart: {e}");
+                    }
+                }
+            }
             // The user's manager can be older than this login, and then knows
             // neither an entry that has come since nor that one has gone.
             if let Err(e) = systemd::reload_user() {
@@ -362,7 +440,7 @@ pub fn first_look(answer: Option<bool>) -> Look {
 /// Blocks: for a worker thread.
 pub fn to_ask_about() -> Vec<Entry> {
     let entries = entries();
-    if !entries.iter().any(|e| e.own) || see().is_none_or(|s| s.running) {
+    if !entries.iter().any(|e| e.own) || see().is_none_or(|s| s.running || s.wanted) {
         return Vec::new();
     }
     entries
@@ -511,19 +589,31 @@ mod tests {
     fn login() -> Seen {
         Seen {
             unit: true,
-            session: Some("one".into()),
+            login: Some(id("one")),
             age: Duration::from_secs(2),
+            socket_age: Duration::from_secs(4),
             running: false,
+            wanted: false,
+        }
+    }
+
+    fn id(session: &str) -> Login {
+        Login {
+            session: session.into(),
+            logind: "1".into(),
+            socket: "sway-ipc.1000.700.sock".into(),
         }
     }
 
     fn note(session: &str, asked: bool) -> Note {
         Note {
-            session: session.into(),
+            login: id(session),
+            opened: false,
             asked,
         }
     }
 
+    const START: Decision = Decision::Start { again: false };
     const NOTHING: Decision = Decision::Look(Look::Nothing);
 
     fn may_ask(asked: bool) -> Decision {
@@ -534,11 +624,11 @@ mod tests {
     fn apps_open_at_a_login_after_a_yes_and_not_before() {
         assert_eq!(decide(&login(), None, None), may_ask(false));
         assert_eq!(decide(&login(), None, Some(false)), NOTHING);
-        assert_eq!(decide(&login(), None, Some(true)), Decision::Start);
+        assert_eq!(decide(&login(), None, Some(true)), START);
         // The note of the session before this one, in a folder that stayed.
         assert_eq!(
             decide(&login(), Some(&note("zero", true)), Some(true)),
-            Decision::Start
+            START
         );
         assert_eq!(
             decide(&login(), Some(&note("zero", true)), None),
@@ -561,6 +651,66 @@ mod tests {
         }
     }
 
+    /// sway did not get to stop the session's target, or the user has linger.
+    #[test]
+    fn a_new_login_counts_while_the_target_stays_up() {
+        let next = Seen {
+            login: Some(Login {
+                logind: "3".into(),
+                socket: "sway-ipc.1000.900.sock".into(),
+                ..id("one")
+            }),
+            age: Duration::from_secs(5000),
+            ..login()
+        };
+        assert_eq!(
+            decide(&next, Some(&note("one", true)), None),
+            may_ask(false)
+        );
+        assert_eq!(decide(&next, Some(&note("one", true)), Some(true)), START);
+        // What Posture started at the login before is still marked as up.
+        let up = Seen {
+            running: true,
+            ..next.clone()
+        };
+        let opened = Note {
+            opened: true,
+            ..note("one", false)
+        };
+        assert_eq!(
+            decide(&up, Some(&opened), Some(true)),
+            Decision::Start { again: true }
+        );
+        // Somebody else did.
+        assert_eq!(decide(&up, Some(&note("one", false)), Some(true)), NOTHING);
+        let late = Seen {
+            socket_age: LOGIN,
+            ..up
+        };
+        assert_eq!(decide(&late, Some(&opened), Some(true)), NOTHING);
+    }
+
+    /// Poise is replaced, or somebody logs in on a second screen as well.
+    #[test]
+    fn another_socket_or_another_logind_session_alone_is_no_login() {
+        for (logind, socket) in [
+            ("1", "sway-ipc.1000.900.sock"),
+            ("3", "sway-ipc.1000.700.sock"),
+            ("", "sway-ipc.1000.900.sock"),
+            ("3", ""),
+        ] {
+            let now = Seen {
+                login: Some(Login {
+                    logind: logind.into(),
+                    socket: socket.into(),
+                    ..id("one")
+                }),
+                ..login()
+            };
+            assert_eq!(decide(&now, Some(&note("one", false)), Some(true)), NOTHING);
+        }
+    }
+
     /// The first version that knows about these apps arrives as an update.
     #[test]
     fn an_update_in_a_running_session_opens_nothing() {
@@ -574,12 +724,15 @@ mod tests {
 
     #[test]
     fn a_session_that_starts_them_itself_is_left_alone() {
-        let running = Seen {
-            running: true,
-            ..login()
-        };
-        for answer in [None, Some(true), Some(false)] {
-            assert_eq!(decide(&running, None, answer), NOTHING);
+        for (running, wanted) in [(true, false), (false, true), (true, true)] {
+            let theirs = Seen {
+                running,
+                wanted,
+                ..login()
+            };
+            for answer in [None, Some(true), Some(false)] {
+                assert_eq!(decide(&theirs, None, answer), NOTHING);
+            }
         }
     }
 
@@ -590,7 +743,7 @@ mod tests {
             ..login()
         };
         let no_session = Seen {
-            session: None,
+            login: None,
             ..login()
         };
         for answer in [None, Some(true)] {
@@ -615,9 +768,14 @@ mod tests {
             at_login,
             Seen {
                 unit: true,
-                session: Some("ab12".into()),
+                login: Some(Login {
+                    session: "ab12".into(),
+                    ..Login::default()
+                }),
                 age: Duration::from_secs(3),
-                running: false
+                socket_age: Duration::MAX,
+                running: false,
+                wanted: false,
             }
         );
         for target in [
@@ -627,20 +785,22 @@ mod tests {
             "ActiveState=inactive\nWantedBy=posture-autostart.target sway-session.target\n",
             "ActiveState=inactive\nWantedBy=\nBoundBy=wayland-session-xdg-autostart@sway.target\n",
         ] {
-            assert!(seen(&p("LoadState=loaded\n"), &session, &p(target), now).running);
+            let seen = seen(&p("LoadState=loaded\n"), &session, &p(target), now);
+            assert!(seen.running || seen.wanted);
         }
         for target in [
             "ActiveState=inactive\nJob=0\n",
             "ActiveState=inactive\n",
             "ActiveState=inactive\nWantedBy=posture-autostart.target\nBoundBy=\n",
         ] {
-            assert!(!seen(&p("LoadState=loaded\n"), &session, &p(target), now).running);
+            let seen = seen(&p("LoadState=loaded\n"), &session, &p(target), now);
+            assert!(!seen.running && !seen.wanted);
         }
         for unit in ["LoadState=not-found\n", "LoadState=masked\n"] {
             assert!(!seen(&p(unit), &session, &p(""), now).unit);
         }
         let down = p("ActiveState=inactive\nInvocationID=\nActiveEnterTimestampMonotonic=0\n");
-        assert_eq!(seen(&p(""), &down, &p(""), now).session, None);
+        assert_eq!(seen(&p(""), &down, &p(""), now).login, None);
     }
 
     #[test]
