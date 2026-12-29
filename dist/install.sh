@@ -3,8 +3,8 @@
 # nothing and sets up no PAM.
 #
 # Installs what belongs beside the `posture` and `posture-idle` programs:
-# the systemd user units, the keys for sway and Poise, and the short commands. The Nix package runs it
-# too, so this is the one list.
+# the systemd user units, the keys for sway and Poise, the icon, and the short commands. The Nix
+# package runs it too, so this is the one list.
 #
 #   dist/install.sh PREFIX [DESTDIR]
 #
@@ -22,6 +22,13 @@ for unit in "$here"/systemd/*.service; do
 done
 
 install -m644 "$here"/sway/*.conf "$root/share/posture/sway/"
+
+icons="$root/share/icons/hicolor"
+install -d "$icons/scalable/apps" "$icons/symbolic/apps" "$root/share/applications"
+install -m644 "$here/icons/posture.svg" "$icons/scalable/apps/"
+install -m644 "$here/icons/posture-symbolic.svg" "$icons/symbolic/apps/"
+# Not in a launcher's list: it gives Posture's own windows their name and icon.
+install -m644 "$here/dev.posture.panel.desktop" "$root/share/applications/"
 
 # A command per verb that a compositor binds or another program calls
 # (crates/posture/src/main.rs).

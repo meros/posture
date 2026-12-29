@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/icon-dark.svg">
+  <img src="dist/icons/posture.svg" alt="" width="96" height="96">
+</picture>
+
 # Posture
 
 A desktop shell for Poise and sway. One program replaces your bar, launcher, notification daemon, lock

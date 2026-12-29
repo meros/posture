@@ -90,6 +90,9 @@ let
     preFixup = ''
       ${attrs.preFixup or ""}
       gappsWrapperArgs+=(--suffix PATH : ${lib.makeBinPath helpers})
+      # Its own icon, also where the package is not in a profile. The hook adds only a share/
+      # that is there before the fixup, and ours comes after it.
+      gappsWrapperArgs+=(--suffix XDG_DATA_DIRS : "$out/share")
     '';
     # Installed after the fixup phase, so wrapGAppsHook wraps only the
     # binary. The scripts exec it; wrapping each of them too cost 0.8 s

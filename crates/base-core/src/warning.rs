@@ -41,7 +41,7 @@ fn send(key: &str, summary: &str, body: &str) -> zbus::Result<()> {
         &(
             "Posture",
             0u32,
-            "dialog-warning",
+            "posture",
             summary,
             body,
             Vec::<&str>::new(),

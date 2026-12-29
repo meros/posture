@@ -47,7 +47,7 @@ START="${POSTURE_LIVE_START:-30}"
 
 say() { echo "live: $*"; }
 refuse() { echo "live: $*" >&2; exit 2; }
-tell() { notify-send --app-name Posture --urgency "$1" "$2" "$3" || true; }
+tell() { notify-send --app-name Posture --icon posture --urgency "$1" "$2" "$3" || true; }
 
 # The comment at the top of this file.
 help() { sed -n '2,/^[^#]/s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; }

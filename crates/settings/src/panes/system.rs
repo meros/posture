@@ -55,6 +55,24 @@ fn value_row(group: &gtk4::Box, label: &str) -> (gtk4::Box, gtk4::Label) {
     (row, v)
 }
 
+/// Posture's version, with its icon before it where the package has installed one.
+fn posture_row(group: &gtk4::Box) -> gtk4::Label {
+    let v = form::words_label();
+    v.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    v.set_selectable(true);
+    let line = posture_ui::ui::hbox(3);
+    let installed = gtk4::gdk::Display::default()
+        .is_some_and(|d| gtk4::IconTheme::for_display(&d).has_icon("posture"));
+    if installed {
+        let icon = gtk4::Image::from_icon_name("posture");
+        icon.set_pixel_size(24);
+        line.append(&icon);
+    }
+    line.append(&v);
+    group.append(&form::kind_row("Posture", &line));
+    v
+}
+
 impl SystemPane {
     pub fn new() -> Self {
         Self::on(Host::here())
@@ -65,7 +83,7 @@ impl SystemPane {
         let machine = section_box("This machine", "Read from /proc and the filesystems.");
         let system = if host.nixos { "NixOS" } else { "System" };
         let row = |label| value_row(&machine, label).1;
-        let (name, version, shell) = (row("Host"), row(system), row("Posture"));
+        let (name, version, shell) = (row("Host"), row(system), posture_row(&machine));
         let (kernel, uptime, disk) = (row("Kernel"), row("Uptime"), row("Disk /"));
         let (nix_row, nix) = value_row(&machine, "Disk /nix");
         let memory = row("Memory");

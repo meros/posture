@@ -104,6 +104,14 @@ pkgs.testers.runNixOSTest {
     with subtest("the icons have a font"):
         assert "Nerd" in machine.succeed("fc-list ':charset=f0425' family")
 
+    with subtest("Posture's own icon is installed, and its desktop file is valid"):
+        share = "/run/current-system/sw/share"
+        machine.succeed(f"test -s {share}/icons/hicolor/scalable/apps/posture.svg")
+        machine.succeed(f"test -s {share}/icons/hicolor/symbolic/apps/posture-symbolic.svg")
+        machine.succeed(
+            f"${pkgs.desktop-file-utils}/bin/desktop-file-validate {share}/applications/dev.posture.panel.desktop"
+        )
+
     with subtest("it finds the programs it runs"):
         machine.succeed(alice("posture lock --check"))
         path = machine.succeed(

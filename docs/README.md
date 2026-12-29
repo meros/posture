@@ -27,6 +27,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and [Architecture](internals/AR
 | [Architecture](internals/ARCHITECTURE.md) | The processes, the layers, and where to change what |
 | [Developing](internals/DEVELOPMENT.md) | Building, checks, taking pictures of a change, the crate layout |
 | [Design system](internals/design-system.md) | Tokens, glass, contrast, components and the lint |
+| [Icon](internals/ICON.md) | What it means, its grid, colours and files |
 | [Motion](internals/MOTION.md) | The curves and durations |
 | [Settings store](internals/SETTINGS_STORE.md) | How a setting is saved and reaches its reader, and adding one |
 | [Bar](internals/BAR.md) | The rules for what the bar shows |
