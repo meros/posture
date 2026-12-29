@@ -122,6 +122,9 @@ fn job(player: &Path, env: &Path, socket: &Path) -> Transient {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct Status {
     state: String,
+    file: PathBuf,
+    /// Its name for how the video is packed, once it has seen a picture.
+    pub codec: Option<String>,
     /// The graphics card decodes it, and not the processor.
     pub hardware: bool,
     /// Pictures put on a screen since it started.
@@ -170,6 +173,22 @@ pub fn status() -> Option<Status> {
 
 fn talk_status() -> Option<Status> {
     talk("status").ok()
+}
+
+/// The player's state once it plays `video`, for a page that says so. `None`
+/// when it does not within [`ANSWER`]. Blocking: the player may have just been
+/// asked for.
+pub fn playing(video: &Path) -> Option<Status> {
+    let give_up = Instant::now() + ANSWER;
+    loop {
+        if let Some(s) = status().filter(|s| s.file == video && s.codec.is_some()) {
+            return Some(s);
+        }
+        if Instant::now() >= give_up {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 /// What the video was last told to do by this process: it is so for a player
@@ -339,7 +358,7 @@ mod tests {
 
     #[test]
     fn the_players_answer_is_read() {
-        let answer = r#"{"state":"pause","hardware":true,"shown":7,"codec":"hevc"}"#;
+        let answer = r#"{"state":"pause","file":"/a","hardware":true,"shown":7,"codec":"hevc"}"#;
         let status: Status = serde_json::from_str(answer).unwrap();
         assert!(status.is(VideoState::Pause) && !status.is(VideoState::Play));
         assert!(status.hardware);

@@ -10,10 +10,11 @@ use posture_settings_kit::{
     form,
     form::{dropdown_row, section_box},
 };
+use posture_system::video_wallpaper::player;
 use posture_system::wallpaper::candidates_dir;
 use posture_ui::ui::Tone;
 
-use super::choices::{NO_PLAYER, speed_label};
+use super::choices::speed_label;
 use super::state::State;
 
 pub(super) struct WallpaperGroup {
@@ -21,8 +22,8 @@ pub(super) struct WallpaperGroup {
     pub(super) grid: gtk4::FlowBox,
     /// Shown while the folder of candidates has no picture in it.
     pub(super) empty: gtk4::Label,
-    /// Shown over a video that nothing here can play.
-    pub(super) no_player: gtk4::Label,
+    /// What plays and who decodes it, or why nothing does.
+    pub(super) video: gtk4::Label,
     pub(super) show_all: gtk4::Button,
     browse: gtk4::Button,
     pub(super) mode: gtk4::DropDown,
@@ -53,16 +54,26 @@ impl WallpaperGroup {
         group.append(&grid);
 
         let folder = form::pretty_path(&candidates_dir());
-        let empty = form::note(&format!("Pictures in {folder} show up here."), Tone::Faint);
+        let plays = player().is_some();
+        let kinds = if plays {
+            "Pictures and videos"
+        } else {
+            "Pictures"
+        };
+        let empty = form::note(&format!("{kinds} in {folder} show up here."), Tone::Faint);
         empty.set_visible(false);
         group.append(&empty);
-        let no_player = form::note(NO_PLAYER, Tone::Muted);
-        no_player.set_visible(false);
-        group.append(&no_player);
+        let video = form::note("", Tone::Muted);
+        video.set_visible(false);
+        group.append(&video);
 
         let browse = form::action_button(
             "Browse…",
-            &format!("Pick an image from anywhere. The grid shows {folder}."),
+            &if plays {
+                format!("Pick a picture or a video from anywhere. The grid shows {folder}.")
+            } else {
+                format!("Pick an image from anywhere. The grid shows {folder}.")
+            },
         );
         let show_all_button = form::action_button(
             "Show all",
@@ -96,7 +107,7 @@ impl WallpaperGroup {
             root: group,
             grid,
             empty,
-            no_player,
+            video,
             show_all: show_all_button,
             browse,
             mode,
@@ -147,8 +158,13 @@ fn browse(button: &gtk4::Button, state: &Rc<State>) {
         window.set_visible(false);
     }
     let filter = gtk4::FileFilter::new();
-    filter.set_name(Some("Images"));
     filter.add_mime_type("image/*");
+    if player().is_some() {
+        filter.set_name(Some("Pictures and videos"));
+        filter.add_mime_type("video/*");
+    } else {
+        filter.set_name(Some("Images"));
+    }
     let filters = gio::ListStore::new::<gtk4::FileFilter>();
     filters.append(&filter);
     let dialog = gtk4::FileDialog::builder()
@@ -168,8 +184,7 @@ fn browse(button: &gtk4::Button, state: &Rc<State>) {
         move |result| match result {
             Ok(file) => {
                 if let Some(path) = file.path() {
-                    state.pick(path);
-                    state.rescan();
+                    state.pick_file(path);
                 }
             }
             // Cancelled is the usual outcome and not worth a

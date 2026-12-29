@@ -40,7 +40,8 @@ impl Desktop for Rc<Told> {
     fn status(&self) -> Option<Status> {
         let (state, shown) = (*self.video.borrow())?;
         let state = state.as_str();
-        let text = format!(r#"{{"state":"{state}","hardware":true,"shown":{shown}}}"#);
+        let text =
+            format!(r#"{{"state":"{state}","file":"/a.mp4","hardware":true,"shown":{shown}}}"#);
         Some(serde_json::from_str(&text).unwrap())
     }
     fn speed(&self, speed: f64) {

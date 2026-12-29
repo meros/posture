@@ -175,8 +175,88 @@ impl Picture {
 
     /// The picture in RGB with an unused byte, as `XRGB8888`, in rows of `stride` bytes.
     pub fn rgb_into(&self, out: &mut [u8], stride: usize) -> Result<(), String> {
-        // SAFETY: the target holds `height` rows of `stride` bytes, which is checked; the copy out
-        // of the card and the scaler are freed on every way out.
+        // SAFETY: the frame is valid as long as self.
+        let (w, h) = unsafe { ((*self.frame).width, (*self.frame).height) };
+        if stride < w as usize * 4 || out.len() < stride * h as usize {
+            return Err("no room for the picture".to_string());
+        }
+        // SAFETY: `out` holds the rows, which was just checked.
+        unsafe { self.draw(ffi::AV_PIX_FMT_BGR0, w, out.as_mut_ptr(), stride as c_int) }
+    }
+
+    /// The picture as a PNG file. `pixel_aspect` as in [`Info`]: the picture gets square pixels.
+    pub fn png(&self, pixel_aspect: f64) -> Result<Vec<u8>, String> {
+        // SAFETY: every pointer comes from FFmpeg and is checked before use; all are freed on
+        // every way out.
+        unsafe {
+            let mut frame = ffi::av_frame_alloc();
+            let mut packet = ffi::av_packet_alloc();
+            let codec = ffi::avcodec_find_encoder(ffi::AV_CODEC_ID_PNG);
+            let mut encoder = ffi::avcodec_alloc_context3(codec);
+            let made =
+                if frame.is_null() || packet.is_null() || codec.is_null() || encoder.is_null() {
+                    Err("this FFmpeg writes no PNG".to_string())
+                } else {
+                    self.encode(encoder, codec, frame, packet, pixel_aspect)
+                };
+            ffi::avcodec_free_context(&mut encoder);
+            ffi::av_packet_free(&mut packet);
+            ffi::av_frame_free(&mut frame);
+            made
+        }
+    }
+
+    /// # Safety
+    /// The pointers are valid and of FFmpeg's making.
+    unsafe fn encode(
+        &self,
+        encoder: *mut ffi::AVCodecContext,
+        codec: *const ffi::AVCodec,
+        frame: *mut ffi::AVFrame,
+        packet: *mut ffi::AVPacket,
+        pixel_aspect: f64,
+    ) -> Result<Vec<u8>, String> {
+        // SAFETY: as the caller promises.
+        unsafe {
+            let width = (f64::from((*self.frame).width) / pixel_aspect).round();
+            let f = &mut *frame;
+            f.width = width.clamp(1.0, 16384.0) as c_int;
+            f.height = (*self.frame).height;
+            f.format = ffi::AV_PIX_FMT_RGB24 as c_int;
+            check("room for the picture", ffi::av_frame_get_buffer(frame, 0))?;
+            self.draw(ffi::AV_PIX_FMT_RGB24, f.width, f.data[0], f.linesize[0])?;
+            let c = &mut *encoder;
+            (c.width, c.height, c.pix_fmt) = (f.width, f.height, ffi::AV_PIX_FMT_RGB24);
+            (c.time_base.num, c.time_base.den) = (1, 1);
+            // A 4K picture took seconds at the usual level.
+            c.compression_level = 1;
+            check(
+                "start the PNG",
+                ffi::avcodec_open2(encoder, codec, ptr::null_mut()),
+            )?;
+            check("write the PNG", ffi::avcodec_send_frame(encoder, frame))?;
+            check(
+                "write the PNG",
+                ffi::avcodec_receive_packet(encoder, packet),
+            )?;
+            let p = &*packet;
+            Ok(std::slice::from_raw_parts(p.data, p.size as usize).to_vec())
+        }
+    }
+
+    /// The picture in the RGB format `to`, `width` pixels wide and as high as it is.
+    ///
+    /// # Safety
+    /// `out` has room for its height in rows of `stride` bytes, and a row for its pixels.
+    unsafe fn draw(
+        &self,
+        to: ffi::AVPixelFormat,
+        width: c_int,
+        out: *mut u8,
+        stride: c_int,
+    ) -> Result<(), String> {
+        // SAFETY: the target is as the caller promises; the copy out of the card and the scaler
+        // are freed on every way out.
         unsafe {
             let mut copy: *mut ffi::AVFrame = ptr::null_mut();
             let mut from = self.frame;
@@ -190,57 +270,44 @@ impl Picture {
                 from = copy;
             }
             let f = &*from;
-            let (w, h) = (f.width, f.height);
-            let done = if stride < w as usize * 4 || out.len() < stride * h as usize {
-                Err("no room for the picture".to_string())
+            let how = if width == f.width {
+                ffi::SWS_POINT
             } else {
-                let scaler = ffi::sws_getContext(
-                    w,
-                    h,
-                    f.format as ffi::AVPixelFormat,
-                    w,
-                    h,
-                    ffi::AV_PIX_FMT_BGR0,
-                    ffi::SWS_POINT as c_int,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null(),
+                ffi::SWS_BICUBIC
+            };
+            let scaler = ffi::sws_getContext(
+                f.width,
+                f.height,
+                f.format as ffi::AVPixelFormat,
+                width,
+                f.height,
+                to,
+                how as c_int,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null(),
+            );
+            let done = if scaler.is_null() {
+                Err("a picture in an unknown format".to_string())
+            } else {
+                let c = self.colours();
+                let matrix = ffi::sws_getCoefficients(c.matrix as c_int);
+                let same = ffi::sws_getCoefficients(ffi::SWS_CS_DEFAULT as c_int);
+                let full = c_int::from(c.full_range);
+                let one = 1 << 16;
+                ffi::sws_setColorspaceDetails(scaler, matrix, full, same, 1, 0, one, one);
+                let rows = [out, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()];
+                ffi::sws_scale(
+                    scaler,
+                    f.data.as_ptr().cast(),
+                    f.linesize.as_ptr(),
+                    0,
+                    f.height,
+                    rows.as_ptr(),
+                    [stride, 0, 0, 0].as_ptr(),
                 );
-                if scaler.is_null() {
-                    Err("a picture in an unknown format".to_string())
-                } else {
-                    let c = self.colours();
-                    let matrix = ffi::sws_getCoefficients(c.matrix as c_int);
-                    let same = ffi::sws_getCoefficients(ffi::SWS_CS_DEFAULT as c_int);
-                    let full = c_int::from(c.full_range);
-                    ffi::sws_setColorspaceDetails(
-                        scaler,
-                        matrix,
-                        full,
-                        same,
-                        1,
-                        0,
-                        1 << 16,
-                        1 << 16,
-                    );
-                    let to = [
-                        out.as_mut_ptr(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                    ];
-                    ffi::sws_scale(
-                        scaler,
-                        f.data.as_ptr().cast(),
-                        f.linesize.as_ptr(),
-                        0,
-                        h,
-                        to.as_ptr(),
-                        [stride as c_int, 0, 0, 0].as_ptr(),
-                    );
-                    ffi::sws_freeContext(scaler);
-                    Ok(())
-                }
+                ffi::sws_freeContext(scaler);
+                Ok(())
             };
             ffi::av_frame_free(&mut copy);
             done
@@ -501,7 +568,7 @@ impl Decoder {
     }
 
     /// What is in the file. The size and the colours are those of the first picture, so this is
-    /// complete after the first [`Decoder::next`].
+    /// complete after the first [`Decoder::next_picture`].
     pub fn info(&self) -> &Info {
         &self.info
     }
@@ -584,7 +651,7 @@ impl Decoder {
 
     /// Give the decoder the next piece of the file.
     fn feed(&mut self) -> Result<(), String> {
-        // SAFETY: as in `next`; the packet is emptied after each use.
+        // SAFETY: as in `next_picture`; the packet is emptied after each use.
         unsafe {
             loop {
                 let read = ffi::av_read_frame(self.format, self.packet);
@@ -622,7 +689,7 @@ impl Decoder {
         if self.given == 0 {
             return Err("no picture in the file".to_string());
         }
-        // SAFETY: as in `next`.
+        // SAFETY: as in `next_picture`.
         unsafe {
             let to = self.first.unwrap_or(0);
             check(

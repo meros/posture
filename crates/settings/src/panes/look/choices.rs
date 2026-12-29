@@ -1,5 +1,8 @@
 //! What the dropdowns offer and what each choice is called.
 
+use posture_system::video_wallpaper::Status;
+use posture_ui::ui::Tone;
+
 use posture_model::store::{Look, NightLight, NightSchedule};
 use posture_tokens::{Contrast, Neutral};
 
@@ -38,6 +41,37 @@ pub(super) fn contrast_label(c: Contrast) -> &'static str {
 /// video that this computer has no player for.
 pub(super) const NO_PLAYER: &str =
     "There is a video beside this picture. This Posture was built without its video player.";
+
+/// What plays and who decodes it. `None` for a player that does not answer.
+pub(super) fn playing_line(name: &str, status: Option<&Status>) -> (String, Tone) {
+    match status {
+        None => (
+            format!("{name} does not play: its player did not start."),
+            Tone::Warning,
+        ),
+        Some(s) if s.hardware => (
+            format!("Plays {name}. The graphics card decodes it."),
+            Tone::Muted,
+        ),
+        Some(s) => {
+            let codec = codec_label(s.codec.as_deref().unwrap_or_default());
+            (
+                format!(
+                    "Plays {name}. The graphics card cannot decode this {codec} video, so the processor does, which uses much more power."
+                ),
+                Tone::Warning,
+            )
+        }
+    }
+}
+
+/// FFmpeg's name for a codec as people write it.
+fn codec_label(name: &str) -> String {
+    match name {
+        "h264" => "H.264".to_string(),
+        other => other.to_uppercase(),
+    }
+}
 
 /// A thumbnail's tooltip.
 pub(super) fn thumb_hint(name: &str, video: bool, player: bool) -> String {

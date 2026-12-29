@@ -8,16 +8,19 @@ use std::rc::Rc;
 use gtk4::prelude::*;
 
 use posture_host::Host;
+use posture_model::wallpaper::is_image;
 use posture_model::{
     store,
     store::{Daylight, Look, NightLight, Tint, Wallpaper, WallpaperMode},
 };
 use posture_settings_kit::form;
 use posture_system::wallpaper::{apply, candidates, video_for};
+use posture_system::{video_still, video_wallpaper};
 use posture_ui::theme::wallpaper::Sample;
+use posture_ui::ui::Tone;
 
 use super::appearance_group::AppearanceGroup;
-use super::choices::{index_of, speed_index, thumb_hint};
+use super::choices::{NO_PLAYER, index_of, playing_line, speed_index, thumb_hint};
 use super::colour_group::ColourGroup;
 use super::motion_group::MotionGroup;
 use super::night_group::NightGroup;
@@ -38,9 +41,11 @@ pub(super) struct State {
     pub(super) status: gtk4::Label,
     /// One thumbnail per path the grid shows, in grid order.
     thumbs: RefCell<Vec<ThumbEntry>>,
-    /// Which of the grid's images stand for a video (`video_for`), as the
-    /// last scan off the main thread found them.
-    videos: RefCell<HashMap<PathBuf, bool>>,
+    /// The video that each of the grid's images stands for, by its name, as
+    /// the last scan off the main thread found them.
+    videos: RefCell<HashMap<PathBuf, Option<String>>>,
+    /// The still whose video [`Self::ask_player`] asked about last.
+    asked: RefCell<Option<PathBuf>>,
     /// Every thumbnail, or the first row of them.
     pub(super) show_all: Cell<bool>,
     /// This Posture has the player of video wallpapers, as the last scan found it.
@@ -67,6 +72,7 @@ impl State {
             status,
             thumbs: RefCell::default(),
             videos: RefCell::default(),
+            asked: RefCell::default(),
             show_all: Cell::new(false),
             player: Cell::new(false),
             colours: RefCell::default(),
@@ -128,6 +134,27 @@ impl State {
         }
         let mode = self.shown().map(|w| w.mode).unwrap_or_default();
         self.set(Wallpaper { path, mode });
+    }
+
+    /// A file from Browse. One that is no picture is taken for a video, whose
+    /// still is found or made first.
+    pub(super) fn pick_file(self: &Rc<Self>, path: PathBuf) {
+        if is_image(&path) || video_wallpaper::player().is_none() {
+            self.pick(path);
+            self.rescan();
+            return;
+        }
+        let state = self.clone();
+        posture_base_core::spawn::spawn_work(
+            move || video_still::still_for(&path),
+            move |still| match still {
+                Ok(still) => {
+                    state.pick(still);
+                    state.rescan();
+                }
+                Err(why) => state.say_of_video(&why, Tone::Warning),
+            },
+        );
     }
 
     pub(super) fn set_mode(self: &Rc<Self>, mode: WallpaperMode) {
@@ -220,23 +247,66 @@ impl State {
     /// knows. Whether one plays takes [`Self::player`] too.
     fn stands_for_video(&self) -> bool {
         self.shown()
-            .is_some_and(|w| self.videos.borrow().get(&w.path).copied().unwrap_or(false))
+            .is_some_and(|w| matches!(self.videos.borrow().get(&w.path), Some(Some(_))))
     }
 
     /// The rows that depend on what the wallpaper is: the speed only for a
     /// video that plays, a line on what is missing for one that cannot.
     /// Called from [`Self::sync`], when a scan lands and when the settings move.
-    pub(super) fn sync_video_rows(&self) {
+    pub(super) fn sync_video_rows(self: &Rc<Self>) {
         let was = self.updating.replace(true);
         let stands = self.stands_for_video();
         let video = stands && self.player.get();
-        self.wallpaper.no_player.set_visible(stands && !video);
+        if video {
+            self.ask_player();
+        } else {
+            self.asked.take();
+            self.wallpaper.video.set_visible(stands);
+            if stands {
+                self.say_of_video(NO_PLAYER, Tone::Muted);
+            }
+        }
         let look = store::with(|s| s.look());
         self.wallpaper.speed_row.set_visible(video);
         self.wallpaper
             .speed
             .set_selected(speed_index(look.video_speed) as u32);
         self.updating.set(was);
+    }
+
+    fn say_of_video(&self, text: &str, tone: Tone) {
+        let label = &self.wallpaper.video;
+        label.set_text(text);
+        posture_ui::ui::set_tone(label, tone);
+        label.set_visible(true);
+    }
+
+    /// Say what plays, once for each video: the player is asked on a worker,
+    /// since one that has just been started needs a moment.
+    fn ask_player(self: &Rc<Self>) {
+        let Some(still) = self.shown().map(|w| w.path) else {
+            return;
+        };
+        if self.asked.borrow().as_ref() == Some(&still) {
+            return;
+        }
+        *self.asked.borrow_mut() = Some(still.clone());
+        // Weak: settings may be closed before the player answers.
+        let this = Rc::downgrade(self);
+        posture_base_core::spawn::spawn_work(
+            move || {
+                let name = video_still::video_name(&still)?;
+                let status = video_wallpaper::playing(&video_for(&still)?);
+                Some((still, playing_line(&name, status.as_ref())))
+            },
+            move |said| {
+                if let (Some(this), Some((still, (text, tone)))) = (this.upgrade(), said)
+                    && this.asked.borrow().as_ref() == Some(&still)
+                {
+                    this.say_of_video(&text, tone);
+                }
+            },
+        );
     }
 
     /// Bring the wallpaper's colours in line with the last sample and the
@@ -320,24 +390,47 @@ impl State {
         }
         self.sync();
 
+        // What plays may have changed since the page was last open.
+        self.asked.take();
+
         // Which of them stand for a video: a few file lookups each, so off
         // the main thread, and on every rescan so a video put beside a
-        // still since is found.
+        // still since is found. The videos in the folder that have no still
+        // get one here.
         let state = self.clone();
+        let picked = store::current().wallpaper.map(|w| w.path);
         posture_base_core::spawn::spawn_work(
             move || {
+                video_still::forget_gone(picked.as_deref());
+                let made = video_still::of_folder();
+                wanted.extend(made.iter().cloned());
                 let videos = wanted
                     .into_iter()
                     .map(|p| {
-                        let video = video_for(&p).is_some();
+                        let video = video_still::video_name(&p);
                         (p, video)
                     })
                     .collect::<HashMap<_, _>>();
-                (videos, Host::here().video_wallpaper)
+                (made, videos, Host::here().video_wallpaper)
             },
-            move |(videos, player)| {
+            move |(made, videos, player)| {
                 *state.videos.borrow_mut() = videos;
                 state.player.set(player);
+                if !made.is_empty() {
+                    state.wallpaper.empty.set_visible(false);
+                }
+                let new: Vec<PathBuf> = {
+                    let thumbs = state.thumbs.borrow();
+                    made.into_iter()
+                        .filter(|still| !thumbs.iter().any(|t| t.path == *still))
+                        .collect()
+                };
+                if !new.is_empty() {
+                    for still in new {
+                        state.add_thumb(still);
+                    }
+                    state.sync();
+                }
                 state.sync_marks();
                 state.sync_video_rows();
             },
@@ -348,14 +441,10 @@ impl State {
     fn sync_marks(&self) {
         let videos = self.videos.borrow();
         for thumb in self.thumbs.borrow().iter() {
-            let video = videos.get(&thumb.path).copied().unwrap_or(false);
-            thumb.mark.set_visible(video);
-            let name = thumb
-                .path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let hint = thumb_hint(&name, video, self.player.get());
+            let video = videos.get(&thumb.path).cloned().flatten();
+            thumb.mark.set_visible(video.is_some());
+            let name = video_still::name_of(&thumb.path);
+            let hint = thumb_hint(&name, video.is_some(), self.player.get());
             thumb.button.set_tooltip_text(Some(&hint));
         }
     }

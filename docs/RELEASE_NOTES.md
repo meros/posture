@@ -36,6 +36,8 @@ Tested together with Poise 0.10.0.
   config of your own. On sway there is no switcher from Posture.
 - **`posture` with an unknown word**: In a terminal it now says so and ends with 2. It used to open or close
   the launcher. A key binding with an unknown word still does.
+- **Any video as the wallpaper**: choose a video by itself in Settings; it no longer needs a picture beside
+  it. The page says what plays and whether the graphics card or the processor decodes it.
 - **Video wallpaper**: Posture plays it itself now, so mpvpaper can go from your packages. Your choice of
   wallpaper stays. A build without Nix needs FFmpeg and libva with their headers, or
   `cargo build --no-default-features`, which leaves the video wallpaper out.

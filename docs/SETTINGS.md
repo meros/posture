@@ -53,15 +53,18 @@ one in your compositor's config. Reloading that config puts its own picture back
 The page offers the pictures in `wallpapers` in your pictures folder (`~/Pictures/wallpapers`), a
 folder you make yourself, and "Browse…" takes one from anywhere.
 
-A picture with a video of the same name beside it (`beach.jpg` and `beach.mp4`, `.webm` or `.mkv`)
-stands for that video, and Posture plays it. Pick the picture again if it was already chosen. A video
-always fills the screen, has no sound, and goes on where it was after windows have covered it. The
-graphics card decodes H.264, HEVC, VP9 and AV1 where it can. Otherwise the processor does, which costs
-far more power.
+A video can be the wallpaper too: put it in the same folder or find it with "Browse…". A video always
+fills the screen, has no sound, and goes on where it was after windows have covered it. The graphics
+card decodes H.264, HEVC, VP9 and AV1 where it can. Otherwise the processor does, which costs far more
+power. The page says which of the two it is.
+
+The lock screen's fallback and the colours come from the video's first picture, which Posture keeps in
+`~/.local/state/posture/video-stills`. To use another picture for them, put it beside the video with the
+same name (`beach.jpg` and `beach.mp4`, `.webm` or `.mkv`).
 
 | Name | Default | Values |
 |---|---|---|
-| `wallpaper.path` | from the compositor's config | A picture file |
+| `wallpaper.path` | from the compositor's config | A picture or a video file |
 | `wallpaper.mode` | from the compositor's config | `fill`, `fit`, `stretch`, `center`, `tile` |
 | `look.video_speed` | `1.0` | `0.1` to `4` |
 

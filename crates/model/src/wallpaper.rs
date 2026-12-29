@@ -18,6 +18,17 @@ pub fn is_image(path: &Path) -> bool {
     })
 }
 
+/// Whether `path` names a video, by its extension: what the page offers from
+/// the folder. Any other file that Browse finds is tried as it is.
+pub fn is_video(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        matches!(
+            e.to_ascii_lowercase().as_str(),
+            "mp4" | "webm" | "mkv" | "mov" | "m4v" | "avi"
+        )
+    })
+}
+
 /// The command sway takes. The path is quoted, so a space in it survives
 /// sway's splitter; a path with a `"` in it is refused rather than sent
 /// half-parsed.
