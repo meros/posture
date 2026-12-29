@@ -125,12 +125,20 @@ pkgs.testers.runNixOSTest {
         logged_in()
 
 
-    def opened():
+    def opened(tray=True):
         """The apps that were opened since the last call, and that they found the tray."""
         _, said = machine.execute("cat /tmp/opened; rm -f /tmp/opened")
         apps = [line.split(maxsplit=1) for line in said.splitlines()]
-        assert all(tray == "b true" for _, tray in apps), apps
+        assert not tray or all(found == "b true" for _, found in apps), apps
         return sorted(name for name, _ in apps)
+
+
+    def opened_by_the_session():
+        """The same where the session opens them: as early or late as it likes, tray or not."""
+        machine.wait_until_succeeds("test $(wc -l < /tmp/opened) -ge 3", timeout=120)
+        # Time for one that is opened twice.
+        machine.sleep(6)
+        return opened(tray=False)
 
 
     def running(name):
@@ -265,13 +273,13 @@ pkgs.testers.runNixOSTest {
             f"su alice -c 'ln -s /etc/systemd/user/xdg-desktop-autostart.target {UNITS}/sway-session.target.wants/'",
         )
         reboot()
-        assert (now := opened()) == ["Chat", "Notes", "Radio"], now
+        assert (now := opened_by_the_session()) == ["Chat", "Notes", "Radio"], now
         machine.fail(alice("systemctl --user is-active posture-autostart.target"))
         # And there is nothing to ask. A boot, since a quick login finds the
         # session's targets still up, and then the session opens nothing anew.
         machine.succeed(alice("posture settings reset startup"))
         reboot()
-        assert (now := opened()) == ["Chat", "Notes", "Radio"], now
+        assert (now := opened_by_the_session()) == ["Chat", "Notes", "Radio"], now
         assert questions() == []
 
     with subtest("a system without the unit has no question, and its shell runs"):
