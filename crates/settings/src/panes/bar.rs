@@ -131,6 +131,7 @@ struct State {
     clock_24h: gtk4::Switch,
     clock_date: gtk4::Switch,
     osd: gtk4::DropDown,
+    osd_messages: gtk4::Switch,
     host: Host,
     segments: Vec<(&'static Toggle<Bar>, gtk4::Switch)>,
     /// By the module's id.
@@ -163,6 +164,7 @@ impl State {
             .iter()
             .position(|(_, in_bar)| *in_bar == bar.osd_in_bar);
         self.osd.set_selected(osd.unwrap_or(0) as u32);
+        self.osd_messages.set_active(bar.osd_messages);
         for (segment, switch) in &self.segments {
             switch.set_active((segment.get)(&bar));
         }
@@ -243,17 +245,20 @@ impl BarPane {
         }
         modules_group.set_visible(!modules.is_empty());
 
-        let osd_group = section_box(
-            "Volume & brightness",
-            "Where a press of a volume or brightness key draws.",
-        );
+        let osd_group = section_box("On-screen display", "What a key says it did, for a moment.");
         let osd_labels: Vec<&str> = OSD_PLACES.iter().map(|(l, _)| *l).collect();
         let (row_osd, osd) = dropdown_row(
-            "Shown as",
-            "The centre card shows over a full-screen window. In the bar it is out of the way, but you look down for it, and it is not shown over a full-screen window.",
+            "Volume & brightness",
+            "Where a press of a volume or brightness key draws. The centre card shows over a full-screen window. In the bar it is out of the way, but you look down for it, and it is not shown over a full-screen window.",
             &osd_labels,
         );
         osd_group.append(&row_osd);
+        let (row_messages, osd_messages) = switch_row(
+            "Other changes",
+            "A card for a key whose effect you would not see: another layout for the windows, a pin that went, or why the key did nothing.",
+            bar.osd_messages,
+        );
+        osd_group.append(&row_messages);
 
         let pins_group = section_box(
             "Pins & previews",
@@ -287,6 +292,7 @@ impl BarPane {
             clock_24h: clock_24h.clone(),
             clock_date: clock_date.clone(),
             osd: osd.clone(),
+            osd_messages: osd_messages.clone(),
             host,
             segments: segments.clone(),
             modules: modules.clone(),
@@ -316,6 +322,13 @@ impl BarPane {
                 if let Some((_, in_bar)) = OSD_PLACES.get(d.selected() as usize) {
                     state.edit_bar(|b| b.osd_in_bar = *in_bar);
                 }
+            });
+        }
+        {
+            let state = state.clone();
+            osd_messages.connect_active_notify(move |s| {
+                let on = s.is_active();
+                state.edit_bar(|b| b.osd_messages = on);
             });
         }
         for (segment, switch) in segments {
@@ -404,7 +417,8 @@ pub const SEARCH: &[Entry] = &[
     row("Segments", "Battery", "The battery segment of the bar", &["power", "charge", "percentage"]).keys(&["bar.battery"]).toggle("bar.battery"),
     row("Segments", "Presence", "The presence sensor's mark", &["sensor", "proximity"]).keys(&["bar.presence"]).toggle("bar.presence"),
     row("Segments", "Light or dark", "Switch the mode from the bar", &["dark mode", "light mode", "theme", "mode toggle", "night mode", "auto"]).keys(&["bar.look_mode"]).toggle("bar.look_mode"),
-    row("Volume & brightness", "Shown as", "Where a volume or brightness key shows", &["osd", "on screen display", "popup", "volume popup", "overlay"]).keys(&["bar.osd_in_bar"]).toggle("bar.osd_in_bar"),
+    row("On-screen display", "Volume & brightness", "Where a volume or brightness key shows", &["osd", "on screen display", "popup", "volume popup", "overlay"]).keys(&["bar.osd_in_bar"]).toggle("bar.osd_in_bar"),
+    row("On-screen display", "Other changes", "Say which layout a key chose, or why it did nothing", &["osd", "on screen display", "layout message", "tiling mode", "popup", "message", "toast"]).keys(&["bar.osd_messages"]).toggle("bar.osd_messages"),
     row("Pins & previews", "Size", "How big pins and the peek are", &["pin size", "pinned workspace", "preview size", "peek", "thumbnail", "picture in picture", "pip"]).keys(&["pins.size"]),
     row("Pins & previews", "Corner", "Where pins stand on screen", &["pin position", "pin corner", "pinned workspace", "placement", "picture in picture", "pip"]).keys(&["pins.corner"]),
 ];

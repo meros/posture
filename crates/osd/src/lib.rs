@@ -1,3 +1,10 @@
+//! The on-screen display: a small card that says for a moment what a key
+//! did. Volume, brightness and the lock keys, and in one line whatever else
+//! has nothing to show for itself ([`Osd::notice`], [`Osd::news`]).
+
+mod drawing;
+mod news;
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -18,7 +25,8 @@ fn keys() -> posture_model::store::Keys {
     posture_model::store::with(|s| s.keys())
 }
 
-use posture_ui::ui::icons;
+use drawing::Drawing;
+use posture_ui::ui::{Tone, icons};
 
 // ── Commands ─────────────────────────────────────────────────────────────────
 
@@ -85,10 +93,24 @@ enum OsdDisplay {
         text: String,
     },
     Indicator {
-        icon: String,
+        mark: Mark,
         label: String,
-        active: bool,
+        tone: Tone,
     },
+}
+
+/// What stands above the word of an indicator.
+#[derive(Clone)]
+enum Mark {
+    Glyph(String),
+    Layout(Drawing),
+}
+
+/// What the cards show, and on which screen when it is about one.
+#[derive(Clone)]
+struct Shown {
+    display: OsdDisplay,
+    output: Option<String>,
 }
 
 // ── Action execution + state reading ─────────────────────────────────────────
@@ -188,9 +210,10 @@ fn read_lock_display(lock_name: &str, icon_on: &str, icon_off: &str, label: &str
         .unwrap_or(false);
 
     OsdDisplay::Indicator {
-        icon: if active { icon_on } else { icon_off }.to_string(),
+        mark: Mark::Glyph(if active { icon_on } else { icon_off }.to_string()),
         label: format!("{} {}", label, if active { "ON" } else { "OFF" }),
-        active,
+        // The accent says the lock is on; off is muted.
+        tone: if active { Tone::Accent } else { Tone::Muted },
     }
 }
 
@@ -233,8 +256,11 @@ struct Pending {
 /// The card on one output. A layer surface is bound to its `wl_output`, so
 /// a card is built for a monitor and destroyed with it, never moved.
 struct Card {
+    connector: Option<String>,
     surface: Surface,
     icon_label: gtk4::Label,
+    /// In place of the icon, for an indicator that draws a layout.
+    layout: gtk4::DrawingArea,
     bar: gtk4::ProgressBar,
     text_label: gtk4::Label,
     // For indicator mode (caps lock etc.)
@@ -270,6 +296,12 @@ impl Card {
             posture_ui::ui::Text::Display,
             posture_ui::ui::Tone::Fg,
         );
+
+        let layout = gtk4::DrawingArea::builder()
+            .halign(gtk4::Align::Center)
+            .visible(false)
+            .build();
+        layout.add_css_class("osd-icon");
 
         // Bar mode: bar + percentage below
         let bar_box = posture_ui::ui::vbox(3);
@@ -311,14 +343,17 @@ impl Card {
             .spacing(0)
             .build();
         content.append(&icon_label);
+        content.append(&layout);
         content.append(&bar_box);
         content.append(&indicator_label);
         outer.append(&content);
         surface.set_content(&content);
 
         Card {
+            connector: monitor.connector().map(|c| c.to_string()),
             surface,
             icon_label,
+            layout,
             bar,
             text_label,
             indicator_label,
@@ -326,7 +361,26 @@ impl Card {
         }
     }
 
+    /// Show `shown`, or go when it is about another screen.
+    fn show(&self, shown: &Shown) {
+        if shown.output.is_some() && shown.output != self.connector {
+            self.surface.hide();
+            return;
+        }
+        self.draw(&shown.display);
+        self.surface.show();
+    }
+
     fn draw(&self, display: &OsdDisplay) {
+        let drawn = matches!(
+            display,
+            OsdDisplay::Indicator {
+                mark: Mark::Layout(_),
+                ..
+            }
+        );
+        self.layout.set_visible(drawn);
+        self.icon_label.set_visible(!drawn);
         match display {
             OsdDisplay::Bar {
                 icon,
@@ -339,39 +393,36 @@ impl Card {
                 self.bar_box.set_visible(true);
                 self.indicator_label.set_visible(false);
             }
-            OsdDisplay::Indicator {
-                icon,
-                label,
-                active,
-            } => {
-                self.icon_label.set_label(icon);
+            OsdDisplay::Indicator { mark, label, tone } => {
+                match mark {
+                    Mark::Glyph(icon) => self.icon_label.set_label(icon),
+                    Mark::Layout(layout) => {
+                        drawing::show(&self.layout, *layout);
+                        posture_ui::ui::set_tone(&self.layout, *tone);
+                    }
+                }
                 self.indicator_label.set_label(label);
                 self.bar_box.set_visible(false);
                 self.indicator_label.set_visible(true);
-                // The accent says the lock is on; off is muted.
-                let tone = if *active {
-                    posture_ui::ui::Tone::Accent
-                } else {
-                    posture_ui::ui::Tone::Muted
-                };
                 posture_ui::ui::set_text_style(
                     &self.indicator_label,
                     posture_ui::ui::Text::TitleSm,
-                    tone,
+                    *tone,
                 );
             }
         }
     }
 }
 
-/// The OSD: one card per output, all showing the same thing at once. A key
-/// press has no output, so no one screen is the right one; the one you are
-/// looking at is among them either way.
+/// The OSD: one card per output, all showing the same thing at once. A
+/// volume key has no output, so no one screen is the right one; the one you
+/// are looking at is among them either way. What the compositor says about a
+/// workspace shows on that workspace's screen only.
 #[derive(Clone)]
 pub struct Osd {
     cards: Rc<PerMonitor<Card>>,
     /// What is on the cards, for a monitor plugged in while they are up.
-    current: Rc<RefCell<Option<OsdDisplay>>>,
+    current: Rc<RefCell<Option<Shown>>>,
     hide: Rc<Timeout>,
     bar_route: Rc<RefCell<Option<BarRoute>>>,
     /// [`Osd::set_hold`]'s question.
@@ -407,9 +458,8 @@ impl Osd {
         osd.cards.once_named();
         osd.cards.watch(move |monitor| {
             let card = Card::new(&app, monitor);
-            if let Some(display) = &*current.borrow() {
-                card.draw(display);
-                card.surface.show();
+            if let Some(shown) = &*current.borrow() {
+                card.show(shown);
             }
             card
         });
@@ -588,17 +638,25 @@ impl Osd {
     /// A one-line notice on the indicator card: an icon over a word or
     /// two, on every output, gone after the usual 1.5 s. For a state change
     /// that has nothing else to show, such as pinning the workspace you are
-    /// on (`jump/pin.rs`).
+    /// on (`jump/pin.rs`). What Poise says itself comes by [`Osd::news`].
     pub fn notice(&self, icon: &str, label: &str) {
+        if !news::wanted() {
+            return;
+        }
         self.showing.set(Showing::Other);
         self.show_display(&OsdDisplay::Indicator {
-            icon: icon.to_string(),
+            mark: Mark::Glyph(icon.to_string()),
             label: label.to_string(),
-            active: true,
+            tone: Tone::Accent,
         });
     }
 
     fn show_display(&self, display: &OsdDisplay) {
+        self.show_on(display, None);
+    }
+
+    /// On the screen `output`, or on all.
+    fn show_on(&self, display: &OsdDisplay, output: Option<String>) {
         // Held while the screen is shared: the card would be in the capture.
         // The key itself has done its work by now; only the picture waits.
         if self.hold.borrow().as_ref().is_some_and(|hold| hold()) {
@@ -615,15 +673,17 @@ impl Osd {
         {
             return;
         }
-        self.cards.for_each(|card| card.draw(display));
-        *self.current.borrow_mut() = Some(display.clone());
-
         // Fade in (motion on glass, anim.rs). Retriggering mid-exit
         // reverses the fade from its current opacities; opacity never
         // unmaps the content, so the auto-sized surface stays put during
         // the transition (the old spacer overlay is gone with the
         // revealer).
-        self.cards.for_each(|card| card.surface.show());
+        let shown = Shown {
+            display: display.clone(),
+            output,
+        };
+        self.cards.for_each(|card| card.show(&shown));
+        *self.current.borrow_mut() = Some(shown);
 
         // Auto-hide after timeout, in place of the previous one: fade out,
         // then unmap (Reveal hides the window when the exit finishes)

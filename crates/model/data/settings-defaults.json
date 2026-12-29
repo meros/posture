@@ -38,6 +38,7 @@
     "clock_24h": true,
     "clock_date": false,
     "osd_in_bar": false,
+    "osd_messages": true,
     "media": true,
     "tray": true,
     "messages": true,

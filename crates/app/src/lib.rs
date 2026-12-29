@@ -657,6 +657,7 @@ pub fn run() {
         posture_base_core::sway::ipc::run_commands(
             posture_ui::shell::Namespace::without_windows_commands(),
         );
+        osd.follow_news(&sway);
         pins.set_sway(sway.clone());
         popups.set_sway(sway.clone());
         // A `swaymsg reload` puts every layer_effects and the window

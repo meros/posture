@@ -43,6 +43,9 @@ when you log out.
 The volume and brightness keys show a small card with the level, and Caps Lock shows one when it is
 switched. The level can appear in the bar instead.
 
+On Poise the same card says which layout a workspace has when you change it, with a small drawing of it, and
+why a layout key did nothing.
+
 <img src="screenshots/osd.webp" width="480" alt="The small card that appears when Caps Lock is switched">
 
 ## Sound

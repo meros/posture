@@ -19,6 +19,10 @@ pub struct Bar {
     /// material, which is why this is a setting and not a build flag.
     #[serde(default)]
     pub osd_in_bar: bool,
+    /// Say on a card what a key did when the screen does not show it by
+    /// itself: another layout, a pin that went, a key without effect here.
+    #[serde(default = "yes")]
+    pub osd_messages: bool,
     /// The other segments of the right cluster. Hidden, not removed: the
     /// widget is still built and its service still runs.
     #[serde(default = "yes")]
@@ -45,6 +49,7 @@ impl Default for Bar {
             clock_24h: true,
             clock_date: false,
             osd_in_bar: false,
+            osd_messages: true,
             media: true,
             tray: true,
             messages: true,
