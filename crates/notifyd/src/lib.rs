@@ -87,12 +87,6 @@ pub struct Notification {
     /// The sender's own name on the session bus (`:1.42`), which no other
     /// connection gets later. `None` for a notification of this process.
     pub bus_name: Option<String>,
-    /// Task 1–4 the session belongs to, resolved once at add time; the
-    /// popup renders it as a hue-carrying "T<N>" attribution.
-    pub task: Option<u8>,
-    /// The session's workspace was visible when the notification arrived —
-    /// the popup is suppressed (history keeps it; Critical overrides).
-    pub suppressed: bool,
     /// Held by the context (`context.rs`): no popup while a screen is
     /// shared, mirrored or fullscreen. Decided once, at add time.
     pub held: bool,
@@ -141,8 +135,6 @@ impl Default for Notification {
             replaces_id: 0,
             sender_pid: None,
             bus_name: None,
-            task: None,
-            suppressed: false,
             held: false,
             icon: None,
             image: None,

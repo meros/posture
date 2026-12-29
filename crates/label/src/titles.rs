@@ -1,8 +1,8 @@
 //! What Poise writes below a workspace in its overview and its switcher.
 //!
-//! Poise knows a workspace by its name in the config ("1:t1a") and would
-//! write that. This tells it what the bar says instead, the mark ("1¹") and
-//! the name somebody saved, with `poise_workspace_title`.
+//! Poise knows a workspace by its name in the config ("2:web") and would
+//! write that. This tells it what the bar says instead, the name from the
+//! settings (`names.workspaces`) and the one somebody saved, with `poise_workspace_title`.
 //!
 //! Poise keeps a title with the workspace itself: it stays through a rename
 //! and goes when the workspace does. So what was said is remembered by the
@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use posture_base_core::sway::features::{self, Features};
 use posture_base_core::sway::ipc::{OrderedQueue, SwayService, WorkspaceInfo};
-use posture_base_core::sway::workspace::{label_text, quoted};
+use posture_base_core::sway::workspace::{label, quoted};
 
 use crate::store;
 
@@ -104,7 +104,7 @@ fn commands(
 /// What the bar calls `ws`, or `None` when that is only its name: Poise has
 /// that itself, and leaves a number out that is on the key beside it.
 fn title(ws: &WorkspaceInfo, saved: Option<String>) -> Option<String> {
-    let mark = label_text(ws.num, &ws.name);
+    let mark = label(&ws.name);
     match saved {
         Some(saved) => Some(format!("{mark} {saved}")),
         None => (mark != ws.name).then_some(mark),
@@ -129,56 +129,64 @@ mod tests {
 
     const NONE: fn(&str) -> Option<String> = |_| None;
 
+    /// Names no other test asks for: they share the process.
+    fn named() {
+        posture_base_core::sway::workspace::set_names(BTreeMap::from([
+            ("2:web".to_string(), "Web".to_string()),
+            ("5:chat".to_string(), "Chat".to_string()),
+        ]));
+    }
+
     #[test]
     fn a_title_is_what_the_bar_says_and_is_told_once() {
+        named();
         let mut said = Said::new();
-        let all = [ws(1, 1, "1:t1a"), ws(2, 33, "33:wp"), ws(3, 2, "2")];
+        let all = [ws(1, 2, "2:web"), ws(2, 33, "33:mail"), ws(3, 3, "3")];
         assert_eq!(
             commands(&mut said, &all, NONE),
-            [
-                "poise_workspace_title \"1:t1a\" \"1¹\"",
-                "poise_workspace_title \"33:wp\" \"\u{f04c7} p\"",
-            ]
+            ["poise_workspace_title \"2:web\" \"Web\""]
         );
         assert!(commands(&mut said, &all, NONE).is_empty());
     }
 
     #[test]
-    fn a_saved_name_follows_the_mark_and_goes_again() {
+    fn a_saved_name_follows_the_label_and_goes_again() {
+        named();
         let mut said = Said::new();
-        let all = [ws(1, 1, "1:t1a"), ws(3, 2, "2")];
+        let all = [ws(1, 2, "2:web"), ws(3, 3, "3")];
         let saved = |_: &str| Some("Tax; \"2026\"".to_string());
         assert_eq!(
             commands(&mut said, &all, saved),
             [
-                r#"poise_workspace_title "1:t1a" "1¹ Tax; \"2026\"""#,
-                r#"poise_workspace_title "2" "2 Tax; \"2026\"""#,
+                r#"poise_workspace_title "2:web" "Web Tax; \"2026\"""#,
+                r#"poise_workspace_title "3" "3 Tax; \"2026\"""#,
             ]
         );
         assert_eq!(
             commands(&mut said, &all, NONE),
             [
-                "poise_workspace_title \"1:t1a\" \"1¹\"",
-                "poise_workspace_title \"2\" \"\"",
+                "poise_workspace_title \"2:web\" \"Web\"",
+                "poise_workspace_title \"3\" \"\"",
             ]
         );
     }
 
     #[test]
     fn a_rename_and_a_workspace_that_came_back_are_told() {
+        named();
         let mut said = Said::new();
-        commands(&mut said, &[ws(1, 1, "1:t1a")], NONE);
+        commands(&mut said, &[ws(1, 2, "2:web")], NONE);
         assert_eq!(
-            commands(&mut said, &[ws(1, 99, "99:_swap_a")], NONE),
-            ["poise_workspace_title \"99:_swap_a\" \"\""]
+            commands(&mut said, &[ws(1, 99, "99:spare")], NONE),
+            ["poise_workspace_title \"99:spare\" \"\""]
         );
         assert_eq!(
-            commands(&mut said, &[ws(1, 5, "5:t2a")], NONE),
-            ["poise_workspace_title \"5:t2a\" \"2¹\""]
+            commands(&mut said, &[ws(1, 5, "5:chat")], NONE),
+            ["poise_workspace_title \"5:chat\" \"Chat\""]
         );
         assert_eq!(
-            commands(&mut said, &[ws(7, 5, "5:t2a")], NONE),
-            ["poise_workspace_title \"5:t2a\" \"2¹\""]
+            commands(&mut said, &[ws(7, 5, "5:chat")], NONE),
+            ["poise_workspace_title \"5:chat\" \"Chat\""]
         );
     }
 }

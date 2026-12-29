@@ -17,7 +17,7 @@ pub mod clipboard;
 pub mod inhibit;
 pub mod lid;
 pub mod mpris;
-pub mod pid_workspace;
+pub mod parent_pid;
 pub mod power;
 pub mod presence;
 pub mod session;

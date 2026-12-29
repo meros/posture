@@ -40,7 +40,7 @@ use gtk4_layer_shell::Edge;
 
 use posture_base_core::spawn::Timeout;
 use posture_base_core::sway::ipc::SwayService;
-use posture_base_core::sway::workspace::label_for_name;
+use posture_base_core::sway::workspace::label as workspace_label;
 use posture_ui::shell::{Namespace, PerMonitor, Surface};
 use posture_ui::ui;
 
@@ -268,7 +268,7 @@ impl Labels {
         }
         self.inner.toasts.for_each(|toast| {
             if toast.connector == output {
-                toast.mark.set_label(&label_for_name(&ws));
+                toast.mark.set_label(&workspace_label(&ws));
                 toast.name.set_label(&text);
                 toast.surface.show();
             }

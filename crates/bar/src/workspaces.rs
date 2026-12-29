@@ -25,16 +25,15 @@
 //! the group dimming on purpose: two channels for the single most-read
 //! state in the bar.
 //!
-//! Everything here is achromatic. Hue belongs to task identity (the dot),
-//! and a cursor that also carried hue would put two meanings on one channel
-//! (docs/internals/BAR.md P3: position and numeral first, hue as reinforcement only).
+//! Everything here is achromatic: position and name say which workspace it is
+//! (docs/internals/BAR.md P3), and hue is left for what is urgent.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk4::prelude::*;
 
-use posture_base_core::sway::workspace::{generic_label, switch_command, task_label};
+use posture_base_core::sway::workspace::{label, switch_command};
 use posture_base_core::sway::{
     ipc,
     ipc::{OutputInfo, SwayService, SwayState, WorkspaceInfo},
@@ -225,7 +224,7 @@ fn raise(
                     // The label, and a pin glyph shown while the workspace
                     // is pinned (jump/pin.rs).
                     let content = ui::hbox(2);
-                    content.append(&label_widget(ws.num, &ws.name));
+                    content.append(&gtk4::Label::new(Some(&label(&ws.name))));
                     let name = gtk4::Label::builder()
                         .ellipsize(gtk4::pango::EllipsizeMode::End)
                         .max_width_chars(24)
@@ -290,9 +289,8 @@ fn apply(pills: &[Pill], groups: &[Group]) {
     }
 }
 
-/// Selection tiers are achromatic steps of the fill ladder: hue is spoken
-/// for by the dot, which carries task identity, so the cursor cannot also be
-/// a hue without the two colliding. Urgent is the one red.
+/// Selection tiers are achromatic steps of the fill ladder. Urgent is the one
+/// hue, red.
 fn write_seg(btn: &gtk4::Button, view: SegView) {
     ui::set_selection(
         btn,
@@ -404,19 +402,6 @@ fn ws_state(ws: &WorkspaceInfo) -> WsState {
 /// alphabetically — matches waybar's default sort.
 fn sort_workspaces(list: &mut [WorkspaceInfo]) {
     list.sort_by(|a, b| (a.num < 0, a.num, &a.name).cmp(&(b.num < 0, b.num, &b.name)));
-}
-
-/// Button content: task workspaces get a precision 6 px geometric dot in
-/// the task's categorical tone beside the label, everything else a plain
-/// label.
-fn label_widget(num: i32, name: &str) -> gtk4::Widget {
-    let Some((task, text)) = task_label(num, name) else {
-        return gtk4::Label::new(Some(&generic_label(num, name))).upcast();
-    };
-    let row = ui::hbox(2);
-    row.append(&ui::dot(task));
-    row.append(&gtk4::Label::new(Some(&text)));
-    row.upcast()
 }
 
 #[cfg(test)]
@@ -537,7 +522,7 @@ mod tests {
 
     #[test]
     fn one_screen_is_one_pill() {
-        let list = [on(1, "1:t1a", "eDP-1"), on(19, "19:wb", "eDP-1")];
+        let list = [on(1, "1:web", "eDP-1"), on(19, "19:music", "eDP-1")];
         let groups = group_by_output(&list, &[out("eDP-1", 0, 0)]);
         assert_eq!(shape(&groups), [("eDP-1", vec![1, 19])]);
     }
@@ -545,10 +530,10 @@ mod tests {
     #[test]
     fn groups_follow_the_screens_left_to_right_then_top_to_bottom() {
         let list = [
-            on(1, "1:t1a", "right"),
-            on(5, "5:t2a", "left"),
-            on(9, "9:t3a", "below"),
-            on(19, "19:wb", "left"),
+            on(1, "1:web", "right"),
+            on(5, "5:chat", "left"),
+            on(9, "9:docs", "below"),
+            on(19, "19:music", "left"),
         ];
         let outputs = [
             // Declared in a deliberately unhelpful order: placement
@@ -569,7 +554,7 @@ mod tests {
 
     #[test]
     fn no_output_info_collapses_to_a_single_pill() {
-        let list = [on(1, "1:t1a", "DP-3"), on(5, "5:t2a", "eDP-1")];
+        let list = [on(1, "1:web", "DP-3"), on(5, "5:chat", "eDP-1")];
         let groups = group_by_output(&list, &[]);
         assert_eq!(groups.len(), 1);
         assert_eq!(shape(&groups), [("", vec![1, 5])]);
@@ -577,7 +562,7 @@ mod tests {
 
     #[test]
     fn workspaces_on_an_unreported_output_trail_instead_of_vanishing() {
-        let list = [on(1, "1:t1a", "DP-3"), on(5, "5:t2a", "ghost")];
+        let list = [on(1, "1:web", "DP-3"), on(5, "5:chat", "ghost")];
         assert_eq!(
             shape(&group_by_output(&list, &[out("DP-3", 0, 0)])),
             [("DP-3", vec![1]), ("ghost", vec![5])]
@@ -587,9 +572,9 @@ mod tests {
     #[test]
     fn exactly_the_screen_holding_input_stays_undimmed() {
         let list = [
-            shown(1, "1:t1a", "left", false),
-            on(2, "2:t1b", "left"),
-            shown(5, "5:t2a", "right", true),
+            shown(1, "1:web", "left", false),
+            on(2, "2:mail", "left"),
+            shown(5, "5:chat", "right", true),
         ];
         let groups = group_by_output(&list, &[out("left", 0, 0), out("right", 2560, 0)]);
         let active: Vec<(&str, bool)> = groups
@@ -601,26 +586,26 @@ mod tests {
 
     #[test]
     fn one_current_segment_per_screen_and_one_focused_overall() {
-        let left = shown(1, "1:t1a", "left", false);
-        let right = shown(5, "5:t2a", "right", true);
+        let left = shown(1, "1:web", "left", false);
+        let right = shown(5, "5:chat", "right", true);
         // Each screen's shown workspace is its selected segment; only the
         // one on the focused screen steps up. Both read the same on every
         // bar — the group says which screen they belong to.
         assert_eq!(ws_state(&left), WsState::Current);
         assert_eq!(ws_state(&right), WsState::Focused);
-        assert_eq!(ws_state(&ws(9, "9:t3a")), WsState::Idle);
+        assert_eq!(ws_state(&ws(9, "9:docs")), WsState::Idle);
     }
 
     #[test]
     fn sort_is_numeric_with_named_last() {
         let mut list = vec![
-            ws(10, "10:t3b"),
+            ws(10, "10:code"),
             ws(-1, "mail"),
-            ws(2, "2:t1b"),
+            ws(2, "2:mail"),
             ws(-1, "chat"),
         ];
         sort_workspaces(&mut list);
         let order: Vec<&str> = list.iter().map(|w| w.name.as_str()).collect();
-        assert_eq!(order, ["2:t1b", "10:t3b", "chat", "mail"]);
+        assert_eq!(order, ["2:mail", "10:code", "chat", "mail"]);
     }
 }

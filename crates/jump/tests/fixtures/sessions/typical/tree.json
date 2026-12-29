@@ -202,7 +202,7 @@
       "width": 0,
       "height": 0
      },
-     "name": "1:t1a",
+     "name": "1:web",
      "window": null,
      "nodes": [
       {
@@ -314,7 +314,7 @@
       "width": 0,
       "height": 0
      },
-     "name": "6:t2b",
+     "name": "6:mail",
      "window": null,
      "nodes": [
       {
@@ -488,7 +488,7 @@
       "width": 0,
       "height": 0
      },
-     "name": "24:wg",
+     "name": "24:web",
      "window": null,
      "nodes": [
       {
@@ -600,7 +600,7 @@
       "width": 0,
       "height": 0
      },
-     "name": "25:wh",
+     "name": "25:notes",
      "window": null,
      "nodes": [],
      "floating_nodes": [
@@ -712,7 +712,7 @@
       "width": 0,
       "height": 0
      },
-     "name": "30:wm",
+     "name": "30:chat",
      "window": null,
      "nodes": [
       {
@@ -886,7 +886,7 @@
       "width": 0,
       "height": 0
      },
-     "name": "31:wn",
+     "name": "31:code",
      "window": null,
      "nodes": [
       {
@@ -1060,7 +1060,7 @@
       "width": 0,
       "height": 0
      },
-     "name": "33:wp",
+     "name": "33:music",
      "window": null,
      "nodes": [
       {
@@ -1172,7 +1172,7 @@
       "width": 0,
       "height": 0
      },
-     "name": "34:wr",
+     "name": "34:maps",
      "window": null,
      "nodes": [
       {
@@ -1284,7 +1284,7 @@
       "width": 0,
       "height": 0
      },
-     "name": "38:wy",
+     "name": "38:video",
      "window": null,
      "nodes": [
       {
@@ -1444,7 +1444,7 @@
      }
     }
    ],
-   "current_workspace": "6:t2b",
+   "current_workspace": "6:mail",
    "current_mode": {
     "width": 2880,
     "height": 1800,

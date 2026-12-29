@@ -30,7 +30,7 @@ use gtk4::gdk;
 use gtk4::prelude::*;
 
 use posture_base_core::sway::ipc;
-use posture_base_core::sway::workspace::generic_label;
+use posture_base_core::sway::workspace::label as workspace_label;
 use posture_model::store::Names;
 use posture_ui::shell::{Namespace, PerMonitor, Surface};
 
@@ -256,7 +256,7 @@ fn pretty_key(key: &str) -> String {
 /// Drop the `/nix/store/<hash>-` noise so a command reads as the script it is.
 ///
 /// Store paths are most of the width of a generated sway config and none of
-/// the meaning: `/nix/store/wf53…-task-switch 1:t1a` is `task-switch 1:t1a`.
+/// the meaning: `/nix/store/wf53…-my-script one` is `my-script one`.
 pub(crate) fn shorten(command: &str) -> String {
     command
         .split_whitespace()
@@ -290,18 +290,6 @@ fn strip_exec(command: &str) -> &str {
         }
     }
     rest
-}
-
-/// The workspace a `workspace number 19:wb` style argument points at, as the
-/// bar already draws it (`󰖟 b`), so the sheet and the bar agree on names.
-fn workspace_label(arg: &str) -> String {
-    match arg.split_once(':') {
-        Some((num, _)) => match num.parse::<i32>() {
-            Ok(n) => generic_label(n, arg),
-            Err(_) => arg.to_string(),
-        },
-        None => arg.to_string(),
-    }
 }
 
 /// A command's words, without what sway and Nix wrap around it.
@@ -357,36 +345,6 @@ fn describe(command: &str) -> (Section, String, Option<&'static str>) {
     let words: Vec<&str> = spoken.iter().map(String::as_str).collect();
 
     match words.as_slice() {
-        // ── Tasks ──
-        ["task-switch", arg] => {
-            let (task, screen) = task_of(arg);
-            match task {
-                Some(n) => (
-                    Section::Tasks,
-                    format!("Task {n} screens"),
-                    Some(match n {
-                        1 => "task1",
-                        2 => "task2",
-                        3 => "task3",
-                        _ => "task4",
-                    }),
-                ),
-                None => (Section::Tasks, format!("Task workspace {screen}"), None),
-            }
-        }
-        ["task-swap", _] => (
-            Section::Tasks,
-            "Swap task contents".into(),
-            Some("task-swap"),
-        ),
-        ["task-find"] => (Section::Tasks, "Find task → jump".into(), None),
-        ["task-rename"] => (Section::Tasks, "Rename current task".into(), None),
-        ["task-move-ws", _] => (
-            Section::Tasks,
-            "Move workspace to output".into(),
-            Some("task-move-ws"),
-        ),
-
         // ── Workspaces ──
         // A plain number says the same as its key: one row for all of them.
         ["workspace", "number", arg] | ["workspace", arg]
@@ -442,7 +400,6 @@ fn describe(command: &str) -> (Section, String, Option<&'static str>) {
         ["move", "scratchpad"] => (Section::Windows, "Move to scratchpad".into(), None),
 
         // ── Apps ──
-        ["chrome-profile-launcher", ..] => (Section::Apps, "Chrome profiles".into(), None),
         ["posture-label", ..] => (Section::Workspaces, "Name workspace".into(), None),
         ["posture-launcher", ..] => (Section::Apps, "Launcher".into(), None),
         ["poise_workspace_switcher", "next"] => {
@@ -505,20 +462,6 @@ fn capitalize(word: &str) -> String {
     match chars.next() {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
         None => String::new(),
-    }
-}
-
-/// `1:t1a` → task 1, screen `a`.
-fn task_of(arg: &str) -> (Option<u32>, String) {
-    let name = arg.split_once(':').map_or(arg, |(_, n)| n);
-    let rest = match name.strip_prefix('t') {
-        Some(rest) => rest,
-        None => return (None, name.to_string()),
-    };
-    let mut chars = rest.chars();
-    match chars.next().and_then(|c| c.to_digit(10)) {
-        Some(n) => (Some(n), chars.as_str().to_string()),
-        None => (None, name.to_string()),
     }
 }
 
@@ -636,9 +579,8 @@ fn join_same(rows: &mut Vec<Row>) {
 /// Put a section's rows in the order they will be read in.
 ///
 /// Config order is alphabetical by key, which scatters a family across the
-/// section: `Task 1`, `Find task`, `Task 3`, `Task 2`. Everywhere else the
-/// question is "what can I do", so rows sort by plain modifier first and then
-/// by description — which also lines up `Task 1..4` by number for free.
+/// section. Everywhere else the question is "what can I do", so rows sort by
+/// plain modifier first and then by description.
 ///
 /// Workspaces are the exception. That section is a lookup table answering
 /// "where does this key go", so it sorts by key, and its descriptions are
@@ -1057,8 +999,8 @@ bindsym Caps_Lock kill
     #[test]
     fn store_paths_shorten_to_the_script_name() {
         assert_eq!(
-            shorten("exec /nix/store/wf53rrki04h6dbmswygk9bsrjx3az69z-task-switch 1:t1a"),
-            "exec task-switch 1:t1a"
+            shorten("exec /nix/store/wf53rrki04h6dbmswygk9bsrjx3az69z-my-script one"),
+            "exec my-script one"
         );
         assert_eq!(
             shorten("exec /nix/store/0i2v-sway-1.12/bin/swaymsg reload"),
@@ -1072,13 +1014,6 @@ bindsym Caps_Lock kill
         let b = pretty_mods(&["Mod4".into(), "Shift".into()]);
         assert_eq!(a, b);
         assert_eq!(a, "⌘⇧");
-    }
-
-    #[test]
-    fn a_task_workspace_names_its_task() {
-        assert_eq!(task_of("1:t1a"), (Some(1), "a".to_string()));
-        assert_eq!(task_of("13:t4a"), (Some(4), "a".to_string()));
-        assert_eq!(task_of("19:wb"), (None, "wb".to_string()));
     }
 
     #[test]
@@ -1197,9 +1132,9 @@ bindsym --no-warn Mod4+F1 nop posture keybinds
     }
 
     #[test]
-    fn workspace_rows_borrow_the_bars_glyphs() {
-        let config = "bindsym Mod4+b workspace number 19:wb\n";
+    fn a_workspace_row_has_the_bars_name() {
+        let config = "bindsym Mod4+b workspace number 19:music\n";
         let rows = &sheet(&parse(config), &Names::default())[0].1;
-        assert_eq!(rows[0].label, "󰖟 b");
+        assert_eq!(rows[0].label, "19:music");
     }
 }

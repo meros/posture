@@ -10,8 +10,8 @@ use crate::service::reconnect;
 use super::SwayState;
 use super::connect::connect;
 use super::read::{
-    client_windows, focused_fullscreen, fullscreen_on_focused_output, index_tree, mirrored,
-    output_infos, windows_signature, workspace_infos,
+    client_windows, focused_fullscreen, fullscreen_on_focused_output, mirrored, output_infos,
+    windows_signature, workspace_infos,
 };
 
 /// One model per sway event: the state, the windows signature, and the
@@ -90,7 +90,6 @@ pub(super) fn snapshot(query: &mut Connection) -> Result<Snapshot, swayipc::Erro
         // From the tree we already fetched — get_outputs would be a third
         // round-trip per event for the same two numbers.
         outputs: output_infos(&tree),
-        pid_workspaces: index_tree(&tree),
         focused_fullscreen: focused_fullscreen(&tree),
         binding_mode: query.get_binding_state()?,
         reloads: 0,

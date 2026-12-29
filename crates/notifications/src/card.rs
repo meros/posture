@@ -468,11 +468,8 @@ fn leading_picture(
     }
 }
 
-/// The header row, and the age label in it. Task attribution
-/// ("T<N>" says whose background session this is) ahead of the app name, with
-/// the card's age closing it out on the right. One label carries both
-/// channels: the number is the shape, its accent the hue (P3), so a separate
-/// dot would only repeat it. `None` when the card has nothing to put in a
+/// The header row, and the age label in it: the app name, with the card's age
+/// closing it out on the right. `None` when the card has nothing to put in a
 /// header, and so no header.
 fn header(
     notif: &Notification,
@@ -488,17 +485,6 @@ fn header(
         posture_ui::ui::overline::adopt(&urgent);
         urgent.set_valign(gtk4::Align::Center);
         header.append(&urgent);
-    }
-    // Task attribution: the number is the shape channel and its categorical
-    // colour the hue (P3), so one label carries both and a separate dot would
-    // only repeat it. Tasks 1–4 take the first four slots, as the bar does.
-    if let Some(task) = notif.task {
-        let num = posture_ui::ui::overline(&format!("T{task}"), posture_ui::ui::Tone::Fg);
-        num.set_valign(gtk4::Align::Center);
-        if (1..=4).contains(&task) {
-            posture_ui::ui::set_category(&num, usize::from(task));
-        }
-        header.append(&num);
     }
     // Sender identity: a softly tinted categorical stadium tag (`ui::tag`)
     // with a precision 6 px dot, replacing the vertical edge bar that clashed
