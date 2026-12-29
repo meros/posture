@@ -22,15 +22,15 @@ pub use monolith::{
     set_monolith_compact, set_monolith_copied, set_monolith_muted,
 };
 pub use quake::{
-    QuakeCurtainCard, QuakeShard, QuakeStatus, quake_curtain, quake_shard,
-    refresh_quake_tag_colors, set_quake_prompt, set_quake_shard_active, set_quake_status,
+    QuakeCurtainCard, QuakeRow, QuakeStatus, quake_curtain, quake_row, refresh_quake_tag_colors,
+    set_quake_note, set_quake_row, set_quake_row_chosen, set_quake_status, show_quake_output,
 };
 pub use search_sheet::{
-    FOOTER_HINT_SLOTS, MedallionTone, SearchFooterHint, SearchPillTone, SearchSheetCard,
-    search_chip, search_code, search_medallion, search_pill, search_row_adopt, search_sheet,
-    search_swatch, search_words_adopt, set_search_chip_state, set_search_footer_hints,
-    set_search_medallion_tone, set_search_pill, set_search_row_armed, set_search_tray_focused,
-    set_search_tray_warn,
+    FOOTER_HINT_SLOTS, HintLine, MedallionTone, SearchFooterHint, SearchPillTone, SearchSheetCard,
+    hint_line, search_chip, search_code, search_medallion, search_pill, search_row_adopt,
+    search_sheet, search_swatch, search_words_adopt, set_hint_line, set_search_chip_state,
+    set_search_footer_hints, set_search_medallion_tone, set_search_pill, set_search_row_armed,
+    set_search_tray_focused, set_search_tray_warn,
 };
 pub use viewfinder::{
     Viewfinder, alt_keycap, set_alt_hints, set_viewfinder_chip, set_viewfinder_docked,

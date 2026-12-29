@@ -1,182 +1,106 @@
-//! Flush-top QuakeCurtain shell runner controller (Aperture Phase V3, Phase 4).
+//! The command line (`>`): completing what is typed, earlier commands, and
+//! what a command that runs here writes.
 //!
-//! Full-width (`100vw`) flush-top (`top: 0`, `Card::FlushTop` -> `[0, 0, R, R]`
-//! per-corner glass radii, `<= 40vh`, desktop `1 1 0 0`) drop-down terminal:
-//! - `Ctrl+Enter`: executes the command via [`CommandStream`] (piped stdout &
-//!   stderr over `async_channel`), keeping Helm open and streaming live output.
-//!   Auto-killed on `Esc`, unmap, hide, `Drop`, `Ctrl+C`, or any query edit.
-//! - `Enter`: retains fire-and-forget `swaymsg exec` via
-//!   `posture_launcher::exec_in_sway` and dismisses Helm.
-//! - `Tab`: accepts ghost completion from history, elephant `"runner"`, or
-//!   curated diagnostics.
-//! - `Alt+1..5` (and `↑`/`↓`): selects from the right `28%`
-//!   history/runner shard rail.
+//! The list under the field is about the word at the cursor. It follows the
+//! typing by itself; Tab writes what all of its rows have in common, and
+//! after that goes through them. Nothing here reads a disk: the answers come
+//! from `posture_launcher::complete`, on a worker.
+//!
+//! `Enter` hands the command to the compositor and closes the Helm.
+//! `Ctrl+Enter` runs it here ([`CommandStream`]); editing the line, Escape,
+//! `Ctrl+C` and closing the Helm end it.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Duration;
 
+use gtk4::accessible::Relation;
 use gtk4::prelude::*;
 
-use posture_launcher::{
-    CommandEvent, CommandStream, SearchSnapshot, StreamKind, elephant::SearchResult, sources,
-};
-use posture_ui::ui::{self, QuakeCurtainCard, QuakeShard, QuakeStatus, SpatialStage, Viewfinder};
+use posture_base_core::spawn::Timeout;
+use posture_launcher::complete::{Answer, Completer, Edit, Kind};
+use posture_launcher::{CommandEvent, CommandStream, StreamKind};
+use posture_ui::ui::{self, QuakeCurtainCard, QuakeRow, QuakeStatus, SpatialStage, Viewfinder};
 
 use crate::geometry::StageGeometry;
 
-/// Maximum interactive history/runner shards (`Alt+1..5`).
-const MAX_SHARDS: usize = 5;
+/// Earlier commands kept, in memory only: a command line can hold a secret.
+const MAX_HISTORY: usize = 50;
 
-/// Session command history cap (plain Strings only, zero GTK widget refs).
-const MAX_HISTORY: usize = 32;
-
-/// Maximum buffered lines kept inside the live `GtkTextBuffer` so fast
-/// streaming output stays within the 8 ms frame budget.
+/// Lines of output kept, so that fast output stays within a frame.
 const MAX_BUFFER_LINES: i32 = 600;
 
-/// Safe, read-only default runner shards offered when session history and
-/// elephant `"runner"` have fewer than [`MAX_SHARDS`] matches.
-const PRESET_COMMANDS: &[&str] = &["git status", "cargo check", "df -h", "ip -br a", "uname -a"];
+/// The list of the line before stands this long while no answer comes.
+const STALE: Duration = Duration::from_millis(150);
 
-const READY_HINT: &str =
-    "Press Ctrl+Enter to stream stdout/stderr live here, or Enter to launch via swaymsg exec.";
+/// An answer that will say what its links lead to waits this long for that.
+const LINKS: Duration = Duration::from_millis(40);
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ShardItem {
-    pub cmd: String,
-    pub meta: &'static str,
-}
+const FOLDER: &str = "󰉋";
+const FILE: &str = "󰈔";
+const VARIABLE: &str = "󰫧";
+const EARLIER: &str = "󰋚";
 
 thread_local! {
-    static CMD_HISTORY: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static HISTORY: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Put `cmd` first among the earlier commands.
 fn record_history(cmd: &str) {
-    let cmd = cmd.trim();
     if cmd.is_empty() {
         return;
     }
-    CMD_HISTORY.with(|cell| {
-        let mut h = cell.borrow_mut();
-        h.retain(|existing| existing != cmd);
+    HISTORY.with_borrow_mut(|h| {
+        h.retain(|earlier| earlier != cmd);
         h.insert(0, cmd.to_string());
         h.truncate(MAX_HISTORY);
     });
 }
 
-fn read_history() -> Vec<String> {
-    CMD_HISTORY.with(|cell| cell.borrow().clone())
+/// The earlier commands that go on from `line`, the last one first.
+fn earlier(line: &str) -> Vec<String> {
+    HISTORY.with_borrow(|h| {
+        h.iter()
+            .filter(|cmd| cmd.starts_with(line) && *cmd != line)
+            .cloned()
+            .collect()
+    })
 }
 
-#[cfg(test)]
-fn clear_history_for_test() {
-    CMD_HISTORY.with(|cell| cell.borrow_mut().clear());
+/// Where the command begins in the field's text: after the `>`.
+fn command_at(text: &str) -> Option<usize> {
+    let at = text.len() - text.trim_start().len();
+    let rest = text[at..].strip_prefix('>')?;
+    Some(text.len() - rest.trim_start().len())
 }
 
-/// Extract the command body after the leading `>` prefix.
-pub fn extract_command(query: &str) -> &str {
-    query
-        .trim_start()
-        .strip_prefix('>')
-        .map(str::trim)
-        .unwrap_or("")
-}
-
-/// Build up to `MAX_SHARDS` deduplicated history/runner shards for `cmd`.
-pub fn build_shards(cmd: &str, history: &[String], remote: &[SearchResult]) -> Vec<ShardItem> {
-    let needle = cmd.to_lowercase();
-    let mut out: Vec<ShardItem> = Vec::with_capacity(MAX_SHARDS);
-    let mut push_unique = |candidate: String, meta: &'static str| {
-        let trimmed = candidate.trim();
-        if trimmed.is_empty() || out.len() >= MAX_SHARDS {
-            return;
-        }
-        if out.iter().any(|s| s.cmd == trimmed) {
-            return;
-        }
-        out.push(ShardItem {
-            cmd: trimmed.to_string(),
-            meta,
-        });
-    };
-
-    // 1. Session history: prefix matches first, then substring matches.
-    for entry in history {
-        if needle.is_empty() || entry.to_lowercase().starts_with(&needle) {
-            push_unique(entry.clone(), "recent");
-        }
-    }
-    if !needle.is_empty() {
-        for entry in history {
-            if entry.to_lowercase().contains(&needle) {
-                push_unique(entry.clone(), "recent");
-            }
-        }
-    }
-
-    // 2. Elephant `"runner"` suggestions (excluding echoed duplicate of `cmd`).
-    for row in remote {
-        if row.provider != "runner" || sources::duplicates_run_row(row, cmd) {
-            continue;
-        }
-        let candidate = if !row.identifier.trim().is_empty() {
-            row.identifier.trim().to_string()
-        } else {
-            row.text
-                .trim()
-                .strip_prefix("Run:")
-                .map(str::trim)
-                .unwrap_or(row.text.trim())
-                .to_string()
-        };
-        if needle.is_empty() || candidate.to_lowercase().contains(&needle) {
-            push_unique(candidate, "runner");
-        }
-    }
-
-    // 3. Curated presets as fallback when history + runner have < 5 entries.
-    for &preset in PRESET_COMMANDS {
-        if needle.is_empty() || preset.to_lowercase().starts_with(&needle) {
-            push_unique(preset.to_string(), "quick");
-        }
-    }
-    if !needle.is_empty() {
-        for &preset in PRESET_COMMANDS {
-            if preset.to_lowercase().contains(&needle) {
-                push_unique(preset.to_string(), "quick");
-            }
-        }
-    }
-
-    out
-}
-
-/// Find the best `Tab` ghost completion (`(full_command, suffix)`) starting
-/// with `cmd` across history, runner shards, and presets.
-pub fn find_ghost_completion(cmd: &str, shards: &[ShardItem]) -> Option<(String, String)> {
-    if cmd.is_empty() {
-        return None;
-    }
-    let needle_lower = cmd.to_lowercase();
-    let needle_chars = cmd.chars().count();
-
-    // Exact-case prefix first, then case-insensitive prefix.
-    let best = shards
-        .iter()
-        .find(|s| s.cmd.starts_with(cmd) && s.cmd.chars().count() > needle_chars)
-        .or_else(|| {
-            shards.iter().find(|s| {
-                s.cmd.to_lowercase().starts_with(&needle_lower)
-                    && s.cmd.chars().count() > needle_chars
-            })
-        })?;
-
-    let suffix: String = best.cmd.chars().skip(needle_chars).collect();
-    if suffix.is_empty() {
-        None
+/// The command of a line, without the spaces around it. One that is escaped
+/// (`cat my\ `) is part of the last word.
+fn command_of(line: &str) -> &str {
+    let line = line.trim_start();
+    let end = line.trim_end();
+    let bars = end.len() - end.trim_end_matches('\\').len();
+    if bars % 2 == 1 && end.len() < line.len() {
+        &line[..end.len() + 1]
     } else {
-        Some((best.cmd.clone(), suffix))
+        end
     }
+}
+
+/// What the rows are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Rows {
+    /// Earlier commands.
+    Earlier(Vec<String>),
+    /// The matches of the answer.
+    Matches,
+}
+
+/// The line, without the `>`, and the cursor in it, in bytes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Line {
+    text: String,
+    cursor: usize,
 }
 
 struct QuakeInner {
@@ -186,17 +110,38 @@ struct QuakeInner {
     viewfinder: Viewfinder,
     on_hide: Rc<dyn Fn()>,
     visible: Cell<bool>,
-    current_cmd: RefCell<String>,
-    ghost_full: RefCell<Option<String>>,
-    shards: RefCell<Vec<ShardItem>>,
-    shard_widgets: RefCell<Vec<QuakeShard>>,
-    selected_shard: Cell<Option<usize>>,
+    completer: Completer,
+    /// The line the card is about.
+    line: RefCell<Line>,
+    /// The answer for it, when it is there.
+    answer: RefCell<Option<Answer>>,
+    stale: Timeout,
+    rows: RefCell<Rows>,
+    /// The widgets, of which the first [`QuakeInner::shown`] have a row.
+    widgets: RefCell<Vec<QuakeRow>>,
+    shown: Cell<usize>,
+    /// The row that Enter takes.
+    chosen: Cell<Option<usize>>,
+    /// Tab came before the answer.
+    tab_waits: Cell<bool>,
+    /// Escape closed the list of this line.
+    closed: Cell<bool>,
+    /// The grey text, and whether it is an earlier command.
+    ghost: RefCell<Option<(String, bool)>>,
+    /// Which earlier command the arrows have put in the line.
+    browsing: Cell<Option<usize>>,
+    /// The line is being changed from here: it is read once, after.
+    editing: Cell<bool>,
+    /// A look at the line is due, for a cursor that moved.
+    due: Cell<bool>,
     stream: RefCell<Option<CommandStream>>,
     stream_gen: Cell<u64>,
     has_output: Cell<bool>,
+    /// The output stands in the place of the list.
+    output: Cell<bool>,
 }
 
-/// Controller for `Phase::QuakeCurtain` (flush-top streaming shell runner).
+/// Controller for `Phase::QuakeCurtain`.
 #[derive(Clone)]
 pub struct QuakeCurtain {
     inner: Rc<QuakeInner>,
@@ -219,40 +164,61 @@ impl QuakeCurtain {
             viewfinder,
             on_hide,
             visible: Cell::new(false),
-            current_cmd: RefCell::new(String::new()),
-            ghost_full: RefCell::new(None),
-            shards: RefCell::new(Vec::new()),
-            shard_widgets: RefCell::new(Vec::new()),
-            selected_shard: Cell::new(None),
-            stream: RefCell::new(None),
+            completer: Completer::default(),
+            line: RefCell::default(),
+            answer: RefCell::default(),
+            stale: Timeout::new(),
+            rows: RefCell::new(Rows::Matches),
+            widgets: RefCell::default(),
+            shown: Cell::new(0),
+            chosen: Cell::new(None),
+            tab_waits: Cell::new(false),
+            closed: Cell::new(false),
+            ghost: RefCell::default(),
+            browsing: Cell::new(None),
+            editing: Cell::new(false),
+            due: Cell::new(false),
+            stream: RefCell::default(),
             stream_gen: Cell::new(0),
             has_output: Cell::new(false),
+            output: Cell::new(false),
         });
 
-        // Keep TextBuffer semantic tag colors synced on map.
-        {
+        let weak = Rc::downgrade(&inner);
+        card.root.connect_map(move |_| {
+            if let Some(inner) = weak.upgrade() {
+                ui::refresh_quake_tag_colors(&inner.card);
+            }
+        });
+        // The cursor can move without a change to the text.
+        let weak = Rc::downgrade(&inner);
+        entry.connect_cursor_position_notify(move |_| {
+            let Some(inner) = weak.upgrade().filter(|i| i.visible.get()) else {
+                return;
+            };
+            if inner.due.replace(true) {
+                return;
+            }
             let weak = Rc::downgrade(&inner);
-            card.root.connect_map(move |_| {
-                if let Some(inner) = weak.upgrade() {
-                    ui::refresh_quake_tag_colors(&inner.card);
+            glib::idle_add_local_once(move || {
+                if let Some(inner) = weak.upgrade()
+                    && inner.due.replace(false)
+                    && inner.visible.get()
+                {
+                    QuakeCurtain { inner }.follow();
                 }
             });
-        }
+        });
 
-        let quake = Self { inner };
-        quake.show_ready_hint();
-        quake.rebuild_shards(&[]);
-        quake
+        Self { inner }
     }
 
-    /// Mount the QuakeCurtain slab on `SpatialStage` (BEFORE `#viewfinder` so
-    /// the docked viewfinder sits above the curtain's reserved top band and
-    /// receives pointer events cleanly).
+    /// Mount the card BEFORE `#viewfinder`, so that the field stands over the
+    /// card's header and gets the pointer.
     pub fn mount(&self, stage: &SpatialStage, initial: StageGeometry) {
         stage.add(&self.inner.card.root, initial.quake_curtain);
     }
 
-    /// Show or hide the flush-top QuakeCurtain slab.
     pub fn set_visible(&self, visible: bool, geom: StageGeometry, animate: bool) {
         let was_visible = self.inner.visible.replace(visible);
         if !visible {
@@ -260,7 +226,7 @@ impl QuakeCurtain {
                 return;
             }
             self.cancel_stream();
-            ui::set_viewfinder_ghost(&self.inner.viewfinder, None);
+            self.clear();
             self.inner.card.root.set_visible(false);
             return;
         }
@@ -268,17 +234,13 @@ impl QuakeCurtain {
         let Some(stage) = self.inner.stage.upgrade() else {
             return;
         };
-        self.inner
-            .card
-            .rail_pane
-            .set_size_request(geom.quake_rail_w, -1);
+        self.inner.card.list.set_size_request(geom.quake_list_w, -1);
         ui::refresh_quake_tag_colors(&self.inner.card);
-
-        if !was_visible {
-            // Recompute shards from current history on enter.
-            self.rebuild_shards(&[]);
-        }
         self.inner.card.root.set_visible(true);
+        if !was_visible {
+            self.inner.completer.warm();
+            self.look();
+        }
         if animate {
             stage.animate_to(&self.inner.card.root, geom.quake_curtain);
         } else {
@@ -286,111 +248,572 @@ impl QuakeCurtain {
         }
     }
 
-    /// Update QuakeCurtain from a `SearchSnapshot`: auto-kills any running
-    /// stream when the command text changes, refreshes history/runner shards,
-    /// and updates `Tab` ghost completion.
-    pub fn update(&self, snap: &SearchSnapshot) {
-        let cmd = extract_command(&snap.query).to_string();
-        let changed = *self.inner.current_cmd.borrow() != cmd;
-        if changed {
-            // New query always auto-kills any active streaming process.
-            self.cancel_stream();
-            *self.inner.current_cmd.borrow_mut() = cmd.clone();
-            self.inner.selected_shard.set(None);
-            self.show_ready_hint();
-            ui::set_quake_status(&self.inner.card, QuakeStatus::Idle, "Ready");
+    /// Follow the field, whose text or cursor may have changed.
+    pub fn follow(&self) {
+        if self.inner.editing.get() || !self.inner.visible.get() {
+            return;
         }
-        self.rebuild_shards(&snap.results);
+        let Some(line) = self.read_line() else { return };
+        let changed = {
+            let before = self.inner.line.borrow();
+            if *before == line {
+                return;
+            }
+            before.text != line.text
+        };
+        // Moving the cursor leaves a command and its output alone.
+        if !changed && self.inner.output.get() {
+            *self.inner.line.borrow_mut() = line;
+            return;
+        }
+        if changed {
+            self.cancel_stream();
+        }
+        self.look();
     }
 
-    /// Execute the current command via [`CommandStream`] (`Ctrl+Enter`),
-    /// keeping Helm open and streaming live stdout/stderr over `async_channel`.
+    /// The line as the field has it now.
+    fn read_line(&self) -> Option<Line> {
+        let entry = self.inner.entry.upgrade()?;
+        let text = entry.text();
+        let at = command_at(&text)?;
+        let position = usize::try_from(entry.position()).unwrap_or(0);
+        let cursor = text
+            .char_indices()
+            .nth(position)
+            .map_or(text.len(), |(byte, _)| byte);
+        Some(Line {
+            text: text[at..].to_string(),
+            cursor: cursor.saturating_sub(at),
+        })
+    }
+
+    /// Look at the line afresh, and ask what completes it.
+    fn look(&self) {
+        let inner = &self.inner;
+        let line = self.read_line().unwrap_or_default();
+        self.keep_ghost(&line);
+        *inner.line.borrow_mut() = line.clone();
+        *inner.answer.borrow_mut() = None;
+        self.choose(None);
+        inner.tab_waits.set(false);
+        inner.closed.set(false);
+        inner.output.set(false);
+        ui::show_quake_output(&inner.card, false);
+        ui::set_quake_status(&inner.card, QuakeStatus::Idle, "");
+        let still_browsing = inner.browsing.get().is_some_and(|i| {
+            HISTORY.with_borrow(|h| h.get(i).is_some_and(|cmd| *cmd == line.text))
+        });
+        if !still_browsing {
+            inner.browsing.set(None);
+        }
+
+        if line.text.trim().is_empty() {
+            inner.completer.rest();
+            inner.stale.cancel();
+            self.show(Rows::Earlier(earlier("")));
+            return;
+        }
+        self.sync_keys();
+        {
+            let weak = Rc::downgrade(inner);
+            inner.stale.arm(STALE, move || {
+                if let Some(inner) = weak.upgrade() {
+                    QuakeCurtain { inner }.show_earlier();
+                }
+            });
+        }
+        let answers = inner.completer.ask(&line.text, line.cursor);
+        let weak = Rc::downgrade(inner);
+        glib::spawn_future_local(async move {
+            while let Ok(mut answer) = answers.recv().await {
+                if answer.more
+                    && let Ok(Ok(whole)) = glib::future_with_timeout(LINKS, answers.recv()).await
+                {
+                    answer = whole;
+                }
+                let Some(inner) = weak.upgrade() else { return };
+                if inner.line.borrow().text != answer.line
+                    || inner.line.borrow().cursor != answer.cursor
+                    || inner.output.get()
+                {
+                    return;
+                }
+                QuakeCurtain { inner }.take_answer(answer);
+            }
+        });
+    }
+
+    fn take_answer(&self, answer: Answer) {
+        let inner = &self.inner;
+        inner.stale.cancel();
+        let chosen = inner.chosen.get();
+        *inner.answer.borrow_mut() = Some(answer);
+        if inner.tab_waits.take() {
+            self.complete(true);
+            return;
+        }
+        if inner.closed.get() {
+            return;
+        }
+        let (none, quiet) = self.with_answer(|a| (a.list.is_empty(), a.quiet));
+        if none || (quiet && chosen.is_none()) {
+            self.show_earlier();
+        } else {
+            self.show(Rows::Matches);
+        }
+        // The same names again, with the links followed.
+        self.choose(chosen);
+    }
+
+    fn with_answer<T: Default>(&self, f: impl FnOnce(&Answer) -> T) -> T {
+        self.inner
+            .answer
+            .borrow()
+            .as_ref()
+            .map(f)
+            .unwrap_or_default()
+    }
+
+    /// No list for the word: the earlier commands that begin as the line does.
+    fn show_earlier(&self) {
+        let line = self.inner.line.borrow().text.clone();
+        self.show(Rows::Earlier(earlier(&line)));
+    }
+
+    /// Put `rows` in the list.
+    fn show(&self, rows: Rows) {
+        let inner = &self.inner;
+        // (glyph, name, characters typed, kind)
+        let items: Vec<(&str, String, usize, &str)> = match &rows {
+            Rows::Earlier(cmds) => {
+                let typed = inner.line.borrow().text.chars().count();
+                cmds.iter()
+                    .map(|cmd| (EARLIER, cmd.clone(), typed, "earlier command"))
+                    .collect()
+            }
+            Rows::Matches => self.with_answer(|a| {
+                let item = |m: &posture_launcher::complete::Match| {
+                    let (glyph, kind) = match m.kind {
+                        Kind::Program => (ui::icons::TERMINAL, "command"),
+                        Kind::Folder => (FOLDER, "folder"),
+                        Kind::File => (FILE, "file"),
+                        Kind::Variable => (VARIABLE, "variable"),
+                    };
+                    (glyph, m.shown.clone(), a.typed, kind)
+                };
+                a.list.iter().map(item).collect()
+            }),
+        };
+        let mut widgets = inner.widgets.borrow_mut();
+        while widgets.len() < items.len() {
+            let row = ui::quake_row(widgets.len() + 1);
+            self.wire_click(&row, widgets.len());
+            inner.card.list.append(&row.root);
+            widgets.push(row);
+        }
+        for (i, widget) in widgets.iter().enumerate() {
+            widget.root.set_visible(i < items.len());
+        }
+        for (widget, (glyph, name, typed, kind)) in widgets.iter().zip(&items) {
+            ui::set_quake_row(widget, glyph, name, *typed, kind, "");
+        }
+        drop(widgets);
+        inner.shown.set(items.len());
+        *inner.rows.borrow_mut() = rows;
+        self.choose(None);
+        inner.card.list_scroller.vadjustment().set_value(0.0);
+        let note = items.is_empty().then(|| {
+            if inner.line.borrow().text.trim().is_empty() {
+                "Type a command. It runs in your home folder."
+            } else {
+                ""
+            }
+        });
+        ui::set_quake_note(&inner.card, note);
+    }
+
+    fn wire_click(&self, row: &QuakeRow, index: usize) {
+        let click = gtk4::GestureClick::new();
+        let weak = Rc::downgrade(&self.inner);
+        click.connect_released(move |_, _, _, _| {
+            if let Some(inner) = weak.upgrade() {
+                QuakeCurtain { inner }.select_row(index);
+            }
+        });
+        row.root.add_controller(click);
+    }
+
+    // ── Choosing ────────────────────────────────────────────────────────────
+
+    /// Make row `index` the one that Enter takes.
+    fn choose(&self, index: Option<usize>) {
+        let inner = &self.inner;
+        let index = index.filter(|i| *i < inner.shown.get());
+        let before = inner.chosen.replace(index);
+        let widgets = inner.widgets.borrow();
+        if before != index {
+            if let Some(row) = before.and_then(|i| widgets.get(i)) {
+                ui::set_quake_row_chosen(row, false);
+            }
+            // The focus stays in the field; a screen reader follows the row.
+            let field = inner.entry.upgrade().and_then(|e| e.delegate());
+            let field = field.and_downcast::<gtk4::Text>();
+            match (index.and_then(|i| widgets.get(i)), field) {
+                (Some(row), Some(field)) => {
+                    ui::set_quake_row_chosen(row, true);
+                    field.update_relation(&[Relation::ActiveDescendant(row.root.upcast_ref())]);
+                    self.scroll_to(row);
+                }
+                (None, Some(field)) => {
+                    field.reset_relation(gtk4::AccessibleRelation::ActiveDescendant);
+                }
+                _ => {}
+            }
+        }
+        drop(widgets);
+        self.sync_ghost();
+        self.sync_keys();
+    }
+
+    fn scroll_to(&self, row: &QuakeRow) {
+        let card = &self.inner.card;
+        let Some(bounds) = row.root.compute_bounds(&card.list) else {
+            return;
+        };
+        let (top, height) = (f64::from(bounds.y()), f64::from(bounds.height()));
+        // Clear of the fade at the list's edges.
+        card.list_scroller
+            .vadjustment()
+            .clamp_page(top - height, top + 2.0 * height);
+    }
+
+    /// One row down or up. `around`: from the last to the first.
+    fn step(&self, down: bool, around: bool) {
+        let count = self.inner.shown.get();
+        if count == 0 {
+            return;
+        }
+        let next = match (self.inner.chosen.get(), down) {
+            (None, true) => Some(0),
+            (None, false) => around.then_some(count - 1),
+            (Some(i), true) if i + 1 < count => Some(i + 1),
+            (Some(_), true) => Some(if around { 0 } else { count - 1 }),
+            (Some(0), false) => around.then_some(count - 1),
+            (Some(i), false) => Some(i - 1),
+        };
+        self.choose(next);
+    }
+
+    /// Tab: write what the matches have in common, else go to the next one.
+    /// Shift+Tab goes to the one before.
+    pub fn complete(&self, forward: bool) {
+        let inner = &self.inner;
+        if inner.output.get() {
+            // The list again, over what the command wrote.
+            self.cancel_stream();
+            self.look();
+        }
+        let empty = inner.line.borrow().text.trim().is_empty();
+        if inner.chosen.get().is_some() || empty {
+            self.step(forward, true);
+            return;
+        }
+        if inner.answer.borrow().is_none() {
+            inner.tab_waits.set(forward);
+            return;
+        }
+        if forward && let Some(edit) = self.with_answer(|a| a.common.clone()) {
+            self.apply(&edit);
+            return;
+        }
+        self.open_list();
+        self.step(forward, true);
+    }
+
+    /// Show the matches, also where they wait to be asked for.
+    fn open_list(&self) {
+        self.inner.closed.set(false);
+        if !self.with_answer(|a| a.list.is_empty())
+            && (*self.inner.rows.borrow() != Rows::Matches || self.inner.shown.get() == 0)
+            && self.inner.answer.borrow().is_some()
+        {
+            self.show(Rows::Matches);
+        }
+    }
+
+    /// Down and Up: along the list. On an empty line Up brings back the
+    /// command before, as in a shell, and Down the one after it.
+    pub fn arrow(&self, down: bool) {
+        let inner = &self.inner;
+        if inner.output.get() {
+            return;
+        }
+        let empty = inner.line.borrow().text.is_empty();
+        let next = match (inner.browsing.get(), down) {
+            _ if inner.chosen.get().is_some() => None,
+            (None, false) if empty => Some(Some(0)),
+            (Some(i), false) => Some(Some(i + 1)),
+            (Some(0), true) => Some(None),
+            (Some(i), true) => Some(Some(i - 1)),
+            _ => None,
+        };
+        let Some(next) = next else {
+            self.step(down, false);
+            return;
+        };
+        let command = match next {
+            Some(i) => HISTORY.with_borrow(|h| h.get(i).cloned()),
+            None => Some(String::new()),
+        };
+        if let Some(command) = command {
+            inner.browsing.set(next);
+            self.fill(&command);
+        }
+    }
+
+    /// Enter on a chosen row: take it, and run nothing.
+    pub fn take_chosen(&self) -> bool {
+        let Some(index) = self.inner.chosen.get() else {
+            return false;
+        };
+        self.select_row(index);
+        true
+    }
+
+    /// Take row `index` (Enter, `Alt+1..9` or a click).
+    pub fn select_row(&self, index: usize) -> bool {
+        if index >= self.inner.shown.get() || self.inner.output.get() {
+            return false;
+        }
+        let rows = self.inner.rows.borrow().clone();
+        match rows {
+            Rows::Earlier(cmds) => {
+                let Some(cmd) = cmds.get(index) else {
+                    return false;
+                };
+                self.fill(cmd);
+            }
+            Rows::Matches => {
+                let Some(edit) = self.with_answer(|a| a.take(index)) else {
+                    return false;
+                };
+                self.apply(&edit);
+            }
+        }
+        true
+    }
+
+    /// Escape, while a row is chosen: the list goes, the line stays.
+    pub fn close_list(&self) -> bool {
+        if self.inner.chosen.get().is_none() {
+            return false;
+        }
+        if self.inner.line.borrow().text.trim().is_empty() {
+            self.choose(None);
+            return true;
+        }
+        self.inner.closed.set(true);
+        self.show(Rows::Earlier(Vec::new()));
+        true
+    }
+
+    // ── The line ────────────────────────────────────────────────────────────
+
+    /// Change the part of the line that `edit` names, and nothing around it:
+    /// emptying the field on the way would close this card.
+    fn apply(&self, edit: &Edit) {
+        let Some(entry) = self.inner.entry.upgrade() else {
+            return;
+        };
+        let text = entry.text();
+        let Some(at) = command_at(&text) else { return };
+        if text[at..] != self.inner.line.borrow().text {
+            return;
+        }
+        let chars = |bytes: usize| text[..at + bytes].chars().count() as i32;
+        let (from, to) = (chars(edit.from), chars(edit.to));
+        let after = edit.apply(&text[at..]);
+        let cursor = (text[..at].chars().count() + after[..edit.cursor].chars().count()) as i32;
+        self.inner.editing.set(true);
+        if to > from {
+            entry.delete_text(from, to);
+        }
+        let mut position = from;
+        entry.insert_text(&edit.text, &mut position);
+        entry.set_position(cursor);
+        self.inner.editing.set(false);
+        self.follow();
+    }
+
+    /// Put `command` in place of the whole line.
+    fn fill(&self, command: &str) {
+        let length = self.inner.line.borrow().text.len();
+        self.apply(&Edit {
+            from: 0,
+            to: length,
+            text: command.to_string(),
+            cursor: command.len(),
+        });
+    }
+
+    /// The grey text for the line: the rest of the chosen row, of an earlier
+    /// command, or what Tab adds.
+    fn sync_ghost(&self) {
+        let inner = &self.inner;
+        let line = inner.line.borrow().clone();
+        let at_end = line.cursor == line.text.len() && !line.text.trim().is_empty();
+        let ghost = if !at_end || inner.output.get() {
+            None
+        } else if let Some(i) = inner.chosen.get() {
+            let edit = match &*inner.rows.borrow() {
+                Rows::Matches => self.with_answer(|a| a.take(i)),
+                Rows::Earlier(_) => None,
+            };
+            edit.filter(|e| e.from == line.cursor)
+                .map(|e| (e.text.trim_end().to_string(), false))
+        } else if let Some(cmd) = earlier(&line.text).first() {
+            Some((cmd[line.text.len()..].to_string(), true))
+        } else if inner.answer.borrow().is_some() {
+            self.with_answer(|a| a.hint.clone()).map(|h| (h, false))
+        } else {
+            // Until the answer is there, what was kept of the one before.
+            inner.ghost.borrow().clone()
+        };
+        let text = ghost.as_ref().map(|(text, _)| text.as_str());
+        ui::set_viewfinder_ghost(&inner.viewfinder, text.filter(|_| inner.visible.get()));
+        *inner.ghost.borrow_mut() = ghost;
+    }
+
+    /// Typing along the grey text leaves the rest of it, with no gap until
+    /// the next answer.
+    fn keep_ghost(&self, line: &Line) {
+        let kept = {
+            let before = self.inner.line.borrow();
+            let ghost = self.inner.ghost.borrow();
+            ghost.as_ref().and_then(|(text, earlier)| {
+                let typed = line.text.strip_prefix(before.text.as_str())?;
+                let rest = text.strip_prefix(typed).filter(|r| !r.is_empty())?;
+                (!typed.is_empty()).then(|| (rest.to_string(), *earlier))
+            })
+        };
+        *self.inner.ghost.borrow_mut() = kept;
+    }
+
+    /// Right, at the end of the line: take the grey text.
+    pub fn take_ghost(&self) -> bool {
+        if self.take_chosen() {
+            return true;
+        }
+        let Some((text, earlier)) = self.inner.ghost.borrow().clone() else {
+            return false;
+        };
+        let common = self.with_answer(|a| a.common.clone());
+        match common.filter(|_| !earlier) {
+            Some(edit) => self.apply(&edit),
+            None => {
+                let end = self.inner.line.borrow().text.len();
+                self.apply(&Edit {
+                    from: end,
+                    to: end,
+                    cursor: end + text.len(),
+                    text,
+                });
+            }
+        }
+        true
+    }
+
+    // ── Running ─────────────────────────────────────────────────────────────
+
+    /// The command as it would run now.
+    fn command(&self) -> String {
+        let line = self.read_line().unwrap_or_default();
+        command_of(&line.text).to_string()
+    }
+
+    /// Run the command here, and show what it writes (`Ctrl+Enter`).
     pub fn run_stream(&self) -> bool {
-        let cmd = self.resolved_command();
+        let cmd = self.command();
         if cmd.is_empty() {
             return false;
         }
+        let inner = &self.inner;
         self.cancel_stream();
         record_history(&cmd);
-        self.rebuild_shards(&[]);
+        inner.completer.rest();
+        inner.stale.cancel();
+        inner.has_output.set(false);
+        inner.output.set(true);
+        self.choose(None);
+        inner.card.buffer.set_text("");
+        ui::refresh_quake_tag_colors(&inner.card);
+        ui::show_quake_output(&inner.card, true);
 
-        ui::refresh_quake_tag_colors(&self.inner.card);
-        self.inner.card.buffer.set_text("");
-        self.inner.has_output.set(false);
-        ui::set_quake_status(&self.inner.card, QuakeStatus::Running, "Running…");
-
-        let generation = self.inner.stream_gen.get().wrapping_add(1);
-        self.inner.stream_gen.set(generation);
-
+        let generation = inner.stream_gen.get().wrapping_add(1);
+        inner.stream_gen.set(generation);
         let stream = CommandStream::spawn_in_user_shell(&cmd);
         let rx = stream.receiver();
-        *self.inner.stream.borrow_mut() = Some(stream);
+        *inner.stream.borrow_mut() = Some(stream);
+        self.say(QuakeStatus::Running, "Running…");
 
-        let weak = Rc::downgrade(&self.inner);
+        let weak = Rc::downgrade(inner);
         glib::spawn_future_local(async move {
             while let Ok(event) = rx.recv().await {
-                let Some(inner) = weak.upgrade() else {
-                    break;
-                };
+                let Some(inner) = weak.upgrade() else { break };
                 if inner.stream_gen.get() != generation {
                     break;
                 }
-                let quake = QuakeCurtain { inner };
-                match event {
-                    CommandEvent::Output { kind, text } => {
-                        quake.append_stream_text(kind, &text);
-                    }
-                    CommandEvent::Truncated => {
-                        quake.append_meta("\n[output truncated at 256 KiB]\n");
-                        ui::set_quake_status(&quake.inner.card, QuakeStatus::Stopped, "Truncated");
-                    }
-                    CommandEvent::Exited { code, cancelled } => {
-                        *quake.inner.stream.borrow_mut() = None;
-                        if cancelled {
-                            ui::set_quake_status(
-                                &quake.inner.card,
-                                QuakeStatus::Stopped,
-                                "Stopped",
-                            );
-                        } else if code == Some(0) {
-                            if !quake.inner.has_output.get() {
-                                quake.append_meta("(completed with no output)\n");
-                            }
-                            ui::set_quake_status(&quake.inner.card, QuakeStatus::Success, "Exit 0");
-                        } else if let Some(n) = code {
-                            ui::set_quake_status(
-                                &quake.inner.card,
-                                QuakeStatus::Failed,
-                                &format!("Exit {n}"),
-                            );
-                        } else {
-                            ui::set_quake_status(
-                                &quake.inner.card,
-                                QuakeStatus::Stopped,
-                                "Signaled",
-                            );
-                        }
-                        break;
-                    }
-                    CommandEvent::SpawnError(err) => {
-                        *quake.inner.stream.borrow_mut() = None;
-                        quake.append_stream_text(
-                            StreamKind::Stderr,
-                            &format!("spawn error: {err}\n"),
-                        );
-                        ui::set_quake_status(&quake.inner.card, QuakeStatus::Failed, "Error");
-                        break;
-                    }
+                if (QuakeCurtain { inner }).take_event(event) {
+                    break;
                 }
             }
         });
         true
     }
 
-    /// Execute the current command via `swaymsg exec` (`Enter`) and dismiss
-    /// Helm, retaining classic detached command execution.
+    /// Show what the command did. Says whether it has ended.
+    fn take_event(&self, event: CommandEvent) -> bool {
+        match event {
+            CommandEvent::Output { kind, text } => {
+                self.append_stream_text(kind, &text);
+                return false;
+            }
+            CommandEvent::Truncated => {
+                self.append_meta("\n[only the first 256 KB are shown]\n");
+                self.say(QuakeStatus::Stopped, "Stopped: too much output");
+                return false;
+            }
+            CommandEvent::Exited { code, .. } => {
+                *self.inner.stream.borrow_mut() = None;
+                match code {
+                    Some(0) => {
+                        if !self.inner.has_output.get() {
+                            self.append_meta("The command wrote nothing.\n");
+                        }
+                        self.say(QuakeStatus::Success, "Done");
+                    }
+                    Some(n) => self.say(QuakeStatus::Failed, &format!("Failed ({n})")),
+                    None => self.say(QuakeStatus::Stopped, "Stopped"),
+                }
+            }
+            CommandEvent::SpawnError(err) => {
+                *self.inner.stream.borrow_mut() = None;
+                self.append_stream_text(StreamKind::Stderr, &format!("{err}\n"));
+                self.say(QuakeStatus::Failed, "Could not start");
+            }
+        }
+        true
+    }
+
+    fn say(&self, status: QuakeStatus, label: &str) {
+        ui::set_quake_status(&self.inner.card, status, label);
+        self.sync_keys();
+    }
+
+    /// Hand the command to the compositor and close the Helm (`Enter`).
     pub fn exec_and_hide(&self) -> bool {
-        let cmd = self.resolved_command();
+        let cmd = self.command();
         if cmd.is_empty() {
             return false;
         }
@@ -401,31 +824,26 @@ impl QuakeCurtain {
         true
     }
 
-    /// Stop an actively streaming command in place (`Ctrl+C`) while keeping
-    /// its captured output visible. Returns `true` if a stream was running.
+    /// `Ctrl+C`: end the command that runs here, and leave what it wrote.
     pub fn stop_stream(&self) -> bool {
         if !self.is_streaming() {
             return false;
         }
         self.cancel_stream();
-        self.append_meta("\n^C [stopped]\n");
-        ui::set_quake_status(&self.inner.card, QuakeStatus::Stopped, "Stopped");
+        self.say(QuakeStatus::Stopped, "Stopped");
         true
     }
 
-    /// Immediately kill any active [`CommandStream`] and its entire process
-    /// group (`Esc`, unmap, hide, `Drop`, new query, phase exit).
+    /// Kill the command that runs here, with everything it started.
     pub fn cancel_stream(&self) {
         self.inner
             .stream_gen
             .set(self.inner.stream_gen.get().wrapping_add(1));
         if let Some(stream) = self.inner.stream.borrow_mut().take() {
             stream.cancel();
-            drop(stream);
         }
     }
 
-    /// Whether a `CommandStream` is currently active.
     pub fn is_streaming(&self) -> bool {
         self.inner
             .stream
@@ -434,111 +852,70 @@ impl QuakeCurtain {
             .is_some_and(CommandStream::is_running)
     }
 
-    /// Accept the active `Tab` ghost completion (or cycle/fill the selected
-    /// history shard when no prefix ghost is active).
-    pub fn accept_ghost(&self) -> bool {
-        if let Some(full) = self.inner.ghost_full.borrow().clone() {
-            self.fill_command(&full);
-            return true;
-        }
-        let target = self
-            .inner
-            .selected_shard
-            .get()
-            .or_else(|| (!self.inner.shards.borrow().is_empty()).then_some(0));
-        if let Some(idx) = target {
-            return self.select_shard_index(idx);
-        }
-        false
-    }
-
-    /// Step selection through the right-hand history/runner shards (`↑`/`↓`).
-    pub fn step_shard(&self, delta: i32) {
-        let len = self.inner.shards.borrow().len();
-        if len == 0 {
-            self.inner.selected_shard.set(None);
-            self.update_shard_visuals();
-            return;
-        }
-        let next = match self.inner.selected_shard.get() {
-            None => {
-                if delta >= 0 {
-                    Some(0)
-                } else {
-                    Some(len - 1)
-                }
-            }
-            Some(cur) => {
-                if delta < 0 {
-                    if cur == 0 { None } else { Some(cur - 1) }
-                } else {
-                    Some((cur + 1).min(len - 1))
-                }
-            }
-        };
-        self.inner.selected_shard.set(next);
-        self.update_shard_visuals();
-    }
-
-    /// Fill history/runner shard `idx` (`0..MAX_SHARDS`, `Alt+1..5` or click)
-    /// into `#viewfinder` as `>{cmd}` and auto-kill any running stream.
-    pub fn select_shard_index(&self, idx: usize) -> bool {
-        let Some(item) = self.inner.shards.borrow().get(idx).cloned() else {
-            return false;
-        };
-        self.fill_command(&item.cmd);
-        true
-    }
-
-    /// Illuminate `Alt+1..5` shard keycaps while `Alt` is held.
+    /// Show the rows' numbers while `Alt` is held.
     pub fn set_alt_hints(&self, held: bool) {
         ui::set_alt_hints(&self.inner.card.root, held);
     }
 
-    /// Cancel any running stream and reset transient UI state on Helm open.
+    /// As new, for the next time the Helm opens.
     pub fn reset(&self) {
         self.cancel_stream();
-        self.inner.current_cmd.borrow_mut().clear();
-        *self.inner.ghost_full.borrow_mut() = None;
-        self.inner.selected_shard.set(None);
-        ui::set_viewfinder_ghost(&self.inner.viewfinder, None);
-        ui::set_quake_prompt(&self.inner.card, "", None);
-        ui::set_quake_status(&self.inner.card, QuakeStatus::Idle, "Ready");
-        self.show_ready_hint();
+        self.clear();
         self.set_alt_hints(false);
     }
 
-    fn resolved_command(&self) -> String {
-        let cmd = self.inner.current_cmd.borrow().clone();
-        if !cmd.is_empty() {
-            return cmd;
-        }
-        if let Some(idx) = self.inner.selected_shard.get()
-            && let Some(shard) = self.inner.shards.borrow().get(idx)
-        {
-            return shard.cmd.clone();
-        }
-        String::new()
+    /// Forget the line, and what was found for it.
+    fn clear(&self) {
+        let inner = &self.inner;
+        inner.completer.rest();
+        inner.stale.cancel();
+        *inner.line.borrow_mut() = Line::default();
+        *inner.answer.borrow_mut() = None;
+        *inner.ghost.borrow_mut() = None;
+        inner.browsing.set(None);
+        inner.output.set(false);
+        inner.card.buffer.set_text("");
+        ui::show_quake_output(&inner.card, false);
+        ui::set_quake_status(&inner.card, QuakeStatus::Idle, "");
+        self.show(Rows::Earlier(Vec::new()));
     }
 
-    fn fill_command(&self, cmd: &str) {
-        self.cancel_stream();
-        let Some(entry) = self.inner.entry.upgrade() else {
-            return;
-        };
-        entry.set_text(&format!(">{cmd}"));
-        entry.set_position(-1);
-        entry.grab_focus();
-    }
-
-    fn show_ready_hint(&self) {
-        self.inner.card.buffer.set_text("");
-        self.inner.has_output.set(false);
-        let mut end = self.inner.card.buffer.end_iter();
-        self.inner
-            .card
-            .buffer
-            .insert_with_tags(&mut end, READY_HINT, &[&self.inner.card.meta_tag]);
+    /// What the keys do now.
+    fn sync_keys(&self) {
+        let inner = &self.inner;
+        let mut hints: Vec<(&str, &str)> = Vec::new();
+        let mut count = String::new();
+        if inner.output.get() {
+            if self.is_streaming() {
+                hints.push(("Ctrl+C", "Stop"));
+            } else {
+                hints.push(("Ctrl+↵", "Run again"));
+            }
+        } else if inner.chosen.get().is_some() {
+            hints.extend([
+                ("↵", "Use this"),
+                ("Tab", "Next"),
+                ("Esc", "Close the list"),
+            ]);
+        } else if inner.line.borrow().text.trim().is_empty() {
+            if inner.shown.get() > 0 {
+                hints.push(("↑", "Last command"));
+            }
+        } else {
+            if !self.with_answer(|a| a.list.is_empty() && a.common.is_none())
+                && inner.answer.borrow().is_some()
+            {
+                hints.push(("Tab", "Complete"));
+            }
+            hints.extend([("↵", "Run"), ("Ctrl+↵", "Run and show the output here")]);
+        }
+        if !inner.output.get() && *inner.rows.borrow() == Rows::Matches {
+            let (shown, total) = (inner.shown.get(), self.with_answer(|a| a.total));
+            if shown > 0 && total > shown {
+                count = format!("First {shown} of {total}");
+            }
+        }
+        ui::set_hint_line(&inner.card.keys, &hints, &count);
     }
 
     fn append_stream_text(&self, kind: StreamKind, text: &str) {
@@ -570,81 +947,35 @@ impl QuakeCurtain {
                 buf.delete(&mut start, &mut cut);
             }
         }
-        let adj = self.inner.card.scroller.vadjustment();
+        let adj = self.inner.card.output.vadjustment();
         adj.set_value((adj.upper() - adj.page_size()).max(0.0));
     }
+}
 
-    fn rebuild_shards(&self, remote: &[SearchResult]) {
-        let cmd = self.inner.current_cmd.borrow().clone();
-        let history = read_history();
-        let shards = build_shards(&cmd, &history, remote);
-        let ghost = find_ghost_completion(&cmd, &shards);
-
-        *self.inner.ghost_full.borrow_mut() = ghost.as_ref().map(|(full, _)| full.clone());
-        ui::set_quake_prompt(
-            &self.inner.card,
-            if cmd.is_empty() { "…" } else { &cmd },
-            ghost.as_ref().map(|(_, suffix)| suffix.as_str()),
-        );
-        if self.inner.visible.get() {
-            let vf_hint = ghost.as_ref().map(|(full, _)| format!("Tab ▸ {full}"));
-            ui::set_viewfinder_ghost(&self.inner.viewfinder, vf_hint.as_deref());
-        }
-
-        ui::clear_children(&self.inner.card.shards_box);
-        let mut widgets = Vec::with_capacity(shards.len());
-        for (idx, item) in shards.iter().enumerate() {
-            let shard = ui::quake_shard(idx + 1, &item.cmd, item.meta);
-            let click = gtk4::GestureClick::new();
-            let weak = Rc::downgrade(&self.inner);
-            click.connect_released(move |_, _, _, _| {
-                if let Some(inner) = weak.upgrade() {
-                    QuakeCurtain { inner }.select_shard_index(idx);
-                }
-            });
-            shard.root.add_controller(click);
-            self.inner.card.shards_box.append(&shard.root);
-            widgets.push(shard);
-        }
-        *self.inner.shards.borrow_mut() = shards;
-        *self.inner.shard_widgets.borrow_mut() = widgets;
-        if self
-            .inner
-            .selected_shard
-            .get()
-            .is_some_and(|i| i >= self.inner.shards.borrow().len())
-        {
-            self.inner.selected_shard.set(None);
-        }
-        self.update_shard_visuals();
-    }
-
-    fn update_shard_visuals(&self) {
-        let sel = self.inner.selected_shard.get();
-        let widgets = self.inner.shard_widgets.borrow();
-        for (i, w) in widgets.iter().enumerate() {
-            ui::set_quake_shard_active(w, sel == Some(i));
-        }
-    }
-
-    #[cfg(test)]
+#[cfg(test)]
+impl QuakeCurtain {
     pub fn buffer_text_for_test(&self) -> String {
         let buf = &self.inner.card.buffer;
         buf.text(&buf.start_iter(), &buf.end_iter(), false)
             .to_string()
     }
 
-    #[cfg(test)]
     pub fn command_for_test(&self) -> String {
-        self.resolved_command()
+        command_of(&self.inner.line.borrow().text).to_string()
     }
 
-    #[cfg(test)]
     pub fn ghost_for_test(&self) -> Option<String> {
-        self.inner.ghost_full.borrow().clone()
+        self.inner.ghost.borrow().as_ref().map(|(g, _)| g.clone())
     }
 
-    #[cfg(test)]
+    pub fn has_answer_for_test(&self) -> bool {
+        self.inner.answer.borrow().is_some()
+    }
+
+    pub fn rows_for_test(&self) -> (usize, Option<usize>) {
+        (self.inner.shown.get(), self.inner.chosen.get())
+    }
+
     pub fn stream_pid_for_test(&self) -> Option<u32> {
         self.inner
             .stream
@@ -653,7 +984,6 @@ impl QuakeCurtain {
             .and_then(CommandStream::pid)
     }
 
-    #[cfg(test)]
     pub fn glass_radius_for_test(&self) -> Option<[f64; 4]> {
         ui::card::glass_radius(&self.inner.card.root)
     }
@@ -664,60 +994,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extracts_command_after_prefix() {
-        assert_eq!(extract_command(">git status"), "git status");
-        assert_eq!(extract_command(" >  cargo check "), "cargo check");
-        assert_eq!(extract_command(">"), "");
-        assert_eq!(extract_command("plain"), "");
+    fn the_command_is_what_stands_after_the_prefix() {
+        let line = |text: &str| command_at(text).map(|at| text[at..].to_string());
+        assert_eq!(line(">git status").as_deref(), Some("git status"));
+        assert_eq!(line(" >  ls my").as_deref(), Some("ls my"));
+        assert_eq!(line(">").as_deref(), Some(""));
+        assert_eq!(line("plain"), None);
+        assert_eq!(command_of("ls  "), "ls");
+        assert_eq!(command_of(r"cat my\  "), r"cat my\ ");
+        assert_eq!(command_of(r"cat my\\  "), r"cat my\\");
     }
 
     #[test]
-    fn builds_deduplicated_shards_and_ghost_completion() {
-        clear_history_for_test();
-        let history = vec!["git status -sb".into(), "cargo test".into()];
-        let remote = vec![
-            SearchResult {
-                identifier: "git diff".into(),
-                text: "git diff".into(),
-                subtext: String::new(),
-                icon: String::new(),
-                provider: "runner".into(),
-                score: 10,
-                actions: Vec::new(),
-            },
-            SearchResult {
-                identifier: "git status -sb".into(),
-                text: "git status -sb".into(),
-                subtext: String::new(),
-                icon: String::new(),
-                provider: "runner".into(),
-                score: 9,
-                actions: Vec::new(),
-            },
-        ];
-        let shards = build_shards("git st", &history, &remote);
-        assert_eq!(shards[0].cmd, "git status -sb");
-        assert_eq!(shards[0].meta, "recent");
-        // No duplicate of "git status -sb" from runner.
-        assert_eq!(
-            shards.iter().filter(|s| s.cmd == "git status -sb").count(),
-            1
-        );
-        let ghost = find_ghost_completion("git st", &shards).expect("ghost");
-        assert_eq!(ghost, ("git status -sb".into(), "atus -sb".into()));
-    }
-
-    #[test]
-    fn ghost_completion_is_none_when_exact_or_empty() {
-        let shards = vec![ShardItem {
-            cmd: "git status".into(),
-            meta: "quick",
-        }];
-        assert_eq!(find_ghost_completion("", &shards), None);
-        assert_eq!(find_ghost_completion("git status", &shards), None);
-        assert_eq!(
-            find_ghost_completion("GIT s", &shards),
-            Some(("git status".into(), "tatus".into()))
-        );
+    fn earlier_commands_come_last_first_and_once() {
+        for cmd in ["ls", "git status", "ls -l", "ls", ""] {
+            record_history(cmd);
+        }
+        assert_eq!(earlier(""), ["ls", "ls -l", "git status"]);
+        assert_eq!(earlier("ls"), ["ls -l"]);
+        assert!(earlier("make").is_empty());
     }
 }

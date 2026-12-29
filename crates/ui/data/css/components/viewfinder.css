@@ -27,14 +27,11 @@
     padding: 0 var(--space-5);
 }
 
+/* What could follow the cursor: the field's own type, in grey. */
 .ui-viewfinder-ghost {
-    padding: var(--space-1) var(--space-3);
-    border-radius: var(--radius-pill);
-    background-color: var(--fill-1);
     color: var(--fg-faint);
-    font-family: var(--mono);
-    font-size: var(--type-caption);
-    font-weight: var(--w-medium);
+    font-size: var(--type-title);
+    font-weight: var(--w-regular);
 }
 
 .ui-viewfinder-glyph {
@@ -119,9 +116,10 @@ button.ui-viewfinder-cog:focus-visible {
                 color var(--motion-state);
 }
 
-/* Search sheet hides Alt+1..9 keycaps at rest so rows stay uncluttered; they
+/* The search sheet and the command card hide Alt+1..9 keycaps at rest so rows stay uncluttered; they
    illuminate strictly while Alt is held. */
-.ui-search-sheet .ui-alt-keycap {
+.ui-search-sheet .ui-alt-keycap,
+.ui-quake .ui-alt-keycap {
     opacity: 0;
 }
 

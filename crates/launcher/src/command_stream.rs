@@ -214,10 +214,14 @@ fn run_supervisor(
     tx: async_channel::Sender<CommandEvent>,
     guard: Arc<KillGuard>,
 ) {
+    let setup = crate::complete::Setup::here();
     let mut command = Command::new(&shell);
     command
         .arg("-c")
         .arg(&cmd)
+        // As `Enter` runs it: in the home folder, and with the compositor's PATH.
+        .env("PATH", &setup.path)
+        .current_dir(&setup.home)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

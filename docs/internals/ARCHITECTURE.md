@@ -68,7 +68,7 @@ decides which card shows (`panel/src/phase.rs`).
 | `CinemaScope` | live pictures of open windows, on Tab |
 | `GradingRail` | sliders and switches for the settings that match |
 | `Monolith` | the calculator, after `=` or for a sum |
-| `QuakeCurtain` | a shell command and its output, after `>` |
+| `QuakeCurtain` | a shell command, what completes it, and its output, after `>` |
 | `SpatialPage` | a page such as Wi-Fi or sound, after `:` |
 
 ## The layers

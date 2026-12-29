@@ -40,6 +40,13 @@ pub struct SearchSheetCard {
     pub list: gtk4::Box,
     pub tray: gtk4::Box,
     pub footer: gtk4::Box,
+    pub keys: HintLine,
+}
+
+/// A quiet line of keys and what each does now, with a count at its end.
+#[derive(Clone)]
+pub struct HintLine {
+    pub root: gtk4::Box,
     pub hints: [SearchFooterHint; FOOTER_HINT_SLOTS],
     pub count: gtk4::Label,
 }
@@ -78,6 +85,27 @@ pub fn search_sheet() -> SearchSheetCard {
     tray.add_css_class("ui-search-tray");
     tray.set_visible(false);
 
+    let keys = hint_line();
+    let footer = keys.root.clone();
+
+    root.append(&notice);
+    root.append(&search_list(&scroller));
+    root.append(&tray);
+    root.append(&footer);
+
+    SearchSheetCard {
+        root,
+        notice,
+        scroller,
+        list,
+        tray,
+        footer,
+        keys,
+    }
+}
+
+/// Construct an empty [`HintLine`].
+pub fn hint_line() -> HintLine {
     let footer = hbox(3);
     footer.add_css_class("ui-search-footer");
 
@@ -108,18 +136,8 @@ pub fn search_sheet() -> SearchSheetCard {
     footer.append(&hints_box);
     footer.append(&count);
 
-    root.append(&notice);
-    root.append(&search_list(&scroller));
-    root.append(&tray);
-    root.append(&footer);
-
-    SearchSheetCard {
-        root,
-        notice,
-        scroller,
-        list,
-        tray,
-        footer,
+    HintLine {
+        root: footer,
         hints,
         count,
     }
@@ -128,7 +146,7 @@ pub fn search_sheet() -> SearchSheetCard {
 /// The list and its scroll bar, which stands in the card's right gutter: a
 /// bar beside the rows takes its width from them, and their right corners are
 /// then not concentric with the card's (design-system §3.6).
-fn search_list(scroller: &gtk4::ScrolledWindow) -> gtk4::Overlay {
+pub(super) fn search_list(scroller: &gtk4::ScrolledWindow) -> gtk4::Overlay {
     let rows = scroll_fade(scroller);
     rows.set_margin_end(posture_tokens::CARD_GUTTER as i32);
 
@@ -160,7 +178,12 @@ pub fn search_words_adopt(line: &gtk4::Box) {
 /// Update the fixed-pool footer hint slots and right-hand status label in place
 /// (zero widget allocation per selection/keystroke).
 pub fn set_search_footer_hints(card: &SearchSheetCard, hints: &[(&str, &str)], status: &str) {
-    for (slot, data) in card.hints.iter().enumerate() {
+    set_hint_line(&card.keys, hints, status);
+}
+
+/// Say what the keys do now: `(key, what it does)`, and a word at the end.
+pub fn set_hint_line(line: &HintLine, hints: &[(&str, &str)], status: &str) {
+    for (slot, data) in line.hints.iter().enumerate() {
         if let Some(&(k, lbl)) = hints.get(slot) {
             if data.key.label() != k {
                 data.key.set_label(k);
@@ -173,8 +196,8 @@ pub fn set_search_footer_hints(card: &SearchSheetCard, hints: &[(&str, &str)], s
             data.root.set_visible(false);
         }
     }
-    if card.count.label() != status {
-        card.count.set_label(status);
+    if line.count.label() != status {
+        line.count.set_label(status);
     }
 }
 

@@ -61,7 +61,7 @@ impl Keys {
             Phase::CinemaScope => self.in_cinemascope(k, entry),
             Phase::GradingRail => self.in_grading(k, entry),
             Phase::Monolith => self.in_monolith(k),
-            Phase::QuakeCurtain => self.in_quake(k),
+            Phase::QuakeCurtain => self.in_quake(k, entry),
             Phase::Rest => self.at_rest(k, entry),
             Phase::Search => self.in_search(k, entry),
         }
@@ -162,33 +162,34 @@ impl Keys {
         }
     }
 
-    /// The command line: earlier commands, and running this one.
-    fn in_quake(&self, k: Press) -> Propagation {
-        if k.ctrl && matches!(k.key, Key::c | Key::C) && self.cards.quake.stop_stream() {
+    /// The command line: completing it, the list, and running it.
+    fn in_quake(&self, k: Press, entry: &gtk4::SearchEntry) -> Propagation {
+        let quake = &self.cards.quake;
+        if k.ctrl && matches!(k.key, Key::c | Key::C) && quake.stop_stream() {
             return Propagation::Stop;
         }
-        if k.down() {
-            self.cards.quake.step_shard(1);
+        if k.down() || k.up() {
+            quake.arrow(k.down());
             return Propagation::Stop;
         }
-        if k.up() {
-            self.cards.quake.step_shard(-1);
+        let ghost = k.key == Key::Right && !k.ctrl && !k.alt && !k.shift && at_end(entry);
+        if ghost && quake.take_ghost() {
             return Propagation::Stop;
         }
         match k.key {
             Key::Tab => {
-                let _ = self.cards.quake.accept_ghost();
+                quake.complete(true);
                 Propagation::Stop
             }
             Key::ISO_Left_Tab => {
-                self.cards.quake.step_shard(-1);
+                quake.complete(false);
                 Propagation::Stop
             }
             Key::Return | Key::KP_Enter => {
                 if k.ctrl {
-                    let _ = self.cards.quake.run_stream();
-                } else {
-                    let _ = self.cards.quake.exec_and_hide();
+                    let _ = quake.run_stream();
+                } else if !quake.take_chosen() {
+                    let _ = quake.exec_and_hide();
                 }
                 Propagation::Stop
             }
