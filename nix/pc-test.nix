@@ -1,6 +1,6 @@
 # Posture on somebody else's computer: a desktop PC without a battery, a backlight, Wi-Fi, Bluetooth
-# or a fingerprint reader, a user who is not the first one and whose password is empty, and a lock
-# screen that dies. What nix/install-test.nix has is not here again.
+# or a fingerprint reader, a user who is not the first one and whose password is empty, SDDM, and a
+# lock screen that dies. What nix/install-test.nix has is not here again.
 #
 #   nix build -L .#pc-test     (screenshots in ./result)
 { pkgs, module }:
@@ -23,15 +23,14 @@ pkgs.testers.runNixOSTest {
       uid = 1234;
       hashedPassword = "";
     };
-    services.greetd = {
-      enable = true;
-      settings = {
-        initial_session = {
-          command = "sway";
-          user = "kim";
-        };
-        default_session.command = "sway";
+    # Another login screen than in the install test, with its own way to a session.
+    services.displayManager = {
+      sddm = {
+        enable = true;
+        wayland.enable = true;
       };
+      defaultSession = "sway";
+      autoLogin.user = "kim";
     };
 
     virtualisation = {
