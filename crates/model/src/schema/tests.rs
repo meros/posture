@@ -377,21 +377,79 @@ fn the_nix_export_is_the_nixos_option() {
     assert!(s.as_nix(&["bar", "no-such-section"]).is_none());
 }
 
-#[test]
-fn a_nix_value_is_one_nix_reads_back() {
-    use serde_json::json;
-    let nix = |v| nix_literal(&v, 0);
-    assert_eq!(nix(json!("a\"b")), r#""a\"b""#);
-    assert_eq!(nix(json!(r"a\${b}")), r#""a\\\${b}""#);
-    assert_eq!(nix(json!([])), "[ ]");
-    // `[ 0 -5 ]` is a syntax error in Nix.
-    assert_eq!(nix(json!([0, -5])), "[ 0 (-5) ]");
-    assert_eq!(nix(json!(-5)), "-5");
-    assert_eq!(
-        nix(json!([{"name": "desk", "outputs": [{"position": [0, -5]}]}])),
-        "[\n  {\n    name = \"desk\";\n    outputs = [\n      {\n        \
-         position = [ 0 (-5) ];\n      }\n    ];\n  }\n]"
+/// What `nix` sets as `programs.posture.settings`, read by Nix itself.
+fn read_by_nix(nix: &str) -> serde_json::Value {
+    let out = std::process::Command::new("nix-instantiate")
+        .args(["--eval", "--strict", "--json", "--store", "dummy://"])
+        .args(["--expr", &format!("{{ {nix} }}.programs.posture.settings")])
+        .output()
+        .expect("nix-instantiate, which a computer with `nix develop` has");
+    assert!(
+        out.status.success(),
+        "{nix}\n{}",
+        String::from_utf8_lossy(&out.stderr)
     );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+#[test]
+fn nix_reads_a_copy_of_every_section_as_what_was_set() {
+    use serde_json::json;
+    let odd = [
+        "19:wb",
+        "a b",
+        "1st",
+        "",
+        "if",
+        "or",
+        "inherit",
+        "a.b",
+        "\"quoted\"",
+        "back\\slash\\",
+        "${pkgs.hello}",
+        "$${x} $$",
+        "\\${y}",
+        "''",
+        "å – 日本",
+        "line\nbreak\r\n\ttab",
+        "# no comment /* here */",
+        "-dash",
+        "it's_fine-1",
+    ];
+    let names: serde_json::Map<_, _> = odd
+        .iter()
+        .map(|name| (name.to_string(), json!(format!("x{name}x"))))
+        .collect();
+    let profiles: Vec<_> = odd
+        .iter()
+        .map(|name| {
+            json!({
+                "name": format!("x{name}"),
+                "outputs": [{"match": {"model": name}, "position": [0, -5], "scale": 1.25}],
+            })
+        })
+        .collect();
+    let mut s = Settings::default();
+    for (key, value) in [
+        ("names.workspaces", json!(names)),
+        ("names.keys", json!(names)),
+        ("modules.off", json!(odd)),
+        ("displays.profiles", json!(profiles)),
+        (
+            "messages.apps",
+            json!([{"id": "chat", "name": odd.concat()}]),
+        ),
+        ("capture.folder", json!(odd.concat())),
+        ("input.touchpad_speed", json!(-0.000_000_1)),
+    ] {
+        s.set(key, value).unwrap();
+    }
+    let all = serde_json::to_value(s.effective()).unwrap();
+    assert!(all["names"]["workspaces"].as_object().unwrap().len() > 12);
+    let read = read_by_nix(&s.as_nix(&Settings::NIX_SECTIONS).unwrap());
+    for section in Settings::NIX_SECTIONS {
+        assert_eq!(read[section], all[section], "{section}");
+    }
 }
 
 /// 21:30–07:00, the shape the window is for: it wraps midnight, it is

@@ -1073,8 +1073,12 @@ impl Tuning {
         for (name, value) in self.material.numbers() {
             let _ = writeln!(out, "    {name} = {};", trim_float(value));
         }
-        let _ = writeln!(out, "    surface = \"{}\";", self.material.surface.as_str());
-        let _ = writeln!(out, "    fill_color = \"{}\";", self.material.fill_color);
+        for (name, value) in [
+            ("surface", self.material.surface.as_str()),
+            ("fill_color", &self.material.fill_color),
+        ] {
+            let _ = writeln!(out, "    {name} = {};", posture_model::nix::string(value));
+        }
         out.push_str("  };\n");
         let shipped = System::builtin().geometries;
         // Sorted, so two copies of the same tuning are the same text.
@@ -1453,6 +1457,15 @@ mod tests {
         let nix = Tuning::system(&sys).as_nix(&sys);
         assert!(nix.contains("samples = 8;"), "{nix}");
         assert!(nix.contains("surface = \"droplet\";"));
+    }
+
+    #[test]
+    fn the_nix_export_escapes_a_colour_written_by_hand() {
+        let sys = System::builtin();
+        let mut tuning = Tuning::system(&sys);
+        tuning.material.fill_color = r#"a"${b}"#.into();
+        let nix = tuning.as_nix(&sys);
+        assert!(nix.contains(r#"fill_color = "a\"\${b}";"#), "{nix}");
     }
 
     /// The glass of Poise's own cards says all of it, also where the config
