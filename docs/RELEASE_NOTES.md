@@ -39,6 +39,7 @@ Tested together with Poise 0.10.0.
   config of your own. On sway there is no switcher from Posture.
 - **`posture` with an unknown word**: In a terminal it now says so and ends with 2. It used to open or close
   the launcher. A key binding with an unknown word still does.
+- **Video wallpaper and the lock screen**: in Poise the video plays on behind the lock screen.
 - **Video wallpaper on sway**: HD video has the right colours.
 - **Any video as the wallpaper**: choose a video by itself in Settings; it no longer needs a picture beside
   it. The page says what plays and whether the graphics card or the processor decodes it.
@@ -58,12 +59,15 @@ Tested together with Poise 0.10.0.
 
 - **Launcher and bar**: Launcher and control panel in one search field (`Super+Space`),
   and a bar with workspaces, tray, media, battery, and clock.
+- **Commands**: After `>` the launcher completes [commands, files and folders](LAUNCHER.md#commands) with
+  `Tab`. A command starts in your home folder.
 - **Pins**: A workspace or a part of a window stays in sight in a corner, live.
 - **Notifications**: Grouped notifications with quiet hours, held while you share your screen.
 - **Lock and idle**: Lock screen with password and fingerprint, idle manager, and a password
   dialog for administrator rights.
 - **Capture and sharing**: Screenshots, recording, and a chooser for screen sharing.
 - **Settings and look**: Light and dark, night light, settings in the shell, display profiles.
+- **Hidden Wi-Fi networks**: Join one by its name, under the list of networks.
 - **Apps that open at login**: An app's own "open at login" switch works. Posture asks once, and
   [opens them from your next login](INSTALL.md#apps-that-open-at-login).
 - **On Poise**: Glass, transitions, and live pictures drawn by the compositor.

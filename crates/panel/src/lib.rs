@@ -360,7 +360,9 @@ impl Panel {
         if let Some(query) = posture_base_core::demo::var("POSTURE_PANEL_QUERY") {
             let entry = self.launcher.entry().clone();
             glib::timeout_add_local_once(std::time::Duration::from_millis(300), move || {
-                entry.set_text(&query)
+                entry.set_text(&query);
+                // Where typing leaves it.
+                entry.set_position(-1);
             });
             if let Some(v) = posture_base_core::demo::var("POSTURE_PANEL_ACTIVATE") {
                 let ms = v.parse::<u64>().ok().filter(|ms| *ms > 1).unwrap_or(1800);

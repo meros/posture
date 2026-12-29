@@ -22,7 +22,7 @@ use std::time::Duration;
 use control::{Control, Word};
 use decode::{Decoder, Info, Picture, Who};
 use pace::Clock;
-use screens::Desktop;
+use screens::{Desktop, Layer};
 
 /// How long the decoder waits, out of sight or paused, before it goes.
 const KEEP_DECODER: Duration = Duration::from_secs(10);
@@ -56,6 +56,7 @@ pub struct Options {
     pub speed: f64,
     pub wanted: Wanted,
     pub who: Who,
+    pub layer: Layer,
 }
 
 /// What the user asked for.
@@ -99,7 +100,8 @@ struct Counts {
     wakeups: u64,
 }
 
-/// The program: `posture-video [--socket PATH] [--speed N] [--state play|pause|hide] [--] FILE`,
+/// The program: `posture-video [--socket PATH] [--speed N] [--state play|pause|hide]
+/// [--layer background|bottom] [--] FILE`,
 /// or `posture-video --first-picture FILE`, which writes that picture as a PNG and plays nothing.
 pub fn main() -> ! {
     let mut args = std::env::args_os().skip(1).peekable();
@@ -142,7 +144,7 @@ fn first_picture(file: &Path) -> Result<(), String> {
 
 /// Play until the compositor goes, or fail with a reason for the log.
 pub fn run(options: Options) -> Result<(), String> {
-    let mut desktop = Desktop::connect()?;
+    let mut desktop = Desktop::connect(options.layer)?;
     let control = (options.socket.as_deref())
         .map(Control::listen)
         .transpose()?;
@@ -435,6 +437,7 @@ pub fn options(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Options
         speed: 1.0,
         wanted: Wanted::Play,
         who: Who::Any,
+        layer: Layer::Bottom,
     };
     while let Some(arg) = args.next() {
         let mut value = || {
@@ -455,6 +458,13 @@ pub fn options(args: impl Iterator<Item = std::ffi::OsString>) -> Result<Options
                     Some("pause") => Wanted::Pause,
                     Some("hide") => Wanted::Hide,
                     _ => return Err("--state takes play, pause or hide".to_string()),
+                };
+            }
+            Some("--layer") => {
+                options.layer = match value()?.to_str() {
+                    Some("background") => Layer::Background,
+                    Some("bottom") => Layer::Bottom,
+                    _ => return Err("--layer takes background or bottom".to_string()),
                 };
             }
             Some("--hardware-only") => options.who = Who::Hardware,
@@ -485,6 +495,8 @@ mod tests {
             "0.5",
             "--state",
             "pause",
+            "--layer",
+            "background",
             "--",
             "--a b.mp4",
         ];
@@ -492,10 +504,13 @@ mod tests {
         assert_eq!(o.file, Path::new("--a b.mp4"));
         assert_eq!(o.socket.as_deref(), Some(Path::new("/s")));
         assert_eq!((o.speed, o.wanted), (0.5, Wanted::Pause));
-        assert_eq!(read(&["a.mp4"]).unwrap().wanted, Wanted::Play);
+        assert_eq!(o.layer, Layer::Background);
+        let plain = read(&["a.mp4"]).unwrap();
+        assert_eq!((plain.wanted, plain.layer), (Wanted::Play, Layer::Bottom));
         for wrong in [
             &["--speed", "0", "a"][..],
             &["--state", "x", "a"],
+            &["--layer", "top", "a"],
             &["--speed"],
             &[],
         ] {

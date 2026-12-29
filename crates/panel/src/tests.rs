@@ -194,21 +194,64 @@ fn a_dropped_helm_is_freed() {
             panel.cards.quake.stream_pid_for_test().unwrap()
         };
 
-        // Exercise flush-top QuakeCurtain: `[0, 0, R, R]` radii, ghost
-        // completion, live CommandStream stdout/stderr, auto-kill on new
+        // Exercise flush-top QuakeCurtain: `[0, 0, R, R]` radii, completing
+        // a line, live CommandStream stdout/stderr, auto-kill on new
         // query, and auto-kill on Panel drop.
-        panel.launcher.entry().set_text(">git st");
-        wait_until("\">git st\" opens QuakeCurtain with a ghost", || {
-            panel.cards.phase_ctrl.phase() == Phase::QuakeCurtain
-                && panel.cards.quake.ghost_for_test().is_some()
-        });
+        let folder = std::env::temp_dir().join(format!("pstr-complete-{}", std::process::id()));
+        for name in ["Letters", "Lessons", "a b"] {
+            std::fs::create_dir_all(folder.join(name)).unwrap();
+        }
+        let quake = &panel.cards.quake;
+        let entry = panel.launcher.entry();
+        let base = format!(">ls {}/", folder.display());
+        let type_line = |text: &str| {
+            entry.set_text(text);
+            entry.set_position(-1);
+            wait_until("the line is completed", || {
+                panel.cards.phase_ctrl.phase() == Phase::QuakeCurtain
+                    && quake.command_for_test() == text[1..]
+                    && quake.has_answer_for_test()
+            });
+        };
+        type_line(&format!("{base}le"));
         let card_r = f64::from(posture_tokens::radius("card"));
         assert_eq!(
-            panel.cards.quake.glass_radius_for_test(),
+            quake.glass_radius_for_test(),
             Some([0.0, 0.0, card_r, card_r])
         );
-        assert!(panel.cards.quake.accept_ghost());
-        settle(30);
+        // Tab writes the part both have, in their own capitals; then it goes
+        // through them, and Enter takes one without running the line.
+        assert_eq!(quake.rows_for_test(), (2, None));
+        quake.complete(true);
+        wait_until("Tab goes to the first row", || {
+            quake.complete(true);
+            quake.rows_for_test() == (2, Some(0))
+        });
+        assert_eq!(entry.text(), format!("{base}Le"));
+        quake.complete(true);
+        assert_eq!(quake.rows_for_test().1, Some(1));
+        quake.complete(true);
+        assert_eq!(quake.rows_for_test().1, Some(0), "around the end");
+        quake.complete(false);
+        assert!(quake.close_list(), "Escape closes the list first");
+        assert_eq!(quake.rows_for_test(), (0, None));
+        assert!(!quake.close_list(), "the next Escape is the Helm's");
+        assert!(!quake.take_chosen(), "Enter runs the line now");
+        quake.complete(true);
+        assert_eq!(quake.rows_for_test(), (2, Some(0)));
+        assert!(quake.take_chosen());
+        assert_eq!(entry.text(), format!("{base}Lessons/"));
+        assert_eq!(panel.cards.phase_ctrl.phase(), Phase::QuakeCurtain);
+
+        // One match: a grey rest, taken with Right, escaped for the shell.
+        type_line(&format!("{base}Let"));
+        assert_eq!(quake.ghost_for_test().as_deref(), Some("ters/"));
+        assert!(quake.take_ghost());
+        assert_eq!(entry.text(), format!("{base}Letters/"));
+        type_line(&format!("{base}a"));
+        quake.complete(true);
+        assert_eq!(entry.text(), format!("{base}a\\ b/"));
+        std::fs::remove_dir_all(&folder).unwrap();
 
         panel
             .launcher
@@ -228,6 +271,17 @@ fn a_dropped_helm_is_freed() {
         wait_until("a new query kills the stream before it", || {
             !posture_base_core::process::is_alive(first_pid)
         });
+
+        // Up on an empty line: the commands before it, the last one first.
+        entry.set_text(">");
+        wait_until("an empty line lists them", || quake.rows_for_test().0 == 2);
+        quake.arrow(false);
+        assert_eq!(entry.text(), ">sleep 60");
+        quake.arrow(false);
+        assert_eq!(entry.text(), ">echo phase4-out; echo phase4-err >&2");
+        quake.arrow(true);
+        quake.arrow(true);
+        assert_eq!(entry.text(), ">");
 
         // Clear query back to Rest, verify PreviewGuard released cleanly,
         // then settle deferred section refreshes.

@@ -93,3 +93,45 @@ pub(super) fn order_candidates(
     }
     paths
 }
+
+/// A variable of the environment the compositor was started with, which is
+/// what a command it runs gets. None when it runs as somebody else.
+pub fn compositor_var(name: &str) -> Option<String> {
+    use std::os::fd::AsRawFd;
+
+    let stream = connect_stream().ok()?;
+    // SAFETY: `ucred` is plain integers, for which zero is a value.
+    let mut peer: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut size = size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: the socket is open, and the pointers are to `peer` and to its
+    // size, which outlive the call.
+    let got = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut peer).cast(),
+            &raw mut size,
+        )
+    };
+    if got != 0 {
+        return None;
+    }
+    let environ = fs::read(format!("/proc/{}/environ", peer.pid)).ok()?;
+    var_in(&environ, name)
+}
+
+fn var_in(environ: &[u8], name: &str) -> Option<String> {
+    environ.split(|b| *b == 0).find_map(|entry| {
+        let value = entry.strip_prefix(name.as_bytes())?.strip_prefix(b"=")?;
+        String::from_utf8(value.to_vec()).ok()
+    })
+}
+
+#[test]
+fn a_variable_is_read_by_its_whole_name() {
+    let environ = b"XPATH=/no\0PATHS=/no\0PATH=/bin:/usr/bin\0EMPTY=\0";
+    assert_eq!(var_in(environ, "PATH").as_deref(), Some("/bin:/usr/bin"));
+    assert_eq!(var_in(environ, "EMPTY").as_deref(), Some(""));
+    assert_eq!(var_in(environ, "ATH"), None);
+}

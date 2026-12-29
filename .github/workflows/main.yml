@@ -1,6 +1,6 @@
 # What takes longer than a pull request should wait: the Nix package, the
-# leak soak against it (docs/internals/LEAKS.md), and computers that install Posture
-# as docs/INSTALL.md says, alone and with Poise. Beside each other, so the slowest one
+# leak soak against it (docs/internals/LEAKS.md), computers that install Posture
+# as docs/INSTALL.md says, alone and with Poise, and one that joins Wi-Fi networks. Beside each other, so the slowest one
 # is the wait. Runs on main, and by hand on any branch.
 name: Main
 
@@ -45,7 +45,7 @@ jobs:
           nix build --no-link --print-build-logs .#posture
       - name: Pack it for the jobs below
         # Both outputs: without the second one `nix flake check` compiles every crate again.
-        run: nix build --no-link --print-out-paths '.#posture^*' | xargs dev/ci-store.sh save ~/package/store
+        run: nix build --no-link --print-out-paths '.#posture^*' '.#posture.wifi-join^*' | xargs dev/ci-store.sh save ~/package/store
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package
@@ -83,14 +83,14 @@ jobs:
       # All of the flake's checks, so that a new one is never left out.
       - run: nix flake check --print-build-logs
 
-  # Both trials run their machine outside of Nix, to keep the pictures of
+  # The trials run their machine outside of Nix, to keep the pictures of
   # a run that failed.
   install:
     needs: package
     strategy:
       fail-fast: false
       matrix:
-        test: [install-test, pc-test, autostart-test]
+        test: [install-test, pc-test, autostart-test, wifi-test]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

@@ -60,8 +60,8 @@ pub struct StageGeometry {
     pub grading_rail: Pose,
     pub monolith_slab: Pose,
     pub quake_curtain: Pose,
-    /// Width of the right `28%` history/runner rail inside `QuakeCurtain`.
-    pub quake_rail_w: i32,
+    /// How wide the rows of the command card are.
+    pub quake_list_w: i32,
     /// Maximum number of live pods in the DaVinci Grading Rail (`4` on wide
     /// screens, `3` on narrower outputs so sliders stay wide and tactile).
     pub grading_max_pods: usize,
@@ -242,7 +242,8 @@ impl StageGeometry {
             .round();
         let quake_curtain = Pose::rect(0.0, 0.0, w.round(), quake_h);
         let viewfinder_quake = Pose::rect(0.0, 0.0, w.round(), VIEWFINDER_H);
-        let quake_rail_w = (w * 0.28).clamp(180.0, 420.0).round() as i32;
+        // A name and what is said of it at the row's end are read in one glance.
+        let quake_list_w = (w - 2.0 * f64::from(posture_tokens::space(5))).min(980.0) as i32;
 
         Self {
             stage_w: w,
@@ -261,7 +262,7 @@ impl StageGeometry {
             grading_rail,
             monolith_slab,
             quake_curtain,
-            quake_rail_w,
+            quake_list_w,
             grading_max_pods,
             cinema_wide,
             cinema_slots,

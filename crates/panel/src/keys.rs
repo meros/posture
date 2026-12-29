@@ -135,6 +135,9 @@ impl Keys {
     /// One step down the ladder of [`escape_step`].
     fn escape(&self) {
         let cards = &self.cards;
+        if cards.phase_ctrl.phase() == Phase::QuakeCurtain && cards.quake.close_list() {
+            return;
+        }
         let sections = self.sections.upgrade();
         let pager = self.pager.upgrade();
         let entry = self.launcher.upgrade().map(|l| l.entry().clone());
@@ -219,7 +222,7 @@ impl Keys {
                 Phase::CinemaScope => cards.cinemascope.activate_index(idx),
                 Phase::GradingRail => cards.grading.activate_index(idx),
                 Phase::Monolith => idx < 5 && cards.monolith.recall_index(idx),
-                Phase::QuakeCurtain => idx < 5 && cards.quake.select_shard_index(idx),
+                Phase::QuakeCurtain => cards.quake.select_row(idx),
                 _ => cards.search_sheet.activate_index(idx),
             };
             return true;

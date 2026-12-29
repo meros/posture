@@ -40,7 +40,7 @@ pub use command::{
     OrderedQueue, run_command, run_command_blocking, run_command_then, run_commands, sway_refuses,
 };
 pub(super) use connect::connect_stream;
-pub use connect::{connect, live_socket};
+pub use connect::{compositor_var, connect, live_socket};
 pub use keyboard::{next_keyboard_layout, watch_keyboard_layout};
 pub use news::{PoiseNews, watch_news};
 pub use pins::{PoisePin, PoisePins, watch_pins};
