@@ -398,9 +398,13 @@ class Live(unittest.TestCase):
         self.assertEqual(self.log("measure", "restart"), ["measure", "measure"])
         self.write("gate", "0")
         (self.t / "battery").touch()
-        self.merge("on battery", file="crates/ui/d.rs")
+        sha = self.merge("on battery", "pending", file="crates/ui/d.rs")
         self.run_live("--auto")
-        self.assertEqual(self.log("measure", "restart"), [])
+        self.assertEqual(self.log("measure", "restart", "told"), [])
+        self.github(sha, "success")
+        self.run_live("--auto")
+        self.run_live("--auto")
+        self.assertEqual([line.split()[0] for line in self.log("measure", "restart", "told")], ["told"])
 
 
 if __name__ == "__main__":

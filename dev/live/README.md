@@ -14,7 +14,7 @@ install Posture with the NixOS module, as [INSTALL.md](../../docs/INSTALL.md) sa
 
 1. **Prepare**, while GitHub still tests: build the package, and run `dev/gate.sh --bin` on it when
    `dev/changed.sh` says that it draws differently from the version in use. That waits for a calm computer on
-   mains power, and a commit that cannot be measured is not installed.
+   mains power, and a notification says so. A commit that cannot be measured is not installed.
 2. **Wait** until the workflows Checks and Main have passed on GitHub and a restart is safe. The screen must be
    open by logind and, on Poise, by the compositor. Nobody may be typing a password
    (`crates/base-core/src/asking.rs`, and polkit's helper for a version without that file), and `wf-recorder` may
@@ -24,9 +24,10 @@ install Posture with the NixOS module, as [INSTALL.md](../../docs/INSTALL.md) sa
    stay up, the shell must answer on the bus, and the next lock screen must be warm. If not, the version before
    comes back and a notification says so. The same goes for a service that crashes three times in the first hour.
 
-A normal commit builds in one to four minutes and the measurements take about three, both less than GitHub's
-tests. So a commit is live within half a minute after they pass, or a few seconds after the unlock. The log
-says the time for each: `LIVE: <commit> after 14 s, 812 s after its merge`.
+Measured on a laptop in use: a build takes one to five minutes and the measurements three to eight, both next to
+GitHub's tests, which take 6 to 20. The first commit that installed itself ran **11 minutes after its merge and
+24 seconds after its tests had passed**. Behind a locked screen it is ready, and starts a few seconds after the
+unlock. The log says the time for each: `LIVE: <commit> after 11 s, 676 s after its merge`.
 
 ## What it needs
 
