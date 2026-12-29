@@ -292,22 +292,64 @@ fn a_password_too_short_is_said_before_anything_is_asked() {
     assert!(calls(&asked).is_empty());
 }
 
+/// A saved network with a password and choices of its own.
+fn attic() -> Settings {
+    let mut s = new_connection("Attic", "right-one", "WPA2", false).unwrap();
+    let c = s.get_mut("connection").unwrap();
+    for (key, v) in [
+        ("uuid", Value::from("0f5c")),
+        ("timestamp", Value::from(17u64)),
+        ("zone", Value::from("home")),
+        ("autoconnect", Value::from(false)),
+    ] {
+        c.insert(key.into(), owned(v).unwrap());
+    }
+    s
+}
+
 #[test]
-fn a_saved_network_is_joined_and_not_saved_twice() {
-    let saved = || Some(new_connection("Attic", "", "", false).unwrap());
-    let (asked, _server, conn) = network_manager(None, saved());
-    join_on(&conn, "Attic", "hunter22", "WPA2", true, &GO).unwrap();
-    // It is hidden now, and has the password.
+fn a_saved_password_goes_only_once_the_new_one_works() {
+    let (asked, _server, conn) = network_manager(Some(REASON_NO_SECRETS), Some(attic()));
+    let e = join_on(&conn, "Attic", "wrong-one", "WPA2", false, &GO).unwrap_err();
+    assert_eq!(e, "Wrong password");
+    // The saved one is not touched.
+    assert_eq!(calls(&asked), ["add", "delete new"]);
+    let persist = asked.lock().unwrap().persist.clone();
+    assert_eq!(persist.as_deref(), Some("volatile"));
+
+    let (asked, _server, conn) = network_manager(None, Some(attic()));
+    join_on(&conn, "Attic", "newer-one", "WPA2", true, &GO).unwrap();
+    assert_eq!(calls(&asked), ["add", "keep new 1", "delete saved"]);
     let s = sent(&asked);
     assert!(is_hidden(&s));
-    assert_eq!(text(&s, SECURITY, "psk").as_deref(), Some("hunter22"));
-    let activate = format!("activate {SAVED}");
-    assert_eq!(calls(&asked), ["update saved", &activate]);
+    assert_eq!(text(&s, SECURITY, "psk").as_deref(), Some("newer-one"));
+    // Its choices come along; what tells two connections apart does not.
+    let c = &s["connection"];
+    assert_eq!(text(&s, "connection", "zone").as_deref(), Some("home"));
+    assert_eq!(c["autoconnect"].downcast_ref::<bool>(), Ok(false));
+    assert!(!c.contains_key("uuid") && !c.contains_key("timestamp"));
+}
 
-    // Nothing new to say: only joined.
-    let (asked, _server, conn) = network_manager(None, saved());
+#[test]
+fn a_saved_password_outlives_a_join_given_up() {
+    let (asked, _server, conn) = network_manager(None, Some(attic()));
+    let given_up = AtomicBool::new(true);
+    assert!(join_on(&conn, "Attic", "wrong-one", "WPA2", false, &given_up).is_err());
+    assert!(calls(&asked).is_empty());
+}
+
+#[test]
+fn a_saved_network_is_joined_as_it_is_without_a_new_password() {
+    let activate = format!("activate {SAVED}");
+    let (asked, _server, conn) = network_manager(None, Some(attic()));
     join_on(&conn, "Attic", "", "", false, &GO).unwrap();
-    assert_eq!(calls(&asked), [activate]);
+    assert_eq!(calls(&asked), [activate.as_str()]);
+
+    // It no longer broadcasts its name.
+    let (asked, _server, conn) = network_manager(None, Some(attic()));
+    join_on(&conn, "Attic", "", "", true, &GO).unwrap();
+    assert!(is_hidden(&sent(&asked)));
+    assert_eq!(calls(&asked), ["update saved", &activate]);
 }
 
 #[test]
