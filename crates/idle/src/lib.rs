@@ -173,9 +173,6 @@ impl World for Machine {
     fn on_battery(&self) -> bool {
         on_battery()
     }
-    fn on_ac(&self) -> bool {
-        on_ac()
-    }
     fn no_lock(&self) -> bool {
         posture_system::inhibit::NoLock.armed()
     }
@@ -221,7 +218,7 @@ pub fn run() -> ! {
         std::thread::Builder::new()
             .name("power-source".into())
             .spawn(move || {
-                let mut last = on_ac();
+                let mut last = on_battery();
                 let mut listener = posture_system::uevent::Listener::open()
                     .inspect_err(|e| {
                         log::warn!("idle: no uevent socket ({e}); sampling the charger every 2 s")
@@ -237,7 +234,7 @@ pub fn run() -> ! {
                         }
                         None => std::thread::sleep(Duration::from_secs(2)),
                     }
-                    let now = on_ac();
+                    let now = on_battery();
                     if now != last {
                         last = now;
                         if tx.send(Ev::PowerSource).is_err() {
@@ -419,12 +416,6 @@ pub(crate) fn timed(
 /// (`Supplies::on_battery`).
 fn on_battery() -> bool {
     supplies().on_battery()
-}
-
-/// True when any power supply reports online=1 (AC adapter present).
-/// Mirrors the old `grep -q 1 /sys/class/power_supply/*/online`.
-fn on_ac() -> bool {
-    supplies().on_ac()
 }
 
 /// The supplies now; none when the directory cannot be read.
