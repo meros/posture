@@ -22,6 +22,11 @@
 //! (`posture_system::video_wallpaper`), so a player that starts again after a
 //! crash does it from its first picture, and nothing here has to look.
 //!
+//! The background itself, the wallpaper or black, has one owner,
+//! `posture_system::wallpaper`: this decides when it is black, and the owner
+//! sends black in the place of any picture until this says otherwise. It
+//! hears of it before it sends anything at the start of the shell ([`follow`]).
+//!
 //! A transition cut off by the opposite one turns around where it is: the
 //! curtain from its current opacity, the video from its current speed.
 //!
@@ -39,10 +44,11 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use posture_model::store::SaverWallpaper;
+use posture_model::wallpaper::VideoState;
+use posture_system::wallpaper;
 
 use crate::{saver, wallpaper_curtain, wallpaper_curtain::Curtain};
 
-mod background;
 #[cfg(test)]
 mod tests;
 mod worker;
@@ -100,12 +106,30 @@ fn script() -> Option<Vec<(Target, f64)>> {
     steps
 }
 
-/// Start following, from the panel process, after `saver::follow`. On a machine without a
-/// battery, where no target but playing can ever be wanted, only the speed
-/// is followed.
+/// What is wanted now, by the script or by the battery saver.
+fn target() -> Target {
+    SCRIPTED
+        .with(Cell::get)
+        .unwrap_or_else(|| wanted(saver::wallpaper()))
+}
+
+/// Put the wallpaper on the compositor and start following, from the panel
+/// process, after `saver::follow`. On a machine without a battery, where no
+/// target but playing can ever be wanted, only the speed is followed.
 pub fn follow(app: &gtk4::Application) {
     let script = script();
-    let saver_matters = saver::available() || script.is_some();
+    // From the first moment, as the battery's is at a real start.
+    if let Some((first, _)) = script.as_ref().and_then(|s| s.first()) {
+        SCRIPTED.with(|s| s.set(Some(*first)));
+    }
+    // Black from before counts without a battery too: it has to go.
+    let saver_matters = saver::available() || script.is_some() || wallpaper::is_black();
+    // Before the worker looks at the background.
+    wallpaper::start(match target() {
+        Target::Play => VideoState::Play,
+        Target::Pause => VideoState::Pause,
+        Target::Black => VideoState::Hide,
+    });
     let (tx, rx) = mpsc::channel::<Msg>();
     let (to_gtk, from_worker) = async_channel::unbounded::<ToCurtain>();
     let tell: Box<dyn Fn(ToCurtain) + Send> = Box::new(move |c| {
@@ -147,9 +171,7 @@ pub fn follow(app: &gtk4::Application) {
 
     let apply = Rc::new(move || {
         let restore = posture_model::store::with(|s| s.wallpaper.clone());
-        let target = SCRIPTED
-            .with(Cell::get)
-            .unwrap_or_else(|| wanted(saver::wallpaper()));
+        let target = target();
         let want = Want { target, restore };
         let black = want.target == Target::Black;
         black_wanted.set(black);

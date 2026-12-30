@@ -44,6 +44,15 @@ Its unit takes away the network and limits the memory.
 is chosen by itself gets its first picture as a still (`crates/system/src/video_still.rs`), made by
 `posture-video --first-picture`: only the player opens video files.
 
+**Black on battery.** With the battery saver's wallpaper on "Black" the video is hidden and the
+background behind it is black. The background has one owner, `posture_system::wallpaper`: the shell's
+start, a picked wallpaper, a reload of the compositor's config and `posture settings` all send it from
+there, and while black is wanted it sends black in the picture's place. The file
+`$XDG_RUNTIME_DIR/posture/wallpaper-black` holds that decision for every process. It does not say what the
+screen shows: the compositor cannot be asked, and the file may outlive a restart, a reload and a login.
+So the shell sends the background each time it starts. Only a reload shows the config's own
+picture for a moment, because the compositor draws that before it tells anyone.
+
 **Behind the lock screen** the video plays on where the compositor shows it there, and rests when the
 screen goes off. Poise shows its background layer behind the lock and nothing above it, so in Poise the
 player sits on that layer. In sway it sits on the bottom layer: there the still is a program's, which may

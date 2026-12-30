@@ -12,10 +12,13 @@
 //!
 //! The system default is not guessed and not stored: [`system_default`]
 //! reads the config sway actually loaded and finds the `bg` line, which is
-//! what Reset applies. `apply_saved` replays the pick when the panel starts,
-//! after the config has run. One thing it cannot follow is a `swaymsg
-//! reload`, which re-runs the config's line; the next panel start puts the
-//! pick back.
+//! what Reset applies. [`start`] sends the pick when the panel starts, after
+//! the config has run, and [`replay`] again after a `swaymsg reload`, which
+//! runs the config's line again.
+//!
+//! While the battery saver wants the background black ([`go_black`],
+//! [`leave_black`]), everything here sends black in the picture's place
+//! ([`background`]).
 //!
 //! A still can stand for a video: a file beside it with the same name and a
 //! video extension (`beach.jpg` and `beach.mp4`). Picking that still plays the
@@ -27,9 +30,13 @@
 use std::path::{Path, PathBuf};
 
 use posture_model::store::{self, Wallpaper};
-use posture_model::wallpaper::{command, is_image, parse_bg};
+use posture_model::wallpaper::{VideoState, command, is_image, parse_bg};
 
-use crate::video_wallpaper::{follow, next_turn};
+use crate::video_wallpaper::{follow, is_newest, next_turn, will};
+
+mod background;
+
+use background::Background;
 
 /// The folder whose pictures the Look pane offers. It need not exist; any
 /// other picture is reachable with Browse.
@@ -53,14 +60,9 @@ pub fn candidates() -> Vec<PathBuf> {
 
 // ── Applying ────────────────────────────────────────────────────────────
 
+/// Set `w`, or have it wait behind black. From the panel's main thread.
 pub fn apply(w: &Wallpaper) {
-    if let Some(cmd) = command(w) {
-        posture_base_core::sway::ipc::run_command(&cmd);
-    }
-    let still = w.path.clone();
-    let speed = video_speed();
-    let turn = next_turn();
-    posture_base_core::spawn::spawn_work(move || follow(video_for(&still), speed, turn), |()| ());
+    put(Some(w.clone()));
 }
 
 /// [`apply`] for a process with no main loop (`posture settings`): one
@@ -69,14 +71,65 @@ pub fn apply(w: &Wallpaper) {
 /// from the live settings.
 pub fn apply_blocking(w: &Wallpaper, speed: f64) -> Result<(), String> {
     let cmd = command(w).ok_or("path not sendable")?;
-    let outcomes = posture_base_core::sway::ipc::connect()
-        .and_then(|mut c| c.run_command(&cmd))
-        .map_err(|e| format!("sway ipc: {e}"))?;
+    Background::here().send(Some(&cmd), || true, run)?;
     follow(video_for(&w.path), speed, next_turn());
-    outcomes
-        .into_iter()
-        .find_map(Result::err)
-        .map_or(Ok(()), |e| Err(format!("sway: {e}")))
+    Ok(())
+}
+
+fn run(cmd: &str) -> Result<(), String> {
+    posture_base_core::sway::ipc::run_command_blocking(cmd)
+}
+
+/// Send `pick`, or leave the config's own where there is none, and start the
+/// video it stands for.
+fn put(pick: Option<Wallpaper>) {
+    let speed = video_speed();
+    let turn = next_turn();
+    posture_base_core::spawn::spawn_work(
+        move || {
+            let cmd = pick.as_ref().and_then(command);
+            let sent = Background::here().send(cmd.as_deref(), || is_newest(turn), run);
+            if let Err(e) = sent {
+                log::warn!("wallpaper: {e}");
+            }
+            if let Some(w) = pick.or_else(system_default) {
+                follow(video_for(&w.path), speed, turn);
+            }
+        },
+        |()| (),
+    );
+}
+
+/// Whether the background is to be black, whoever asked for it.
+pub fn is_black() -> bool {
+    Background::here().is_black()
+}
+
+/// The background to black, until [`leave_black`]. Whether it is. Blocking.
+pub fn go_black() -> bool {
+    let background = Background::here();
+    let sent = background.turn(true, None, run);
+    if let Err(e) = &sent {
+        log::warn!("wallpaper: {e}");
+        background.decide(false);
+    }
+    sent.is_ok()
+}
+
+/// The background no longer black: `pick` goes there, or the config's own.
+/// Blocking.
+pub fn leave_black(pick: Option<&Wallpaper>, speed: f64) {
+    let wallpaper = pick.cloned().or_else(system_default);
+    if wallpaper.is_none() {
+        log::warn!("wallpaper: none to put back");
+    }
+    let cmd = wallpaper.as_ref().and_then(command);
+    if let Err(e) = Background::here().turn(false, cmd.as_deref(), run) {
+        log::warn!("wallpaper: {e}");
+    }
+    if let Some(w) = wallpaper {
+        follow(video_for(&w.path), speed, next_turn());
+    }
 }
 
 /// The video `still` stands for: a file beside it with the same name and a
@@ -93,25 +146,22 @@ fn video_speed() -> f64 {
     store::with(|s| s.look().video_speed)
 }
 
-/// Replay the saved pick at panel startup.
-pub fn apply_saved() {
-    if let Some(w) = store::current().wallpaper {
-        log::info!("wallpaper: replaying the saved one");
-        apply(&w);
-    } else {
-        // No pick: sway's config line stands, and only the video it may
-        // stand for is this process's to start.
-        let speed = video_speed();
-        let turn = next_turn();
-        posture_base_core::spawn::spawn_work(
-            move || {
-                if let Some(w) = system_default() {
-                    follow(video_for(&w.path), speed, turn);
-                }
-            },
-            |()| (),
-        );
+/// The wallpaper at panel startup, with `state` what is wanted of it from the
+/// first moment. For [`VideoState::Hide`] the background is black and the
+/// picture is never sent. A black from before that is no longer wanted stays
+/// until [`leave_black`].
+pub fn start(state: VideoState) {
+    will(state);
+    if state == VideoState::Hide {
+        Background::here().decide(true);
     }
+    replay();
+}
+
+/// Send the background again: the saved pick, or black.
+pub fn replay() {
+    log::info!("wallpaper: replaying the saved one");
+    put(store::current().wallpaper);
 }
 
 /// What the config sway loaded says the wallpaper is: the `bg` under
