@@ -505,3 +505,133 @@ fn the_open_page_is_the_selected_one() {
         }
     });
 }
+
+fn window(id: &str) -> Rc<crate::window::SettingsWindow> {
+    let app = gtk4::Application::builder()
+        .application_id(id)
+        .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    let _ = app.register(gtk4::gio::Cancellable::NONE);
+    crate::window::SettingsWindow::new(&app)
+}
+
+/// The button that says `words`, in `root`.
+fn button(root: &impl IsA<gtk4::Widget>, words: &str) -> gtk4::Button {
+    posture_ui::ui::a11y::controls(root)
+        .into_iter()
+        .filter_map(|w| w.downcast::<gtk4::Button>().ok())
+        .find(|b| b.label().as_deref() == Some(words))
+        .unwrap_or_else(|| panic!("no button {words:?}"))
+}
+
+fn focus(window: &gtk4::Window) -> Option<gtk4::Widget> {
+    gtk4::prelude::GtkWindowExt::focus(window)
+}
+
+/// The form, the search, and settings themselves.
+/// (`posture_ui::ui::escape` tests a menu.)
+#[test]
+fn escape_closes_the_innermost_thing_first() {
+    use posture_ui::gtk_test::{run, settle};
+    run("escape in settings", || {
+        let settings = window("dev.posture.test.escape");
+        settings.open(Open::Pane("input"));
+        settle(400);
+        let page = settings.section().stack.child_by_name("input").unwrap();
+        let add = button(&page, "Add layout");
+        add.emit_clicked();
+        settle(50);
+        assert_eq!(add.label().as_deref(), Some("Done"));
+        assert_ne!(focus(settings.window()), Some(add.clone().upcast()));
+        settings.section().search_text("scroll");
+
+        settings.escape();
+        assert_eq!(add.label().as_deref(), Some("Add layout"), "the form");
+        assert_eq!(focus(settings.window()), Some(add.upcast()));
+        assert_eq!(settings.section().search.text(), "scroll");
+        settings.escape();
+        assert_eq!(settings.section().search.text(), "", "the search");
+        assert!(settings.is_shown());
+
+        settings.escape();
+        assert!(!settings.is_shown());
+    });
+}
+
+/// The arrows pass a page without opening it; Enter, a click and Tab do not
+/// wait.
+#[test]
+fn a_page_opens_when_the_arrows_rest_on_it() {
+    use posture_ui::gtk_test::{run, settle};
+    run("pages at rest", || {
+        let section = SettingsSection::new();
+        section.show("look");
+        let row = |name: &str| {
+            let (_, row) = section.rows.iter().find(|(n, _)| *n == name).unwrap();
+            row.clone()
+        };
+        let open = || section.stack.visible_child_name().unwrap().to_string();
+        section.nav.select_row(Some(&row("glass")));
+        section.nav.select_row(Some(&row("idle")));
+        assert_eq!(open(), "look");
+        settle(300);
+        assert_eq!(open(), "idle");
+        assert!(section.stack.child_by_name("glass").is_none(), "passed by");
+        section.nav.select_row(Some(&row("bar")));
+        section
+            .nav
+            .emit_by_name::<()>("row-activated", &[&row("bar")]);
+        assert_eq!(open(), "bar");
+    });
+}
+
+/// Settings go away for a dialog and come back on its button, however it
+/// ended; not when somebody opened them in the meantime.
+#[test]
+fn settings_step_aside_and_come_back() {
+    use posture_settings_kit::away::{Back, run as run_program, step_aside};
+    use posture_ui::gtk_test::{run, settle, wait_until};
+    use std::cell::{Cell, RefCell};
+    run("settings step aside", || {
+        let settings = window("dev.posture.test.away");
+        settings.open(Open::Pane("input"));
+        settle(400);
+        let page = settings.section().stack.child_by_name("input").unwrap();
+        let from = button(&page, "Add layout");
+        let held: Rc<RefCell<Option<Back>>> = Rc::default();
+        let aside = || {
+            let h = held.clone();
+            step_aside(&from, move |back| {
+                h.replace(Some(back));
+            });
+            wait_until("settings are gone", || held.borrow().is_some());
+            assert!(!settings.window().is_visible(), "off the screen first");
+            assert!(settings.is_away());
+        };
+        aside();
+        held.take();
+        wait_until("settings are back", || settings.is_shown());
+        assert_eq!(focus(settings.window()), Some(from.clone().upcast()));
+        assert!(!settings.is_away());
+
+        aside();
+        settings.open(Open::Pane("bar"));
+        settle(50);
+        settings.hide();
+        settle(300);
+        held.take();
+        settle(100);
+        assert!(!settings.is_shown(), "they were opened and closed by hand");
+
+        settings.open(Open::Pane("input"));
+        settle(300);
+        for (program, ends_well) in [("true", true), ("false", false), ("/nonexistent", false)] {
+            let ended = Rc::new(Cell::new(None));
+            let e = ended.clone();
+            run_program(&from, &[program.as_ref()], move |ok| e.set(Some(ok)));
+            wait_until("the program ended", || ended.get().is_some());
+            assert_eq!(ended.get(), Some(ends_well), "{program}");
+            wait_until("settings are back", || settings.is_shown());
+        }
+    });
+}

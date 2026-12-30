@@ -245,6 +245,15 @@ impl Surfaces {
                 });
             });
         }
+        {
+            let me = self.me.clone();
+            settings.connect_back(move || {
+                let panel = me.upgrade().and_then(|me| me.panel_if_built());
+                if let Some(panel) = panel {
+                    panel.hide();
+                }
+            });
+        }
         settings
     }
 
@@ -283,6 +292,10 @@ impl Surfaces {
         let Some(after) = drop_after(which) else {
             return;
         };
+        self.release_after(which, hide, after);
+    }
+
+    fn release_after(&self, which: Which, hide: u64, after: Duration) {
         let me = self.me.clone();
         glib::timeout_add_local_once(after, move || {
             if let Some(me) = me.upgrade() {
@@ -305,6 +318,11 @@ impl Surfaces {
             Which::Settings => {
                 let shown = self.settings.borrow().as_ref().is_none_or(|s| s.is_shown());
                 if self.settings_hides.get() != hide || shown {
+                    return;
+                }
+                // They wait for a file dialog, and come back.
+                if self.settings_if_built().is_some_and(|s| s.is_away()) {
+                    self.release_after(which, hide, grace());
                     return;
                 }
                 self.settings.borrow_mut().take().map(|s| Box::new(s) as _)

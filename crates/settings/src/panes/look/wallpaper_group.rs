@@ -6,6 +6,7 @@ use gtk4::prelude::*;
 
 use posture_model::store;
 use posture_model::store::{Look, WallpaperMode};
+use posture_settings_kit::away;
 use posture_settings_kit::{
     form,
     form::{dropdown_row, section_box},
@@ -150,13 +151,6 @@ impl WallpaperGroup {
 
 /// Ask for a picture from anywhere, and put it on the screen.
 fn browse(button: &gtk4::Button, state: &Rc<State>) {
-    // The panel is a keyboard-exclusive overlay: a dialog opened
-    // under it could not be typed into or clicked. Hide the panel
-    // first, as the screenshot actions do; `Panel::toggle` heals
-    // the reveal state when it is next opened.
-    if let Some(window) = button.root().and_downcast::<gtk4::Window>() {
-        window.set_visible(false);
-    }
     let filter = gtk4::FileFilter::new();
     filter.add_mime_type("image/*");
     if player().is_some() {
@@ -178,19 +172,5 @@ fn browse(button: &gtk4::Button, state: &Rc<State>) {
         dialog.set_initial_folder(Some(&gio::File::for_path(dir)));
     }
     let state = state.clone();
-    dialog.open(
-        None::<&gtk4::Window>,
-        None::<&gio::Cancellable>,
-        move |result| match result {
-            Ok(file) => {
-                if let Some(path) = file.path() {
-                    state.pick_file(path);
-                }
-            }
-            // Cancelled is the usual outcome and not worth a
-            // line; anything else is.
-            Err(e) if e.matches(gtk4::DialogError::Dismissed) => {}
-            Err(e) => log::warn!("wallpaper: file dialog: {e}"),
-        },
-    );
+    away::choose_file(button, dialog, move |path| state.pick_file(path));
 }

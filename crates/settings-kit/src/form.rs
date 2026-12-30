@@ -460,7 +460,9 @@ pub fn copy_button(
         match gtk4::gdk::Display::default() {
             Some(display) => {
                 display.clipboard().set_text(&text);
-                status.set_text(&says());
+                let says = says();
+                status.set_text(&says);
+                ui::a11y::say(&status, &format!("Copied. {says}"));
             }
             None => log::warn!("settings: no display, cannot reach the clipboard"),
         }

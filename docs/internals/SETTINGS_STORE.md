@@ -234,6 +234,19 @@ while the switch is off (`form::dependent`, `form::set_live`). A group says what
 line, and a row keeps its longer hint in a tooltip. A screen reader hears the row's name, the line under
 it and the hint. Use words anyone knows, not the names of tools.
 
+### Escape, focus, and what is outside
+
+- **Escape** closes the innermost thing that is open: `ui::escape::close_innermost`, for the settings and
+  the launcher. What can be closed (a form, a fold, a button that asks) registers with `ui::escape::on`,
+  and puts the focus back on what opened it. A menu needs nothing.
+- **A list that is built again** keeps the focus with `ui::place::Place`: on the next row, else the one
+  before, else a button that the caller names.
+- **A file dialog, a terminal, another window**: `posture_settings_kit::away`. Settings hides, waits, and
+  comes back on the same button. After ten minutes the closed settings are let go of, and do not come back.
+- **A page opens when the arrows rest on it** for 200 ms, and at once with a click, Enter or Tab. What a
+  page starts when it is built or shown, it does not start for a page that was passed.
+- **A change that only the eye sees** (copied, removed, joined, refused) is said aloud: `ui::a11y::say`.
+
 ### Where text stands
 
 Every pane sets its text on the same lines (`form.rs`, `crates/ui/data/css/15-settings.css`):

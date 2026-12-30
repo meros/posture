@@ -236,19 +236,16 @@ impl DeviceRow {
         // Esc in the fold folds it and puts focus back on its ⌄ (the Esc
         // ladder's second step); an armed Forget takes Esc first.
         {
-            let keys = gtk4::EventControllerKey::new();
             let (set_open, more) = (set_open.clone(), more.downgrade());
-            keys.connect_key_pressed(move |_, key, _, _| {
-                if key != gtk4::gdk::Key::Escape {
-                    return glib::Propagation::Proceed;
+            let line = fold_line.downgrade();
+            ui::escape::on(&fold_line, move || {
+                let open = line.upgrade().is_some_and(|l| ui::escape::is_open(&l));
+                if open {
+                    set_open(false);
+                    more.upgrade().map(|m| m.grab_focus());
                 }
-                set_open(false);
-                if let Some(more) = more.upgrade() {
-                    more.grab_focus();
-                }
-                glib::Propagation::Stop
+                open
             });
-            fold_line.add_controller(keys);
         }
         row.end.append(&more);
         let root = ui::vbox(0);

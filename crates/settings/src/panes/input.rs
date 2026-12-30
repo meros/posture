@@ -12,7 +12,7 @@
 //! Devices are listed so per-device rows can come later; today everything
 //! applies to every device of a type.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gtk4::prelude::*;
@@ -212,6 +212,8 @@ struct State {
     shown: RefCell<Vec<Device>>,
     reported: RefCell<Input>,
     status: gtk4::Label,
+    /// Where the row went whose button was just pressed, for the focus.
+    moved: Cell<Option<usize>>,
     guard: form::Sync,
 }
 
@@ -303,6 +305,19 @@ impl State {
 
     /// One row per layout: its name, its code, and up, down and remove.
     fn fill_layouts(self: &Rc<Self>, codes: &[String]) {
+        // The row with the focus may be the one that goes, or moves.
+        let moved = self.moved.take();
+        let place = ui::place::Place::of(&self.layouts).map(|p| match moved {
+            Some(to) => p.moved_to(to),
+            None => p,
+        });
+        self.draw_layouts(codes);
+        if let Some(place) = place {
+            place.back(Some(self.add.upcast_ref()));
+        }
+    }
+
+    fn draw_layouts(self: &Rc<Self>, codes: &[String]) {
         ui::clear_children(&self.layouts);
         if codes.is_empty() {
             let none = form::note(
@@ -342,6 +357,7 @@ impl State {
                     let to = at.saturating_add_signed(by);
                     if to < codes.len() && at < codes.len() {
                         codes.swap(at, to);
+                        state.moved.set(Some(to));
                         state.set_layouts(codes);
                     }
                 });
@@ -361,13 +377,28 @@ impl State {
                 remove.connect_clicked(move |_| {
                     let mut codes = state.layout_codes();
                     if at < codes.len() && codes.len() > 1 {
-                        codes.remove(at);
+                        let gone = codes.remove(at);
+                        let name = state.catalogue.describe(&gone).unwrap_or(&gone);
+                        ui::a11y::say(&state.layouts, &format!("{name} removed"));
                         state.set_layouts(codes);
                     }
                 });
             }
             row.append(&remove);
             self.layouts.append(&row);
+        }
+    }
+
+    /// Open the picker, or close it with the focus back on its button.
+    fn show_picker(&self, open: bool) {
+        let had_focus = self.picker.focus_child().is_some();
+        self.picker.set_reveal_child(open);
+        self.add.set_label(if open { "Done" } else { "Add layout" });
+        if !open {
+            self.search.set_text("");
+            if had_focus {
+                self.add.grab_focus();
+            }
         }
     }
 
@@ -684,6 +715,7 @@ impl InputPane {
             shown: RefCell::default(),
             reported: RefCell::new(Input::default()),
             status,
+            moved: Cell::new(None),
             guard: form::Sync::default(),
         });
 
@@ -691,14 +723,21 @@ impl InputPane {
             let state = state.clone();
             add.connect_clicked(move |_| {
                 let open = !state.picker.reveals_child();
-                state.picker.set_reveal_child(open);
-                state
-                    .add
-                    .set_label(if open { "Done" } else { "Add layout" });
+                state.show_picker(open);
                 if open {
                     state.fill_hits();
                     state.search.grab_focus();
                 }
+            });
+        }
+        {
+            let state = state.clone();
+            ui::escape::on(&picker, move || {
+                let open = state.picker.reveals_child();
+                if open {
+                    state.show_picker(false);
+                }
+                open
             });
         }
         {
@@ -715,9 +754,7 @@ impl InputPane {
                 if !codes.contains(&code) {
                     codes.push(code);
                 }
-                state.picker.set_reveal_child(false);
-                state.add.set_label("Add layout");
-                state.search.set_text("");
+                state.show_picker(false);
                 state.set_layouts(codes);
             });
         }
@@ -1047,6 +1084,33 @@ pub const SEARCH: &[Entry] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Remove" keeps the focus in the list, and on the row that is next.
+    #[test]
+    fn the_focus_stays_when_a_layout_goes() {
+        posture_ui::gtk_test::run("focus in the layouts", || {
+            let pane = InputPane::new();
+            let window = gtk4::Window::builder().child(&pane.root).build();
+            window.present();
+            let codes = |c: &[&str]| -> Vec<String> { c.iter().map(|c| c.to_string()).collect() };
+            pane.state.fill_layouts(&codes(&["se", "us", "de"]));
+            let remove = |row: usize| {
+                let mut at = pane.state.layouts.first_child();
+                for _ in 0..row {
+                    at = at.and_then(|r| r.next_sibling());
+                }
+                at.and_then(|r| r.last_child()).expect("a remove button")
+            };
+            let focus = || gtk4::prelude::GtkWindowExt::focus(&window);
+            assert!(remove(1).grab_focus());
+            pane.state.fill_layouts(&codes(&["se", "de"]));
+            assert_eq!(focus(), Some(remove(1)));
+            // One is left, and nothing in its row can be pressed.
+            pane.state.fill_layouts(&codes(&["se"]));
+            assert_eq!(focus(), Some(pane.state.add.clone().upcast()));
+            window.destroy();
+        });
+    }
 
     #[test]
     fn an_override_wins_and_the_devices_fill_the_rest() {

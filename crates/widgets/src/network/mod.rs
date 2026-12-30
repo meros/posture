@@ -779,6 +779,11 @@ impl NetworkSection {
             }
             *s.0.joining.borrow_mut() = None;
             s.0.stop.take();
+            let end = match r {
+                NmResult::Failure(msg) => format!("{ssid} not joined: {msg}"),
+                _ => format!("{ssid} joined"),
+            };
+            ui::a11y::say(&s.0.list, &end);
             if let NmResult::Failure(msg) = r {
                 let m = msg.to_lowercase();
                 let needs = m.contains("password") || m.contains("secret");

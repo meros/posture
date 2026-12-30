@@ -70,14 +70,20 @@ pub fn password_entry() -> PasswordEntry {
 /// button) ends here too: the page would search for it, and the form with all
 /// that was typed would be gone.
 pub fn on_escape(form: &impl IsA<gtk4::Widget>, f: Rc<dyn Fn()>) {
+    let fields = form.downgrade();
+    ui::escape::on(form, move || {
+        let open = fields.upgrade().is_some_and(|w| ui::escape::is_open(&w));
+        if open {
+            f();
+        }
+        open
+    });
     let keys = gtk4::EventControllerKey::new();
     keys.connect_key_pressed(move |_, key, _, mods| {
         use gtk4::gdk::ModifierType as M;
         let shortcut = mods.intersects(M::CONTROL_MASK | M::ALT_MASK | M::SUPER_MASK);
         let letter = key.to_unicode().is_some_and(|c| !c.is_control());
-        if key == gtk4::gdk::Key::Escape {
-            f();
-        } else if shortcut || !letter {
+        if shortcut || !letter {
             return gtk4::glib::Propagation::Proceed;
         }
         gtk4::glib::Propagation::Stop
@@ -157,6 +163,22 @@ impl WifiRow {
         pw_note.set_visible(false);
         pw_box.append(&pw_line);
         pw_box.append(&pw_note);
+        {
+            let (fold, entry) = (pw.downgrade(), pw_entry.downgrade());
+            ui::escape::on(&pw_box, move || {
+                let (Some(fold), Some(entry)) = (fold.upgrade(), entry.upgrade()) else {
+                    return false;
+                };
+                let open = fold.reveals_child();
+                if open {
+                    let row = fold.ancestor(ListBoxRow::static_type());
+                    fold.set_reveal_child(false);
+                    entry.set_text("");
+                    row.map(|r| r.grab_focus());
+                }
+                open
+            });
+        }
         pw.set_child(Some(&pw_box));
         body.append(&pw);
 
