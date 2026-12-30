@@ -238,6 +238,8 @@ mod apps;
 mod crossfade;
 mod fade;
 mod inputs;
+#[cfg(test)]
+mod law;
 mod locked;
 mod paint;
 mod parts;
@@ -249,7 +251,7 @@ pub mod wallpaper;
 
 pub use crossfade::ThemeWindow;
 pub use inputs::{Saver, inputs, own_mode, set_solid, theme_file};
-pub use parts::MATERIAL as PART_MATERIAL;
+pub use parts::{MATERIAL as PART_MATERIAL, TITLE_FILL};
 
 /// Put what the battery saver changes over the Look settings, or take it
 /// away; the shell fades to it the way it fades to a mode chosen in the pane

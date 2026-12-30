@@ -23,6 +23,15 @@ const FEATURE: &str = "part_styles";
 /// again for every frame of theirs.
 const LABEL_FILL: f64 = 0.9;
 
+/// How much of the fill behind titles there is at least. They stand on windows of any colour.
+pub const TITLE_FILL: f64 = 0.55;
+
+/// The fill of the glass behind titles.
+fn title_fill(inputs: Inputs) -> (Rgb, f64) {
+    let m = tokens::material(inputs);
+    (m.fill_color, m.fill_alpha.max(TITLE_FILL))
+}
+
 /// The styles, as one message: nothing between `reset` and the last of them is ever drawn.
 ///
 /// - **All parts**: `--fg` and `--fg-muted`, the status colours, the body type.
@@ -30,6 +39,8 @@ const LABEL_FILL: f64 = 0.9;
 ///   is no glass. A notice and a request keep an edge that says what they are.
 /// - **Labels**: a capsule of the raised surface. The key in one is a quiet fill, and that of the
 ///   workspace the user came from is "on".
+/// - **Titles** (tabs, title bars): the text with the fill it stands on, so that no frame has the
+///   text of one look on the fill of another.
 /// - **Buttons**: pills with the fills that controls have on glass.
 pub fn part_styles(inputs: Inputs) -> String {
     let s = tokens::scales(inputs);
@@ -46,6 +57,12 @@ pub fn part_styles(inputs: Inputs) -> String {
         format!("material none; fill {}; line {edge} 1", raised.css())
     } else {
         format!("material {MATERIAL}; line none")
+    };
+    let titles = if inputs.solid {
+        format!("material none; fill {}", raised.css())
+    } else {
+        let (fill, alpha) = title_fill(inputs);
+        format!("fill {}", share(fill, alpha))
     };
     let mut styles = vec![
         (
@@ -77,6 +94,15 @@ pub fn part_styles(inputs: Inputs) -> String {
             ),
         ),
         ("label.search", format!("padding {gutter}; line {edge} 1")),
+        (
+            "title",
+            format!(
+                "text {}; text_soft {}; danger {}; {titles}",
+                fg.css(),
+                share(fg, lv.muted),
+                st.danger.css()
+            ),
+        ),
         (
             "key",
             format!("text {}; fill {}; line none", fg.css(), share(fg, 0.10)),

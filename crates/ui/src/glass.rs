@@ -32,7 +32,7 @@
 //! `liquid_glass enable|disable` is not part of a tuning either, and neither
 //! are `blur_ignore_transparent` or `corner_radius`. The first says whether
 //! there is glass at all ([`System::switch_command`]), which the battery saver
-//! turns off (`glass_fade::off`); the other two belong to
+//! turns off (`glass_fade::show`); the other two belong to
 //! the sway config, where there is one for glass. All three survive a write from here because
 //! `layer_criteria_add` clones a namespace's existing effects before parsing
 //! the new list — which is also why this module may send a partial material
@@ -416,9 +416,6 @@ pub struct Geometry {
     pub thickness: f64,
 }
 
-/// How opaque the tab strip's own fill is at least (glass-config.nix).
-const TAB_STRIP_FILL: f64 = 0.55;
-
 /// `/etc/posture/glass.json`, whole.
 #[derive(Debug, Clone, Deserialize)]
 pub struct System {
@@ -747,8 +744,17 @@ impl System {
                 self.effects(ns, tuning)
                     .map(|effects| format!("layer_effects \"{ns}\" \"{effects}\""))
             })
-            .chain(self.tab_strip(tuning))
-            .chain(self.part(tuning))
+            .chain(Some(self.drawn_by_compositor(tuning)).filter(|c| !c.is_empty()))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
+    /// The glass that the compositor draws itself, under titles and in its
+    /// own cards. It follows the look also while nothing else has glass.
+    pub(crate) fn drawn_by_compositor(&self, tuning: &Tuning) -> String {
+        [self.tab_strip(tuning), self.part(tuning)]
+            .into_iter()
+            .flatten()
             .collect::<Vec<_>>()
             .join("; ")
     }
@@ -777,7 +783,7 @@ impl System {
             let mut strip = tuning.clone();
             strip.material.surface = SurfaceKind::ConvexSquircle;
             strip.material.fill_color = fill;
-            strip.material.fill_alpha = m.fill_alpha.max(TAB_STRIP_FILL);
+            strip.material.fill_alpha = m.fill_alpha.max(crate::theme::TITLE_FILL);
             let bare = System {
                 whole: false,
                 ..self.clone()
@@ -790,7 +796,7 @@ impl System {
             "layer_effects \"tab-strip\" \"liquid_glass_fill_color {fill}; \
              liquid_glass_fill_alpha {:.6}; liquid_glass_absorb {:.6}; \
              liquid_glass_photochromic {:.6}; liquid_glass_frost {:.6}\"",
-            m.fill_alpha.max(TAB_STRIP_FILL),
+            m.fill_alpha.max(crate::theme::TITLE_FILL),
             m.absorb,
             m.photochromic,
             m.frost,
@@ -912,13 +918,10 @@ pub fn clear_override() {
     }
 }
 
-/// Replay the saved override at startup.
+/// Replay the saved override: at startup, and after a `swaymsg reload`.
 ///
-/// The sway config has already put the system material on every namespace by
-/// the time anything here runs, so this is a no-op on a session that has never
-/// been tuned — which is why it is a plain call in `app::run` rather than
-/// something the panel has to remember to do. The same holds after a
-/// `swaymsg reload`, the other caller: the config's material is back on.
+/// Always sends. At startup the compositor may still hold what a Posture
+/// before this one sent, which is not the look now.
 pub fn apply_saved() {
     replay(crate::theme::inputs(), true);
 }
@@ -927,57 +930,21 @@ pub fn apply_saved() {
 /// its material callback when the mode, the contrast or a full tint moved
 /// the material, so the replay matches the stylesheet just loaded instead of
 /// resolving the theme a second time.
-///
-/// Always sends. The compositor holds whatever the last switch sent, not the
-/// config's material, so a switch back to the default look has to send it:
-/// skipping it here is what left light glass under a dark stylesheet.
 pub fn apply_saved_for(inputs: posture_tokens::Inputs) {
     replay(inputs, false);
 }
 
-/// Whether the compositor already shows what a replay would send: only when
-/// it holds the sway config's material (`on_config`), nothing overrides it,
-/// and the look is the one the config ships (dark, standard contrast, no
-/// neutral cast).
-fn config_already_shows(on_config: bool, overridden: bool, inputs: posture_tokens::Inputs) -> bool {
-    on_config
-        && !overridden
-        && inputs.mode == posture_tokens::Mode::Dark
-        && inputs.contrast == posture_tokens::Contrast::Standard
-        && !inputs.tint.casts_neutral()
-}
-
-fn replay(inputs: posture_tokens::Inputs, on_config: bool) {
+/// `again`: something else may have turned the glass on or off since.
+fn replay(inputs: posture_tokens::Inputs, again: bool) {
     let Some(system) = System::load() else {
         return;
     };
-    if inputs.solid {
-        // Opaque cards: glass behind them is work nobody sees.
-        super::glass_fade::off(&system);
-        return;
-    }
-    super::glass_fade::on(&system, on_config);
-    let preview = LIVE_PREVIEW.with(|p| p.borrow().clone());
-    let saved = preview.or_else(load_override);
-    // The system's clarity and frost move the material too, and the sway
-    // config knows neither.
-    let moved = saved.is_some() || system.clarity != 0.0 || system.frost_scale != 1.0;
-    if config_already_shows(on_config && !system.whole, moved, inputs) {
-        // A later mode switch fades from it.
-        super::glass_fade::assume(&system, for_mode(Tuning::system(&system), inputs));
-        return;
-    }
-    let tuning = saved.unwrap_or_else(|| Tuning::system(&system));
-    let resolved = for_mode(tuning, inputs);
-    // In instant-preview mode (Grading Rail / Compare Before), push directly
-    // without the walk over `page`.
-    if crate::theme::is_preview_instant() {
-        super::glass_fade::direct(&system, &resolved);
-    } else {
-        // Over `page`, with the stylesheet (`theme::fade`); at once when this
-        // is the first push of the process.
-        super::glass_fade::send(&system, resolved);
-    }
+    let resolved = for_mode(active_tuning(&system), inputs);
+    // Over `page`, with the stylesheet (`theme::fade`); at once in instant
+    // preview (Grading Rail, Compare Before). Opaque cards have no glass
+    // behind them: that is work nobody sees.
+    let fade = !crate::theme::is_preview_instant();
+    super::glass_fade::show(&system, resolved, !inputs.solid, fade, again);
 }
 
 /// Put the mode's glass on the greeter's own compositor.
@@ -1124,23 +1091,6 @@ mod tests {
     use super::*;
     use crate::preset;
     use crate::shell::Namespace;
-
-    /// A switch back to the default dark look sends the glass: the
-    /// compositor holds the light material the last switch sent. Only a
-    /// compositor fresh from its config may skip it.
-    #[test]
-    fn a_switch_to_dark_sends_the_glass() {
-        let dark = posture_tokens::Inputs::default();
-        assert_eq!(dark.mode, posture_tokens::Mode::Dark);
-        assert!(!config_already_shows(false, false, dark));
-        let light = posture_tokens::Inputs {
-            mode: posture_tokens::Mode::Light,
-            ..dark
-        };
-        assert!(!config_already_shows(true, false, light));
-        assert!(!config_already_shows(true, true, dark));
-        assert!(config_already_shows(true, false, dark));
-    }
 
     fn system() -> System {
         System {
