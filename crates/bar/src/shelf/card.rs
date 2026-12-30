@@ -17,7 +17,7 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use gtk4_layer_shell::{KeyboardMode, Layer, LayerShell as _};
 
-use super::{Covers, Mark, Shelf, corner, narrow, picture_of, place, set_icon, title_of};
+use super::{Covers, Mark, Shelf, corner, narrow, picture_of, place, title_of};
 use crate::popover;
 use posture_base_core::spawn::Timeout;
 use posture_base_core::sway::ipc::run_command;
@@ -393,7 +393,7 @@ impl Card {
         let root = ui::window_tile();
         let icon = gtk4::Image::new();
         icon.set_pixel_size(16);
-        set_icon(&icon, &mark.icon);
+        ui::set_app_icon(&icon, &mark.icon);
         let title = ui::text("", ui::Text::Body, ui::Tone::Fg);
         ui::set_weight(&title, ui::Weight::Strong);
         let detail = ui::text("", ui::Text::Label, ui::Tone::Muted);

@@ -498,6 +498,7 @@ fn open_apps() -> Vec<String> {
     let Ok(tree) = posture_base_core::sway::ipc::connect().and_then(|mut c| c.get_tree()) else {
         return Vec::new();
     };
+    let installed = posture_system::apps::refresh();
     let mut apps: Vec<String> = Vec::new();
     posture_base_core::sway::tree::for_each(&tree, |n, _| {
         let name = n
@@ -507,9 +508,11 @@ fn open_apps() -> Vec<String> {
         if let Some(name) = name
             && n.pid.is_some()
             && !name.starts_with("posture")
-            && !apps.contains(&name)
         {
-            apps.push(name);
+            let (name, _) = posture_system::apps::of(&installed, &name);
+            if !name.is_empty() && !apps.contains(&name) {
+                apps.push(name);
+            }
         }
     });
     apps

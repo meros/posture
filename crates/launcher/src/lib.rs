@@ -41,6 +41,7 @@ use gtk4::prelude::*;
 
 use elephant::{Daemon, SearchResult};
 
+pub use apps::PROVIDER as APP_PROVIDER;
 pub use command_stream::{CommandEvent, CommandStream, StreamKind};
 pub use sources::{Action, Page, Query, Ran};
 pub use windows::{WindowEntry, parse_con_id};

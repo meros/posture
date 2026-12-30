@@ -8,6 +8,7 @@ use gtk4::prelude::*;
 
 use posture_launcher::elephant::SearchResult;
 use posture_settings_kit::search::{Choice, ControlKind, ControlTarget, InlineControl};
+use posture_system::apps;
 use posture_ui::ui::{self, SearchPillTone, Text, Tone};
 
 use crate::grading;
@@ -425,6 +426,7 @@ fn query_open_window_counts() -> Vec<(String, usize)> {
     let Ok(tree) = posture_base_core::sway::ipc::connect().and_then(|mut c| c.get_tree()) else {
         return Vec::new();
     };
+    let installed = apps::refresh();
     let mut map: BTreeMap<String, usize> = BTreeMap::new();
     posture_base_core::sway::tree::for_each(&tree, |n, _| {
         let raw = n.app_id.as_deref().or_else(|| {
@@ -436,14 +438,9 @@ fn query_open_window_counts() -> Vec<(String, usize)> {
             && n.pid.is_some()
             && !raw.starts_with("posture")
         {
-            let tail = raw.rsplit('.').next().unwrap_or(raw).trim();
-            if !tail.is_empty() {
-                let mut chars = tail.chars();
-                let pretty = match chars.next() {
-                    Some(c) => format!("{}{}", c.to_uppercase(), chars.as_str()),
-                    None => tail.to_string(),
-                };
-                *map.entry(pretty).or_insert(0) += 1;
+            let (name, _) = apps::of(&installed, raw.trim());
+            if !name.is_empty() {
+                *map.entry(name).or_insert(0) += 1;
             }
         }
     });

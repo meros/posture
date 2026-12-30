@@ -987,7 +987,8 @@ fn update(pin: &mut Pin, scene: Option<Scene>, show: bool) {
 /// A region pin's label: the app, and where its window is.
 fn region_label(app: &str, workspace: &str) -> String {
     format!(
-        "{app} \u{00b7} {}",
+        "{} \u{00b7} {}",
+        posture_system::apps::name_now(app),
         posture_base_core::sway::workspace::label(workspace)
     )
 }
