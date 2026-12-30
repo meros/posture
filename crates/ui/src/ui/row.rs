@@ -25,6 +25,7 @@ pub fn row(icon: &str, title: &str, subtitle: &str) -> Row {
     let icon_l = gtk4::Label::new(Some(icon));
     icon_l.add_css_class("ui-row-icon");
     icon_l.set_visible(!icon.is_empty());
+    super::a11y::unspoken(&icon_l);
     let texts = vbox(0);
     texts.set_valign(Align::Center);
     texts.set_hexpand(true);

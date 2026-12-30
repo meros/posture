@@ -11,38 +11,40 @@
 //! [`nameless`] is the rule: a test that walks a page with it fails for each
 //! control that can have the focus and has no name.
 
-use gtk4::accessible::{Property, Relation};
+use gtk4::accessible::{Property, Relation, State};
 use gtk4::prelude::*;
 
-/// `control` is called what the label `by` says. A dropdown says what is
-/// picked after it, as the row reads.
+/// `control` is called what the label `by` says. What is picked in a
+/// dropdown, or typed in a field, is read after it.
 pub fn label(control: &impl IsA<gtk4::Widget>, by: &gtk4::Label) {
     let control = control.as_ref();
-    match dropdown_button(control) {
-        // The button inside has the focus, and GTK names it after the value.
-        Some((button, value)) => {
-            for w in [control, &button] {
-                w.update_relation(&[Relation::LabelledBy(&[
-                    by.upcast_ref::<gtk4::Accessible>(),
-                    value.upcast_ref(),
-                ])]);
-            }
-        }
-        // Words that can be selected (a kernel version) are read after it.
-        None if control.is::<gtk4::Label>() => {
-            let both = [by.upcast_ref::<gtk4::Accessible>(), control.upcast_ref()];
-            control.update_relation(&[Relation::LabelledBy(&both)]);
-        }
-        None => control.update_relation(&[Relation::LabelledBy(&[by.upcast_ref()])]),
+    let by = by.upcast_ref::<gtk4::Accessible>();
+    // Words that can be selected (a kernel version) are read after it.
+    if control.is::<gtk4::Label>() {
+        control.update_relation(&[Relation::LabelledBy(&[by, control.upcast_ref()])]);
+        return;
+    }
+    // GTK names a dropdown after its value, which Orca reads in any case.
+    for w in [control, &focus_of(control)] {
+        w.update_relation(&[Relation::LabelledBy(&[by])]);
     }
 }
 
-/// `control` is called `words`, which are not on the screen beside it. Not
-/// for a dropdown, whose value would go unsaid: give that a [`label`].
+/// `control` is called `words`, which are not on the screen beside it.
 pub fn name(control: &impl IsA<gtk4::Widget>, words: &str) {
     debug_assert!(says_something(words), "a name has words: {words:?}");
-    debug_assert!(!control.is::<gtk4::DropDown>(), "give a dropdown a label");
-    control.as_ref().update_property(&[Property::Label(words)]);
+    let control = control.as_ref();
+    for w in [control, &focus_of(control)] {
+        // A label beats a name, and GTK gives a button one that shows only a
+        // glyph (the glyph), and a dropdown (its value).
+        w.reset_relation(gtk4::AccessibleRelation::LabelledBy);
+        w.update_property(&[Property::Label(words)]);
+    }
+}
+
+/// `drawn` is a glyph beside words, or a button's face: nothing to say.
+pub fn unspoken(drawn: &impl IsA<gtk4::Widget>) {
+    drawn.as_ref().update_state(&[State::Hidden(true)]);
 }
 
 /// The label `by` explains `control`: the line under a row's name.
@@ -165,9 +167,11 @@ fn has_name(w: &gtk4::Widget) -> bool {
     let labelled = |w: &gtk4::Widget| {
         gtk4::test_accessible_has_relation(w, gtk4::AccessibleRelation::LabelledBy)
     };
-    if let Some((button, _)) = dropdown_button(w) {
+    let called =
+        |w: &gtk4::Widget| gtk4::test_accessible_has_property(w, gtk4::AccessibleProperty::Label);
+    if let Some(button) = dropdown_button(w) {
         // GTK gives the dropdown itself a relation, to its value.
-        return labelled(&button);
+        return labelled(&button) || called(&button);
     }
     // Words that can be selected.
     if w.is::<gtk4::Label>() {
@@ -175,17 +179,10 @@ fn has_name(w: &gtk4::Widget) -> bool {
     }
     // A button's own words, or a list row's.
     if w.is::<gtk4::Button>() || w.is::<gtk4::ListBoxRow>() || w.is::<gtk4::FlowBoxChild>() {
-        // GTK counts a glyph as words, so a button that shows only one has a
-        // name only when it has a tooltip, which `ui::Face` makes the name.
-        let glyph = w
-            .downcast_ref::<gtk4::Button>()
-            .and_then(|b| b.label())
-            .is_some_and(|l| !says_something(&l));
-        return words_in(w).is_some()
-            || (gtk4::test_accessible_has_property(w, gtk4::AccessibleProperty::Label)
-                && !(glyph && w.tooltip_text().is_none()));
+        // GTK labels a button with the glyph it shows, which beats a name.
+        return words_in(w).is_some() || (called(w) && !labelled(w));
     }
-    gtk4::test_accessible_has_property(w, gtk4::AccessibleProperty::Label) || labelled(w)
+    called(w) || labelled(w)
 }
 
 /// The first words that `w` shows.
@@ -209,17 +206,14 @@ fn says_something(text: &str) -> bool {
     text.chars().any(char::is_alphanumeric)
 }
 
-/// A dropdown's button, which has the focus for it, and the box in the
-/// button that shows what is picked.
-fn dropdown_button(w: &gtk4::Widget) -> Option<(gtk4::Widget, gtk4::Widget)> {
-    let button = w.downcast_ref::<gtk4::DropDown>()?.first_child()?;
-    let value = button.first_child()?.first_child()?;
-    Some((button, value))
+/// A dropdown's button, which has the focus for it.
+fn dropdown_button(w: &gtk4::Widget) -> Option<gtk4::Widget> {
+    w.downcast_ref::<gtk4::DropDown>()?.first_child()
 }
 
 /// The widget that has the focus when `control` has.
 fn focus_of(control: &gtk4::Widget) -> gtk4::Widget {
-    dropdown_button(control).map_or_else(|| control.clone(), |(button, _)| button)
+    dropdown_button(control).unwrap_or_else(|| control.clone())
 }
 
 #[cfg(test)]
@@ -237,6 +231,8 @@ mod tests {
             let dropdown = ui::dropdown(&["Never", "1 min"]);
             let scale = gtk4::Scale::with_range(gtk4::Orientation::Horizontal, 0.0, 1.0, 0.1);
             let glyph = gtk4::Button::with_label("\u{f0349}");
+            // GTK reads the glyph and not this.
+            glyph.update_property(&[Property::Label("Refresh")]);
             for w in [
                 switch.upcast_ref::<gtk4::Widget>(),
                 entry.upcast_ref(),
@@ -248,7 +244,6 @@ mod tests {
                 assert_eq!(nameless(&root).len(), 1, "{:?}", nameless(&root));
                 assert!(nameless(&root)[0].contains("Lock after"));
                 if w.is::<gtk4::Button>() {
-                    w.set_tooltip_text(Some("Refresh"));
                     name(w, "Refresh");
                 } else {
                     label(w, &words);

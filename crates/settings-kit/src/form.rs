@@ -781,13 +781,8 @@ pub fn time_row(
 
     let row = kind_row(label, &clock);
     row.set_tooltip_text(Some(hint));
-    // The row's name, the number, and which of the two it is.
-    if let Some(name) = row.first_child().and_downcast::<gtk4::Label>() {
-        for (part, which) in [(&hour, "Hour"), (&minutes, "Minute")] {
-            ui::a11y::label(part, &name);
-            ui::a11y::describe_in_words(part, which);
-        }
-    }
+    ui::a11y::name(&hour, &format!("{label}, hour"));
+    ui::a11y::name(&minutes, &format!("{label}, minute"));
     (row, hour, minutes, rungs)
 }
 

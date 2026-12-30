@@ -78,6 +78,11 @@ impl Face<'_> {
                 b.set_label(glyph);
                 b.add_css_class("icon");
                 name_by(b, tooltip);
+                // GTK labels the button with each new glyph, which would be
+                // read in the place of its name.
+                b.connect_label_notify(|b| {
+                    b.reset_relation(gtk4::AccessibleRelation::LabelledBy);
+                });
             }
             Face::Icon { child, tooltip } => {
                 b.set_child(Some(child));
