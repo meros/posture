@@ -522,13 +522,14 @@ pub fn run() {
         posture_ambient::saver::follow();
 
         // Put the saved glass override and the saved wallpaper back on the
-        // compositor. The sway config has already applied the system material
+        // compositor, the wallpaper black or stopped while the battery saver
+        // wants that. The sway config has already applied the system material
         // and its own wallpaper by now, so both are no-ops on a session that
         // has never been tuned — which is why they are plain calls rather
         // than something the settings pane has to remember to do the first
         // time it is opened.
         posture_ui::glass::apply_saved();
-        posture_system::wallpaper::apply_saved();
+        posture_ambient::wallpaper_battery::follow(app);
 
         // The wallpaper's hue for `look.tint`. This process is the only one
         // that samples it (`theme::wallpaper::follow_settings`, for why);
@@ -545,9 +546,6 @@ pub fn run() {
         // The night light: this process holds the gamma tables, from the
         // same sun the automatic mode follows.
         posture_ambient::gamma::follow_settings();
-
-        // The wallpaper stops or goes black while the battery saver saves.
-        posture_ambient::wallpaper_battery::follow(app);
 
         // Display profiles: kanshi's job, matched against the outputs the
         // compositor reports and applied in one step (`posture_displays`).
@@ -678,9 +676,10 @@ pub fn run() {
         osd.follow_news(&sway);
         pins.set_sway(sway.clone());
         popups.set_sway(sway.clone());
-        // A `swaymsg reload` puts every layer_effects and the window
-        // borders back to the config, so the glass tuned in the settings pane would last only until
-        // the next one. Put it back each time.
+        // A `swaymsg reload` puts every layer_effects, the window borders and
+        // the wallpaper back to the config, so what was set in the settings
+        // pane would last only until the next one, and a wallpaper that is
+        // black on battery would show. Put it back each time.
         {
             let last = std::cell::Cell::new(0);
             let watched = sway.clone();
@@ -691,6 +690,7 @@ pub fn run() {
                     posture_ui::glass::meet_compositor_again();
                     posture_ui::theme::reapply_borders();
                     posture_displays::on_reload();
+                    posture_system::wallpaper::replay();
                 }
             });
         }

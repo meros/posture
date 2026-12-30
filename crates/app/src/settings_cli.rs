@@ -5,9 +5,11 @@
 //! seed an account without opening the panel. Every reader follows the file
 //! on its own (`store.rs`), so nothing here signals anything.
 //!
-//! `apply` is what `exec_always` in the sway config runs: a `swaymsg reload`
-//! re-runs the config's own `bg` line, and this puts the saved pick back on
-//! top of it.
+//! `apply` sends the saved wallpaper again, for an `exec_always` in the sway
+//! config. The running shell does it by itself after a reload.
+//!
+//! While the battery saver holds the background black, each of them sends
+//! black (`posture_system::wallpaper`), and the shell puts the pick there later.
 //!
 //! Standalone process, no GTK, and routed in `crates/posture/src/main.rs`
 //! before `posture_app::run`,

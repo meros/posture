@@ -106,8 +106,7 @@ Prefixes: `:look`, `:wall`, `:theme`. The wallpaper, the colours, the animations
 to night.
 
 **Wallpaper.** The picture is handed to the compositor and covers every screen. The default is the
-one in your compositor's config. Reloading that config puts its own picture back; to keep yours, add
-`exec_always posture settings apply` to it.
+one in your compositor's config. When you reload that config, Posture puts yours back.
 
 The page offers the pictures in `wallpapers` in your pictures folder (`~/Pictures/wallpapers`), a
 folder you make yourself, and "Browse…" takes one from anywhere.

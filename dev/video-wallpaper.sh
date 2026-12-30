@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The video wallpaper for real: posture, posture-video, a systemd user manager
 # and a headless sway, all of its own, and what is on the screen at each step.
-# Nothing of it reaches the desktop it runs on. About a minute.
+# Nothing of it reaches the desktop it runs on. Some two minutes.
 #
 #   dev/video-wallpaper.sh [--bin PATH] [--keep DIR]    # --keep: the shots
 #   PSTR_GPU=1 dev/video-wallpaper.sh                   # and what it costs
@@ -52,9 +52,11 @@ until_is() {
   for _ in $(seq 60); do got="$("$@")"; [ "$got" = "$want" ] && break; sleep 0.2; done
   echo "$got"
 }
-# The colour near the top of the screen, away from the bar.
+# The colour near the top of the screen, away from the bar; with ON, in the
+# last corner of that screen.
 colour() {
-  "$GRIM_BIN" -g "200,100 8x8" -t ppm "$W/shots/now.ppm" 2>/dev/null
+  if [ -n "${ON:-}" ]; then "$GRIM_BIN" -o "$ON" -t ppm "$W/shots/now.ppm"
+  else "$GRIM_BIN" -g "200,100 8x8" -t ppm "$W/shots/now.ppm"; fi 2>/dev/null
   tail -c 3 "$W/shots/now.ppm" | od -An -tu1 | awk '
     { r = $1; g = $2; b = $3 }
     r < 12 && g < 12 && b < 12 { print "black"; exit }
@@ -72,6 +74,10 @@ sleeps() { cat /proc/"$(unit MainPID)"/task/*/status | awk '/^voluntary/ { n += 
 crash() { [ "${1:-0}" -gt 1 ] && kill -SEGV "$1"; }
 panel() { env "$@" "$BIN" >>"$W/panel.log" 2>&1 & PANEL=$!; }
 unpanel() { kill "$PANEL"; wait "$PANEL" 2>/dev/null; }
+# A command for the background that names a picture, since line $1 of the
+# compositor's log: a picture shown for one frame is one too many.
+pictures() { tail -n "+$(($1 + 1))" "$W/sway.log" | grep -c 'output \* bg "'; }
+lines() { wc -l < "$W/sway.log"; }
 
 manager="$(dirname "$(readlink -f "$(command -v systemctl)")")/../lib/systemd/systemd"
 # It knows no unit but these: with the usual folders it would start the
@@ -154,12 +160,69 @@ ok "$(until_is black colour)" black "it goes black on battery"
 ok "$(until_is hide says state)" hide "and off the screen"
 keep black
 ok "$(until_is blue colour)" blue "it comes back on mains"
+[ "$(pictures 0)" -gt 0 ]; ok $? 0 "a picture sent is seen in the compositor's log"
+unpanel
+
+echo "Restarted while black"
+panel POSTURE_WALLPAPER_SCRIPT="black:99"
+sleep 1
+kill -KILL "$PANEL"; wait "$PANEL" 2>/dev/null
+panel POSTURE_WALLPAPER_SCRIPT="black:99"
+ok "$(until_is black colour)" black "stopped in the middle of the fade, it goes black"
+ok "$(until_is hide says state)" hide "and the video goes"
+unpanel
+from="$(lines)"
+panel POSTURE_WALLPAPER_SCRIPT="black:99"
+sleep 5
+ok "$(colour)" black "a restarted shell leaves it black"
+keep black-restarted
+ok "$(pictures "$from")" 0 "pictures sent meanwhile"
+"$BIN" settings apply
+"$BIN" settings set wallpaper.path "$W/plain.png"
+"$BIN" settings set wallpaper.path "$name.png"
+sleep 2
+ok "$(colour)" black "and so do the settings from a terminal"
+ok "$(until_is hide says state)" hide "with the video off the screen"
+ok "$(pictures "$from")" 0 "pictures sent meanwhile"
+swaymsg create_output >/dev/null
+sleep 2
+ok "$(ON=HEADLESS-2 colour)" black "a new screen is black"
+swaymsg output HEADLESS-2 unplug >/dev/null
+swaymsg reload >/dev/null
+sleep 3
+ok "$(colour)" black "it is black again after a reload of the config"
+unpanel
+# What a new login while black finds: the runtime directory may still have
+# the files of the one before, the compositor shows its config's own picture,
+# and no video plays.
+systemctl --user stop "$UNIT"
+swaymsg reload >/dev/null
+sleep 1
+ok "$(colour)" green "a new login starts with the config's own"
+from="$(lines)"
+panel POSTURE_WALLPAPER_SCRIPT="black:99"
+ok "$(until_is black colour)" black "and goes black"
+sleep 4
+ok "$(colour) $(says state) $(says shown)" "black hide 0" "with no picture of the video before it"
+ok "$(pictures "$from")" 0 "pictures sent meanwhile"
+unpanel
+panel
+ok "$(until_is blue colour)" blue "restarted on mains, the video comes back"
+ok "$(until_is play says state)" play "and plays"
+swaymsg reload >/dev/null
+sleep 3
+ok "$(colour)" blue "a reload leaves the video there"
 unpanel
 
 panel POSTURE_WALLPAPER_SCRIPT="pause:99"
 ok "$(until_is pause says state)" pause "it is held on battery"
 ok "$(until_is false says decoding)" false "its decoder goes"
 ok "$(colour)" blue "and its picture stays"
+shown="$(says shown)"
+unpanel
+panel POSTURE_WALLPAPER_SCRIPT="pause:99"
+sleep 4
+ok "$(says state) $(says shown)" "pause $shown" "a restarted shell does not move it"
 before="$(sleeps)"; sleep 5
 ok "$(($(sleeps) - before))" 0 "it does not wake once in five seconds"
 crash "$(unit MainPID)"

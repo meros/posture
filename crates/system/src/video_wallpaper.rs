@@ -47,7 +47,7 @@ pub fn player() -> Option<PathBuf> {
 
 /// The runtime directory's `posture`, or glib's answer without one (the
 /// cache directory).
-fn dir() -> PathBuf {
+pub(crate) fn dir() -> PathBuf {
     posture_base_core::paths::runtime_dir()
         .or_else(posture_base_core::paths::cache_dir)
         .unwrap_or_else(glib::user_runtime_dir)
@@ -263,6 +263,12 @@ fn write(start: &VideoStart, old: &str) -> bool {
     done.is_ok()
 }
 
+/// What a video that starts from now on does, until [`set_state`]. One that
+/// runs is not told: how it gets there is for whoever eases it.
+pub(crate) fn will(state: VideoState) {
+    *held(&STATE) = Some(state);
+}
+
 /// Make the video play, stop or go, now and whenever its player starts again.
 /// Its state when it has heard; `None` when there is no video. Blocking.
 pub fn set_state(state: VideoState) -> Option<Status> {
@@ -292,6 +298,11 @@ pub fn next_turn() -> u64 {
     TURN.fetch_add(1, Ordering::Relaxed) + 1
 }
 
+/// Whether no wallpaper was applied after the one of `turn`.
+pub(crate) fn is_newest(turn: u64) -> bool {
+    turn == TURN.load(Ordering::Relaxed)
+}
+
 /// Play `video`, or stop the one playing. One already playing the same file
 /// is left alone, so replaying a pick (panel start, `settings apply` on
 /// reload, the battery saver putting the wallpaper back) does not restart it.
@@ -306,7 +317,7 @@ pub fn follow(video: Option<PathBuf>, speed: f64, turn: u64) {
     }
     let state = *held(&STATE);
     let _held = held(&ONE_AT_A_TIME);
-    if turn != TURN.load(Ordering::Relaxed) {
+    if !is_newest(turn) {
         return;
     }
     let active = match unit().show(&["ActiveState"]) {
@@ -333,7 +344,14 @@ pub fn follow(video: Option<PathBuf>, speed: f64, turn: u64) {
     let start = VideoStart {
         video,
         speed,
-        state: state.or(old.map(|o| o.state)).unwrap_or_default(),
+        state: state.or(old.map(|o| o.state)).unwrap_or_else(|| {
+            // `posture settings` with the first video while it is black.
+            if crate::wallpaper::is_black() {
+                VideoState::Hide
+            } else {
+                VideoState::Play
+            }
+        }),
     };
     if plays && same {
         write(&start, &text);

@@ -2,7 +2,7 @@
 //! that only writes down what it is told. dev/video-wallpaper.sh is the same
 //! on a real one.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::mpsc;
 
@@ -17,6 +17,7 @@ use super::{Target, wallpaper_curtain::Cmd};
 struct Told {
     steps: RefCell<Vec<String>>,
     video: RefCell<Option<(VideoState, u64)>>,
+    black: Cell<bool>,
 }
 
 impl Told {
@@ -47,12 +48,16 @@ impl Desktop for Rc<Told> {
     fn speed(&self, speed: f64) {
         self.note(format!("speed {speed}"));
     }
-    fn blackout(&self) -> bool {
+    fn black(&self) -> bool {
+        self.black.get()
+    }
+    fn blackout(&self) {
         self.note("black background");
-        true
+        self.black.set(true);
     }
     fn restore(&self, _: Option<&Wallpaper>, _: f64) {
         self.note("wallpaper back");
+        self.black.set(false);
     }
 }
 
@@ -67,6 +72,7 @@ struct Rig {
 fn rig(video: Option<VideoState>, black: bool, answers: bool) -> Rig {
     let told = Rc::new(Told {
         video: RefCell::new(video.map(|v| (v, 1))),
+        black: Cell::new(black),
         ..Told::default()
     });
     let (tx, rx) = mpsc::channel();
@@ -78,7 +84,7 @@ fn rig(video: Option<VideoState>, black: bool, answers: bool) -> Rig {
             ack.send(Msg::Covered(n)).unwrap();
         }
     });
-    let worker = Worker::new(told.clone(), rx, tell, black);
+    let worker = Worker::new(told.clone(), rx, tell);
     Rig {
         told,
         tx,
@@ -146,10 +152,11 @@ fn a_pause_is_the_players_own_business() {
     assert_eq!(r.curtain(), [Cmd::Out, Cmd::Out]);
 }
 
+/// The background's owner sends black in the place of a wallpaper picked
+/// meanwhile, so there is nothing to put right here.
 #[test]
-fn a_wallpaper_picked_while_black_does_not_show() {
-    let mut r = rig(None, false, true);
-    assert_eq!(r.go(Target::Black), Ok(()));
+fn a_wallpaper_picked_while_black_changes_nothing_here() {
+    let mut r = rig(Some(VideoState::Hide), true, true);
     let picked = Want {
         restore: Some(Wallpaper {
             path: "/w/b.png".into(),
@@ -158,7 +165,17 @@ fn a_wallpaper_picked_while_black_does_not_show() {
         ..want(Target::Black)
     };
     assert_eq!(r.worker.go(&picked), Ok(()));
-    assert_eq!(r.steps(), ["black background", "black background"]);
+    assert!(r.steps().is_empty() && r.curtain().is_empty());
+}
+
+/// Restarted in the middle of the fade to black: the background is black
+/// already, and the video still covers it.
+#[test]
+fn a_restart_in_the_fade_takes_the_video_away() {
+    let mut r = rig(Some(VideoState::Play), true, true);
+    assert_eq!(r.go(Target::Black), Ok(()));
+    assert_eq!(r.steps().last().unwrap(), "hide");
+    assert_eq!(r.curtain(), [Cmd::In, Cmd::Lift]);
 }
 
 /// Unplugged and plugged in again while the curtain comes up: the video never

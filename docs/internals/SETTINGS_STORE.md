@@ -85,7 +85,7 @@ failing, so read what a worker needs before you start it.
 |---|---|---|
 | `bar`, `pins` | The bar and the pins | Observers in the shell |
 | `look` | Every process that draws | See [below](#look-and-tint) |
-| `wallpaper` | The compositor | One `output * bg` command. `wallpaper::apply_saved` repeats it when the shell starts, `posture settings apply` after a config reload |
+| `wallpaper` | The compositor | One `output * bg` command. `wallpaper::start` and `replay` repeat it when the shell starts and after a config reload, `posture settings apply` by hand; black in its place while the battery saver wants that |
 | `daylight` | `theme::sun` | See [below](#day-night-and-the-night-light) |
 | `battery_saver` | `ambient::saver` | See [below](#the-battery-saver) |
 | `night_light` | `crates/ambient` | Holds the gamma tables over `zwlr_gamma_control_v1` |

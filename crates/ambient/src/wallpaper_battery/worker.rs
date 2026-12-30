@@ -8,11 +8,11 @@ use std::time::{Duration, Instant};
 use posture_model::store::Wallpaper;
 use posture_model::wallpaper::VideoState;
 use posture_system::video_wallpaper::{Status, set_speed, set_state, status};
+use posture_system::wallpaper::{go_black, is_black, leave_black};
 
 use crate::wallpaper_curtain::Cmd as Curtain;
 
 use super::Target;
-use super::background::{black_marker, blackout, restore};
 
 /// How long the compositor gets to put the black background on the screen
 /// before the curtain over it goes. It may fade from the picture to the
@@ -76,8 +76,10 @@ pub(super) trait Desktop {
     fn video(&self, state: VideoState) -> Option<Status>;
     fn status(&self) -> Option<Status>;
     fn speed(&self, speed: f64);
-    /// The background to black; whether it is.
-    fn blackout(&self) -> bool;
+    /// Whether the background is to be black. Its owner says so and sees to
+    /// it (`posture_system::wallpaper`); nothing here keeps a second answer.
+    fn black(&self) -> bool;
+    fn blackout(&self);
     fn restore(&self, pick: Option<&Wallpaper>, speed: f64);
 }
 
@@ -93,11 +95,14 @@ impl Desktop for Session {
     fn speed(&self, speed: f64) {
         set_speed(speed);
     }
-    fn blackout(&self) -> bool {
-        blackout()
+    fn black(&self) -> bool {
+        is_black()
+    }
+    fn blackout(&self) {
+        go_black();
     }
     fn restore(&self, pick: Option<&Wallpaper>, speed: f64) {
-        restore(pick, speed);
+        leave_black(pick, speed);
     }
 }
 
@@ -105,12 +110,6 @@ pub(super) struct Worker<D> {
     pub(super) desktop: D,
     pub(super) rx: Receiver<Msg>,
     pub(super) curtain: Box<dyn Fn(ToCurtain) + Send>,
-    /// Sway's background is the compositor's, and sway cannot be asked what
-    /// it shows: whether this service made it black is kept here and in
-    /// [`black_marker`]. The file is what a panel restarted while black (an
-    /// update restarts it) starts from; without it the new process never put
-    /// the wallpaper back.
-    pub(super) bg_black: bool,
     /// The curtain was last told to come up (in or cover), not to go.
     pub(super) up: bool,
     /// The number of the last curtain asked for.
@@ -119,8 +118,6 @@ pub(super) struct Worker<D> {
     pub(super) covered: Cell<u64>,
     /// `look.video_speed` as last told.
     pub(super) speed: Cell<f64>,
-    /// What the last transition was to.
-    pub(super) last: Option<Want>,
 }
 
 impl<D: Desktop> Worker<D> {
@@ -128,18 +125,15 @@ impl<D: Desktop> Worker<D> {
         desktop: D,
         rx: Receiver<Msg>,
         curtain: Box<dyn Fn(ToCurtain) + Send>,
-        bg_black: bool,
     ) -> Worker<D> {
         Worker {
             desktop,
             rx,
             curtain,
-            bg_black,
             up: false,
             seq: 0,
             covered: Cell::new(0),
             speed: Cell::new(1.0),
-            last: None,
         }
     }
 
@@ -215,20 +209,17 @@ impl<D: Desktop> Worker<D> {
     }
 
     pub(super) fn go(&mut self, want: &Want) -> Result<(), Stop> {
-        // A wallpaper picked while it is black has just been put there.
-        let picked = (self.last.as_ref()).is_some_and(|l| l.restore != want.restore);
-        self.last = Some(want.clone());
         if want.target == Target::Black {
-            self.go_black(want, picked)
+            self.go_black(want)
         } else {
             self.come_back(want)
         }
     }
 
-    fn go_black(&mut self, want: &Want, picked: bool) -> Result<(), Stop> {
+    fn go_black(&mut self, want: &Want) -> Result<(), Stop> {
         let video = self.desktop.status();
         let covers = video.is_some_and(|s| !s.is(VideoState::Hide));
-        if self.bg_black && !picked && !covers {
+        if self.desktop.black() && !covers {
             if self.up {
                 self.tell(Curtain::Lift);
             }
@@ -238,7 +229,7 @@ impl<D: Desktop> Worker<D> {
         if covers {
             self.cover(want, Curtain::In)?;
         }
-        self.bg_black = self.desktop.blackout();
+        self.desktop.blackout();
         if covers {
             // The black first: what is behind the video shows when it goes.
             self.sleep(want, BLACK)?;
@@ -258,14 +249,13 @@ impl<D: Desktop> Worker<D> {
         };
         let video = self.desktop.status();
         let hidden = video.as_ref().is_some_and(|s| s.is(VideoState::Hide));
-        if self.bg_black || hidden {
+        if self.desktop.black() || hidden {
             log::info!("wallpaper-battery: back from black, to {:?}", want.target);
             if video.is_some() {
                 self.cover(want, Curtain::Cover)?;
             }
             self.desktop
                 .restore(want.restore.as_ref(), self.speed.get());
-            self.bg_black = false;
             // Behind the curtain a player may have started anew.
             if let Some(now) = self.desktop.video(state) {
                 let before = if hidden { now.shown } else { 0 };
@@ -284,7 +274,7 @@ impl<D: Desktop> Worker<D> {
 /// The worker: wanted states in, transitions out, one at a time and the
 /// newest first; and a new speed whenever it comes.
 pub(super) fn worker(rx: Receiver<Msg>, curtain: Box<dyn Fn(ToCurtain) + Send>) {
-    let mut w = Worker::new(Session, rx, curtain, black_marker().exists());
+    let mut w = Worker::new(Session, rx, curtain);
     let mut pending: Option<Want> = None;
     loop {
         while let Ok(msg) = w.rx.try_recv() {
