@@ -152,9 +152,12 @@ class Live(unittest.TestCase):
     def merge(self, subject, main="success", file="docs/x.md", checks="success"):
         """A new commit of main, with what GitHub says about it. The checkout stays behind."""
         at = self.git("rev-parse", "HEAD")
-        self.git("checkout", "-q", "--detach", "origin/main")
+        # Not by the name of the remote: that moves origin/main here too, and the script's fetch at the same
+        # moment then fails.
+        origin = f"{self.t}/origin"
+        self.git("checkout", "-q", "--detach", self.git("--git-dir", origin, "rev-parse", "main"))
         sha = self.commit(subject, file)
-        self.git("push", "-q", "origin", "HEAD:main")
+        self.git("push", "-q", origin, "HEAD:main")
         self.git("checkout", "-q", "main")
         self.assertEqual(self.git("rev-parse", "HEAD"), at)
         self.github(sha, main, checks)
