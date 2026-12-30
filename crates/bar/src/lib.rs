@@ -18,6 +18,7 @@ mod modules;
 mod name_editor;
 mod peek;
 mod pins;
+mod places;
 mod popover;
 mod presence;
 mod shelf;
@@ -39,6 +40,10 @@ use posture_ui::anim;
 use posture_ui::shell::{Namespace, PerMonitor, Surface};
 
 pub use modules::OpenPage;
+
+/// Between the bar and the edges of the screen, matching sway's
+/// `gaps inner 4`.
+const INSET: i32 = 4;
 
 /// One output's bar. Dropping it (its monitor left) destroys the surface.
 struct BarWindow {
@@ -168,9 +173,9 @@ fn build_bar_window(bar: &BarManager, monitor: &gdk::Monitor) -> BarWindow {
         .monitor(Some(monitor))
         .layer(Layer::Top)
         .anchor(&[Edge::Bottom, Edge::Left, Edge::Right])
-        .margin(Edge::Right, 4)
-        .margin(Edge::Bottom, 4)
-        .margin(Edge::Left, 4)
+        .margin(Edge::Right, INSET)
+        .margin(Edge::Bottom, INSET)
+        .margin(Edge::Left, INSET)
         .height(posture_tokens::BAR_HEIGHT as i32)
         .exclusive()
         .card(posture_ui::ui::Card::Thin)
@@ -228,7 +233,9 @@ fn build_bar_window(bar: &BarManager, monitor: &gdk::Monitor) -> BarWindow {
     right.append(&pins::build());
     // Messages come before the tray: Slack hides to the tray with an `Active`
     // item that the tray below never shows.
-    right.append(&messages::build(messages, tray));
+    let chat = messages::build(messages, tray);
+    right.append(&chat);
+    places::follow(&window, monitor, shelf.clone(), (messages, &chat), sway);
     right.append(&tray::build(tray));
     right.append(&hazards::build(sway, audio));
     // Battery + status instruments + clock sit in one unified glass

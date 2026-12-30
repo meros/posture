@@ -146,12 +146,17 @@ impl Messages {
     /// The windows that a mark here shows and hides, by container id: none
     /// while the cluster is off.
     pub fn reached(&self) -> Vec<i64> {
+        self.reached_by().into_iter().map(|(id, _)| id).collect()
+    }
+
+    /// [`Self::reached`], each with the id of its client.
+    pub fn reached_by(&self) -> Vec<(i64, String)> {
         if !posture_model::store::with(|s| s.bar().messages) {
             return Vec::new();
         }
         (self.chips().iter())
             .filter_map(|chip| match chip.presence {
-                Presence::Open { con_id, .. } => Some(con_id),
+                Presence::Open { con_id, .. } => Some((con_id, chip.client.id.to_string())),
                 _ => None,
             })
             .collect()
@@ -291,6 +296,12 @@ pub fn build(model: &Rc<Messages>, _tray: &Rc<TrayService>) -> gtk4::Box {
     cluster(&model.chips, activate)
 }
 
+/// The mark of `client` in `cluster`.
+pub fn mark_of(cluster: &gtk4::Box, client: &str) -> Option<gtk4::Widget> {
+    std::iter::successors(cluster.first_child(), gtk4::Widget::next_sibling)
+        .find(|mark| mark.widget_name() == client)
+}
+
 /// The cluster's widgets, following `chips`.
 fn cluster(chips: &Rc<Observed<Vec<Chip>>>, activate: Activate) -> gtk4::Box {
     let container = ui::hbox(1);
@@ -388,6 +399,8 @@ fn new_mark(container: &gtk4::Box, activate: &Activate, client: &'static Client)
 
     let button = ui::mark(&row, false);
     button.add_css_class("bar-messages-item");
+    // For [`mark_of`].
+    button.set_widget_name(&client.id);
     container.append(&button);
     button.connect_clicked({
         let activate = activate.clone();
