@@ -4,7 +4,8 @@
 //! Both read sway's tree over IPC, so both run on a worker (`run_search`,
 //! `show_windows_of`), never on a keystroke's frame.
 
-use posture_jump::jump::scene::{WindowTarget, window_targets, workspaces_in_order};
+use posture_base_core::sway::put_away;
+use posture_jump::jump::scene::{self, Window, WindowTarget, workspaces_in_order};
 use swayipc::Node;
 
 use crate::elephant::SearchResult;
@@ -12,7 +13,7 @@ use crate::elephant::SearchResult;
 use super::{MAX_WINDOW_ROWS, WINDOW_PROVIDER};
 
 /// Rich open-window metadata for CinemaScope's panoramic deck and 1:1 Spatial
-/// Zoom (backed by `jump::scene::window_targets` / `all_windows`).
+/// Zoom (backed by `jump::scene::window_targets` and `put_away_targets`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WindowEntry {
     pub con_id: i64,
@@ -20,6 +21,7 @@ pub struct WindowEntry {
     pub app_id: String,
     pub app_name: String,
     pub title: String,
+    /// `put_away::WORKSPACE` for one that is out of sight in the scratchpad.
     pub workspace: String,
     pub output: String,
     pub local_rect: (i32, i32, i32, i32),
@@ -46,6 +48,14 @@ impl WindowEntry {
 /// (`"<con_id> <toplevel_id>"`).
 pub fn parse_con_id(identifier: &str) -> Option<i64> {
     identifier.split_whitespace().next()?.parse().ok()
+}
+
+/// Every window there is, with its workspace and title: the ones on a
+/// workspace, then the ones that are put away.
+fn every_window(tree: &Node) -> impl Iterator<Item = (Window, String, String)> {
+    (scene::all_windows(tree).into_iter())
+        .chain(scene::put_away_windows(tree))
+        .filter(|(w, _, _)| w.id.is_some())
 }
 
 /// The windows already open for the best application match, as rows. Their
@@ -81,10 +91,9 @@ fn window_rows(
     let names = app.map(app_names).unwrap_or_default();
     // Going to the window one is in does nothing, and as the first row it
     // would take Enter from the app itself.
-    let front = posture_jump::jump::scene::front_window(tree);
-    let windows: Vec<_> = posture_jump::jump::scene::all_windows(tree)
-        .into_iter()
-        .filter(|(w, _, _)| w.id.is_some() && Some(w.con_id) != front)
+    let front = scene::front_window(tree);
+    let windows: Vec<_> = every_window(tree)
+        .filter(|(w, _, _)| Some(w.con_id) != front)
         .collect();
     // A window whose title has the query in it comes first: that is the one
     // being asked for by name. Then the windows of the app that matched.
@@ -162,11 +171,7 @@ pub(super) fn open_app_ids() -> Vec<String> {
     else {
         return Vec::new();
     };
-    posture_jump::jump::scene::all_windows(&tree)
-        .into_iter()
-        .filter(|(w, _, _)| w.id.is_some())
-        .map(|(w, _, _)| w.app)
-        .collect()
+    every_window(&tree).map(|(w, _, _)| w.app).collect()
 }
 
 /// How many open windows in `open` belong to `app` (for `Tab ▸ N` badges).
@@ -193,14 +198,26 @@ pub(super) fn windows_of_app(app: &SearchResult) -> Vec<SearchResult> {
     else {
         return Vec::new();
     };
-    posture_jump::jump::scene::all_windows(&tree)
-        .into_iter()
-        .filter(|(w, _, _)| w.id.is_some() && names.iter().any(|n| same_app(n, &w.app)))
+    every_window(&tree)
+        .filter(|(w, _, _)| names.iter().any(|n| same_app(n, &w.app)))
         .map(|(w, ws, title)| window_result(&w, &ws, &title, Some(app)))
         .collect()
 }
 
-/// Snapshot of all non-scratchpad workspaces and rich [`WindowEntry`] targets
+/// The workspaces and the windows in `tree`, both with the put-away ones last.
+/// The scratchpad is a workspace here only when one of `wanted` is in it.
+fn deck(tree: &Node, wanted: impl Fn(&WindowTarget) -> bool) -> (Vec<String>, Vec<WindowTarget>) {
+    let mut workspaces = workspaces_in_order(tree);
+    let mut targets = scene::window_targets(tree);
+    targets.extend(scene::put_away_targets(tree));
+    targets.retain(wanted);
+    if targets.iter().any(|t| t.workspace == put_away::WORKSPACE) {
+        workspaces.push(put_away::WORKSPACE.to_string());
+    }
+    (workspaces, targets)
+}
+
+/// Snapshot of the workspaces and rich [`WindowEntry`] targets
 /// for an application (CinemaScope drilldown on `Tab` from a running app row).
 pub(super) fn windows_of_app_entries(app: &SearchResult) -> (Vec<String>, Vec<WindowEntry>) {
     let names = app_names(app);
@@ -213,16 +230,14 @@ pub(super) fn windows_of_app_entries(app: &SearchResult) -> (Vec<String>, Vec<Wi
     else {
         return (Vec::new(), Vec::new());
     };
-    let workspaces = workspaces_in_order(&tree);
-    let entries = window_targets(&tree)
-        .into_iter()
-        .filter(|t| names.iter().any(|n| same_app(n, &t.window.app)))
+    let (workspaces, targets) = deck(&tree, |t| names.iter().any(|n| same_app(n, &t.window.app)));
+    let entries = (targets.into_iter())
         .map(|t| WindowEntry::from_target(t, app.text.clone()))
         .collect();
     (workspaces, entries)
 }
 
-/// Snapshot of all non-scratchpad workspaces and every open Sway window,
+/// Snapshot of the workspaces and every open Sway window,
 /// ordered with title/query matches first and an optional `focus_con_id` moved
 /// to the front (CinemaScope drilldown on a direct window match or global deck).
 pub(super) fn all_window_entries(
@@ -235,9 +250,8 @@ pub(super) fn all_window_entries(
     else {
         return (Vec::new(), Vec::new());
     };
-    let workspaces = workspaces_in_order(&tree);
     let words = title_words(query);
-    let all = window_targets(&tree);
+    let (workspaces, all) = deck(&tree, |_| true);
 
     let mut entries: Vec<WindowEntry> = all
         .into_iter()
@@ -276,20 +290,20 @@ pub(super) fn all_window_entries(
     (workspaces, entries)
 }
 
-fn window_result(
-    w: &posture_jump::jump::scene::Window,
-    ws: &str,
-    title: &str,
-    app: Option<&SearchResult>,
-) -> SearchResult {
+fn window_result(w: &Window, ws: &str, title: &str, app: Option<&SearchResult>) -> SearchResult {
     // Of no installed app: its own word for itself, as its name and as an
     // icon, which a theme may have.
     let name = app.map_or(w.app.as_str(), |a| a.text.as_str());
     let icon = app.map_or(w.app.as_str(), |a| a.icon.as_str());
+    let place = if ws == put_away::WORKSPACE {
+        "put away".to_string()
+    } else {
+        format!("open on workspace {ws}")
+    };
     SearchResult {
         identifier: format!("{} {}", w.con_id, w.id.clone().unwrap_or_default()),
         text: format!("Go to {}", if title.is_empty() { &w.app } else { title }),
-        subtext: format!("{name} \u{00b7} open on workspace {ws}"),
+        subtext: format!("{name} \u{00b7} {place}"),
         icon: icon.to_string(),
         provider: WINDOW_PROVIDER.to_string(),
         score: 0,
@@ -338,6 +352,11 @@ mod tests {
 
     /// Workspace 1 with two foot windows and a browser, `front` focused.
     fn desk(front: i64) -> Node {
+        desk_and_away(front, &[])
+    }
+
+    /// [`desk`], and the windows `away` (id, app, title) in the scratchpad.
+    fn desk_and_away(front: i64, away: &[(i64, &str, &str)]) -> Node {
         let rect = serde_json::json!({"x": 0, "y": 0, "width": 1280, "height": 800});
         let node = |extra: serde_json::Value| {
             let mut n = serde_json::json!({
@@ -371,8 +390,15 @@ mod tests {
         let output = node(serde_json::json!({
             "id": 2, "type": "output", "name": "eDP-1", "focus": [3], "nodes": [ws],
         }));
+        let away: Vec<_> = away.iter().map(|(i, a, t)| window(*i, a, t)).collect();
+        let scratch = node(serde_json::json!({
+            "id": 5, "type": "workspace", "name": "__i3_scratch", "floating_nodes": away,
+        }));
+        let hidden = node(serde_json::json!({
+            "id": 4, "type": "output", "name": "__i3", "nodes": [scratch],
+        }));
         let root = node(serde_json::json!({
-            "id": 1, "type": "root", "name": "root", "focus": [2], "nodes": [output],
+            "id": 1, "type": "root", "name": "root", "focus": [2], "nodes": [hidden, output],
         }));
         serde_json::from_value(root).unwrap()
     }
@@ -397,6 +423,39 @@ mod tests {
         // Neither when it is the title that matches.
         assert_eq!(ids(12, "foot"), [10, 11]);
         assert!(ids(12, "mozilla").iter().all(|id| *id != 12));
+    }
+
+    #[test]
+    fn a_window_that_is_put_away_is_found_after_the_open_ones() {
+        let foot = app("foot.desktop", "foot");
+        let tree = desk_and_away(10, &[(20, "foot", "alice: logs"), (21, "calc", "Sums")]);
+        let said = |query: &str, app: Option<&SearchResult>| -> Vec<(i64, String)> {
+            window_rows(&tree, &title_words(query), app, firefox)
+                .into_iter()
+                .filter_map(|r| Some((parse_con_id(&r.identifier)?, r.subtext)))
+                .collect()
+        };
+        let foots = said("foot", Some(&foot));
+        let ids: Vec<_> = foots.iter().map(|(id, _)| *id).collect();
+        assert_eq!(ids, [12, 11, 20]);
+        assert_eq!(
+            said("sums", None),
+            [(21, "calc \u{00b7} put away".to_string())]
+        );
+    }
+
+    #[test]
+    fn the_scratchpad_is_a_place_in_the_deck_only_with_a_window_in_it() {
+        let tree = desk_and_away(10, &[(20, "foot", "alice: logs")]);
+        let of = |app: &'static str| {
+            let (places, windows) = deck(&tree, move |t| t.window.app == app);
+            let ids: Vec<_> = windows.iter().map(|t| t.window.con_id).collect();
+            (places, ids)
+        };
+        let (places, ids) = of("foot");
+        assert_eq!(places, ["1", put_away::WORKSPACE]);
+        assert_eq!(ids, [10, 11, 20]);
+        assert_eq!(of("org.mozilla.firefox"), (vec!["1".into()], vec![12]));
     }
 
     #[test]
