@@ -4,6 +4,79 @@ use super::actions::{confirm_text, query_mentions_duration};
 use super::keys::{Step, alt_digit, escape_step, typed_char};
 use super::*;
 
+fn fixture_services() -> HelmServices {
+    HelmServices {
+        audio: posture_audio::AudioService::fixture(Default::default()),
+        bluetooth: posture_devices::bluetooth::BluetoothService::fixture(Default::default()),
+        mpris: posture_system::mpris::MprisService::fixture(None),
+        modules: posture_modules::Modules::start(&[]),
+    }
+}
+
+fn fixture_surface() -> posture_ui::shell::Surface {
+    let app = gtk4::Application::builder()
+        .application_id("dev.posture.test.helm")
+        .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    let _ = app.register(gtk4::gio::Cancellable::NONE);
+    posture_ui::shell::Surface::builder(&app, posture_ui::shell::Namespace::Panel)
+        .fill()
+        .over_exclusive_zones()
+        .multi_card()
+        .build()
+}
+
+/// Presses `key` in the field, as the keyboard does.
+fn press(panel: &Panel, key: gtk4::gdk::Key) {
+    use gtk4::glib::translate::IntoGlib;
+    let controllers = panel.launcher.entry().observe_controllers();
+    for c in controllers.snapshot() {
+        if let Ok(c) = c.downcast::<gtk4::EventControllerKey>()
+            && c.propagation_phase() == gtk4::PropagationPhase::Capture
+            && c.emit_by_name::<bool>(
+                "key-pressed",
+                &[&key.into_glib(), &0u32, &gtk4::gdk::ModifierType::empty()],
+            )
+        {
+            return;
+        }
+    }
+}
+
+/// Typing `:glass` shows the list of prefixes, and Enter opens settings from
+/// there; a page of the Helm's own keeps Enter.
+#[test]
+fn enter_on_the_list_of_prefixes_opens_settings() {
+    use gtk4::gdk::Key;
+    use posture_ui::gtk_test::wait_until;
+    posture_ui::gtk_test::run("enter opens settings", || {
+        posture_settings::install_search();
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let on_settings: OnSettings = {
+            let opened = opened.clone();
+            Rc::new(move |open| opened.borrow_mut().push(open))
+        };
+        let store = Rc::new(RefCell::new(NotificationStore::new()));
+        let panel = Panel::new(fixture_surface(), store, &fixture_services(), on_settings);
+        panel.toggle();
+
+        panel.launcher.entry().set_text(":wifi");
+        wait_until("\":wifi\" shows its page", || {
+            panel.pager.page().as_deref() == Some("wifi")
+        });
+        press(&panel, Key::Return);
+        assert!(opened.borrow().is_empty(), "Enter stays on a page");
+
+        panel.launcher.entry().set_text(":glass");
+        wait_until("\":glass\" shows the prefixes", || {
+            panel.cards.phase_ctrl.phase() == Phase::SpatialPage
+                && panel.pager.page().as_deref() != Some("wifi")
+        });
+        press(&panel, Key::Return);
+        assert_eq!(*opened.borrow(), [Open::Pane("glass")]);
+    });
+}
+
 /// The Helm is dropped once it stays closed and built again on the next
 /// open: every page, Triptych rebuild, and SpatialStage slab goes with it,
 /// and every shared service subscription returns to its baseline.
@@ -12,17 +85,7 @@ fn a_dropped_helm_is_freed() {
     use posture_ui::gtk_test::{settle, wait_until};
     posture_ui::gtk_test::run("helm freed", || {
         posture_settings::install_search();
-        let app = gtk4::Application::builder()
-            .application_id("dev.posture.test.helm")
-            .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)
-            .build();
-        let _ = app.register(gtk4::gio::Cancellable::NONE);
-        let services = HelmServices {
-            audio: posture_audio::AudioService::fixture(Default::default()),
-            bluetooth: posture_devices::bluetooth::BluetoothService::fixture(Default::default()),
-            mpris: posture_system::mpris::MprisService::fixture(None),
-            modules: posture_modules::Modules::start(&[]),
-        };
+        let services = fixture_services();
         let store = Rc::new(RefCell::new(NotificationStore::new()));
         let slots = |s: &HelmServices| {
             [
@@ -34,13 +97,7 @@ fn a_dropped_helm_is_freed() {
             ]
         };
         let before = slots(&services);
-        let surface =
-            posture_ui::shell::Surface::builder(&app, posture_ui::shell::Namespace::Panel)
-                .fill()
-                .over_exclusive_zones()
-                .multi_card()
-                .build();
-        let panel = Panel::new(surface, store.clone(), &services, Rc::new(|_| {}));
+        let panel = Panel::new(fixture_surface(), store.clone(), &services, Rc::new(|_| {}));
         panel.toggle();
         assert_eq!(panel.cards.phase_ctrl.phase(), Phase::Rest);
 

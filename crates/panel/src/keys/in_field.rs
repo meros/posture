@@ -57,7 +57,7 @@ impl Keys {
             shift: mods.contains(ModifierType::SHIFT_MASK),
         };
         match self.cards.phase_ctrl.phase() {
-            Phase::SpatialPage => on_page(k, &pager),
+            Phase::SpatialPage => self.on_page(k, entry, &pager),
             Phase::CinemaScope => self.in_cinemascope(k, entry),
             Phase::GradingRail => self.in_grading(k, entry),
             Phase::Monolith => self.in_monolith(k),
@@ -302,21 +302,25 @@ impl Keys {
             _ => Propagation::Proceed,
         }
     }
-}
-
-/// A page: its default control, or into it.
-fn on_page(k: Press, pager: &Pager) -> Propagation {
-    let into_controls = k.key == Key::F6 || (k.key == Key::Down && k.ctrl);
-    match k.key {
-        Key::Return | Key::KP_Enter => {
-            pager.enter_page(true);
-            Propagation::Stop
+    /// A page: its default control, or into it. The list of prefixes is a page
+    /// too, and shows while a settings prefix is typed: Enter opens settings.
+    fn on_page(&self, k: Press, entry: &gtk4::SearchEntry, pager: &Pager) -> Propagation {
+        let into_controls = k.key == Key::F6 || (k.key == Key::Down && k.ctrl);
+        match k.key {
+            Key::Return | Key::KP_Enter => {
+                if let Some(open) = settings_open(resolve(entry.text().trim())) {
+                    (self.on_settings)(open);
+                } else {
+                    pager.enter_page(true);
+                }
+                Propagation::Stop
+            }
+            _ if into_controls || matches!(k.key, Key::Down | Key::Tab) => {
+                pager.enter_page(false);
+                Propagation::Stop
+            }
+            Key::Up | Key::ISO_Left_Tab => Propagation::Stop,
+            _ => Propagation::Proceed,
         }
-        _ if into_controls || matches!(k.key, Key::Down | Key::Tab) => {
-            pager.enter_page(false);
-            Propagation::Stop
-        }
-        Key::Up | Key::ISO_Left_Tab => Propagation::Stop,
-        _ => Propagation::Proceed,
     }
 }
