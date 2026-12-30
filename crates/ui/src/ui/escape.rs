@@ -98,8 +98,10 @@ fn close(w: &gtk4::Widget) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gtk_test::{assert_freed, run, settle};
+    use crate::gtk_test::{assert_freed, run, wait_until};
     use crate::ui;
+    use std::cell::Cell;
+    use std::rc::Rc;
 
     /// A menu in a form, the form, a form that is open beside the focus, and
     /// then nothing.
@@ -129,17 +131,29 @@ mod tests {
                 folds.push(fold);
             }
             window.set_child(Some(&root));
+            // A menu opened before the compositor shows the window is never
+            // answered, and GTK waits for that answer without an end.
+            let shown = Rc::new(Cell::new(false));
+            gtk4::prelude::WidgetExt::realize(&window);
+            let seen = shown.clone();
+            (window.surface().unwrap()).connect_enter_monitor(move |_, _| seen.set(true));
             window.present();
-            settle(100);
+            wait_until("the window is on the screen", || shown.get());
             // Not one that closes by itself: a session without a seat closes
             // those at once.
             let menu = gtk4::Popover::builder().autohide(false).build();
             let inside = ui::button("Inside", ui::Kind::Flat);
             menu.set_child(Some(&inside));
             menu.set_parent(&ui::a11y::controls(&folds[1])[0]);
-            menu.popup();
-            settle(50);
-            inside.grab_focus();
+            // The compositor closes a menu when another window takes the
+            // keyboard, as those of the test programs beside this one do.
+            // It is told in the main loop, which does not run from here on.
+            wait_until("the menu is open with the focus in it", || {
+                if !menu.is_visible() {
+                    menu.popup();
+                }
+                menu.is_visible() && inside.grab_focus()
+            });
             let open = || {
                 (
                     menu.is_visible(),
