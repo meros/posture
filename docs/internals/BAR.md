@@ -60,6 +60,11 @@ has a mark right after the workspaces; an empty scratchpad takes no room (`crate
 - **No window twice.** A chat window that its [message mark](#messages) shows and hides has none here.
 - **Sound** is a speaker in the corner. It is matched by process, so a program that keeps several windows in
   one process, as browsers do, gets none rather than a wrong one.
+- **The window goes to its mark** when it is put away on Poise, and comes out of it. The bar says where the
+  marks are, and where the next one lands, with `poise_put_away_marks` (`crates/bar/src/places.rs`). It
+  looks after a frame that it draws anyway and speaks once the marks stand still, so a bar at rest does
+  nothing. A chat window goes to its message mark. Sway and a Poise without the feature
+  `put_away_marks` hear nothing.
 - **Private windows** (Poise's `poise_private`) show a lock and no title while the screen is shared. When
   the compositor does not answer, all of them do. Titles are never logged.
 
