@@ -177,3 +177,21 @@ jobs:
         env:
           POISE_FLAKE: ${{ needs.poise.outputs.flake }}
       - *pictures
+
+  # Each run on main saves its caches under new names, here and in checks.yml. GitHub has room for
+  # 10 GB, and past that it deletes what was used least lately, which can be one that is needed.
+  caches:
+    name: Old caches go
+    needs: [package, poise]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The only job that may write anything. It builds nothing and runs nothing but the script.
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - *checkout
+      - run: dev/ci-trim-caches.sh 2 '^crates-' '^poise-' '-clippy-Linux-' '-tests-Linux-' '-soak-Linux-'
+        env:
+          GH_TOKEN: ${{ github.token }}
