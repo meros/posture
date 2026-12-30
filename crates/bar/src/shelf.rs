@@ -18,8 +18,10 @@
 mod card;
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::time::Instant;
 
 use gtk4::prelude::*;
 use gtk4::{gdk, glib, graphene::Rect};
@@ -73,10 +75,10 @@ pub struct Shelf {
     reached: Box<dyn Fn() -> Vec<i64>>,
     audio: Rc<AudioService>,
     capture: Rc<CaptureService>,
-    apps: RefCell<Apps>,
-    /// The apps that [`Self::apps`] was read for; it is read again for one
-    /// that is not here, as it may have been installed since.
-    asked: RefCell<HashSet<String>>,
+    apps: RefCell<Arc<Apps>>,
+    /// The windows' apps that were not in [`Self::apps`], and when they were
+    /// asked for: one may have been installed since.
+    asked: RefCell<HashMap<String, Instant>>,
     reading: Cell<bool>,
     marks: Rc<Observed<Vec<Mark>>>,
 }
@@ -151,23 +153,33 @@ impl Shelf {
         self.marks.set_if_changed(marks);
     }
 
-    /// Read the installed apps again when one of `windows` is of an app not
-    /// asked for before. Whether it does.
+    /// Read the installed apps again when one of `windows` is of an app that is
+    /// not among them, and was not a moment ago. Whether it does.
     fn read_apps(self: &Rc<Self>, windows: &[PutAway]) -> bool {
+        let apps = self.apps.borrow().clone();
         let mut asked = self.asked.borrow_mut();
-        let known = asked.len();
-        asked.extend(windows.iter().map(|w| w.app.clone()));
-        let new = asked.len() > known;
-        if new {
-            self.reading.set(true);
-            let this = self.clone();
-            posture_base_core::spawn::spawn_work(apps::installed, move |apps| {
-                this.apps.replace(apps);
-                this.reading.set(false);
-                this.refresh();
-            });
+        asked.retain(|_, at| at.elapsed() < apps::FRESH);
+        let ask: Vec<String> = (windows.iter().map(|w| &w.app))
+            .filter(|app| apps.find(app).is_none() && !asked.contains_key(*app))
+            .cloned()
+            .collect();
+        if ask.is_empty() {
+            return false;
         }
-        new
+        self.reading.set(true);
+        let this = self.clone();
+        let read = move || {
+            let ids: Vec<&str> = ask.iter().map(String::as_str).collect();
+            (apps::for_windows(&ids), ask)
+        };
+        posture_base_core::spawn::spawn_work(read, move |(apps, ask)| {
+            this.apps.replace(apps);
+            let now = Instant::now();
+            (this.asked.borrow_mut()).extend(ask.into_iter().map(|app| (app, now)));
+            this.reading.set(false);
+            this.refresh();
+        });
+        true
     }
 
     fn marks(&self) -> Vec<Mark> {
@@ -299,19 +311,6 @@ fn corner(urgent: bool, heard: bool) -> ui::Corner {
         (true, _) => ui::Corner::Urgent,
         (_, true) => ui::Corner::Sound,
         _ => ui::Corner::None,
-    }
-}
-
-/// The app's icon, or a plain one when the theme has none.
-fn set_icon(image: &gtk4::Image, icon: &str) {
-    let found = gtk4::gio::Icon::for_string(icon).ok().filter(|icon| {
-        !icon.is::<gtk4::gio::ThemedIcon>()
-            || gdk::Display::default()
-                .is_some_and(|d| gtk4::IconTheme::for_display(&d).has_gicon(icon))
-    });
-    match found {
-        Some(icon) => image.set_from_gicon(&icon),
-        None => image.set_icon_name(Some("application-x-executable")),
     }
 }
 
@@ -779,7 +778,7 @@ impl Slot {
             return;
         }
         if (self.shown.borrow().as_ref()).is_none_or(|old| old.icon != mark.icon) {
-            set_icon(&self.icon, &mark.icon);
+            ui::set_app_icon(&self.icon, &mark.icon);
         }
         self.mark.set(
             mark.window.in_sight(),
@@ -882,7 +881,7 @@ mod tests {
             71 => Some(7),
             _ => Some(1),
         };
-        marks(windows, reached, heard, parent, &Apps::new())
+        marks(windows, reached, heard, parent, &Apps::default())
     }
 
     #[test]

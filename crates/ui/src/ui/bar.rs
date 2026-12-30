@@ -161,6 +161,30 @@ pub struct WindowMark {
     sound: gtk4::Image,
 }
 
+/// An app's icon, a name in the theme or a file, if it is there.
+pub fn app_icon(icon: &str) -> Option<gtk4::gio::Icon> {
+    use gtk4::gio;
+    if icon.starts_with('/') {
+        let there = std::path::Path::new(icon).is_file();
+        return there.then(|| gio::FileIcon::new(&gio::File::for_path(icon)).upcast());
+    }
+    let icon = gio::Icon::for_string(icon)
+        .ok()
+        .filter(|_| !icon.is_empty())?;
+    let theme = gtk4::IconTheme::for_display(&gtk4::gdk::Display::default()?);
+    theme.has_gicon(&icon).then_some(icon)
+}
+
+/// Show [`app_icon`], or a plain one when there is none. Whether there is.
+pub fn set_app_icon(image: &gtk4::Image, icon: &str) -> bool {
+    let found = app_icon(icon);
+    match &found {
+        Some(icon) => image.set_from_gicon(icon),
+        None => image.set_icon_name(Some("application-x-executable")),
+    }
+    found.is_some()
+}
+
 /// A [`WindowMark`] with `face` for the window: an icon, or a count that
 /// stands for several.
 pub fn window_mark(face: &impl IsA<gtk4::Widget>) -> WindowMark {

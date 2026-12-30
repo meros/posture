@@ -194,18 +194,19 @@ pub fn run() -> ! {
     // The one before this may have ended while the screen was dim, and its
     // timers are gone: no "input resumed" will come for them.
     outputs.brightness("start", backlight::Light::Restore);
-    // The timers, from the settings file, and the handle to re-arm them.
-    // `saved` is the file; `cfg` is what is in force this minute, which is a
-    // different set inside the night window (`Idle::resolve`). Everything
-    // in `policy` reads `cfg` and never learns that a window exists.
-    let saved = Settings::load().idle();
-    let cfg = saved.resolve(store::local_minute_of_day());
+    // Before the settings are read: a change between the two is seen too.
     {
         let tx = tx.clone();
         posture_base_core::watch::files_on_thread(vec![store::path()], move || {
             let _ = tx.send(Ev::SettingsChanged);
         });
     }
+    // The timers, from the settings file, and the handle to re-arm them.
+    // `saved` is the file; `cfg` is what is in force this minute, which is a
+    // different set inside the night window (`Idle::resolve`). Everything
+    // in `policy` reads `cfg` and never learns that a window exists.
+    let saved = Settings::load().idle();
+    let cfg = saved.resolve(store::local_minute_of_day());
     {
         // Plugging in is not input, so nothing else lights a blanked lock
         // screen when the cable goes in. sysfs raises no inotify event for a

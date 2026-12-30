@@ -5491,6 +5491,10 @@ rec {
             packageId = "posture-model";
           }
           {
+            name = "posture-system";
+            packageId = "posture-system";
+          }
+          {
             name = "posture-tokens";
             packageId = "posture-tokens";
           }
@@ -5604,6 +5608,10 @@ rec {
           {
             name = "posture-settings-kit";
             packageId = "posture-settings-kit";
+          }
+          {
+            name = "posture-system";
+            packageId = "posture-system";
           }
           {
             name = "posture-ui";
@@ -5880,6 +5888,10 @@ rec {
           {
             name = "posture-model";
             packageId = "posture-model";
+          }
+          {
+            name = "posture-system";
+            packageId = "posture-system";
           }
           {
             name = "serde";

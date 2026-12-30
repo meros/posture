@@ -1,17 +1,18 @@
-//! The installed applications, read from their desktop entries: what the
-//! launcher lists and starts with no daemon beside it.
+//! The installed applications (`posture_system::apps`) as the launcher lists
+//! and starts them, with no daemon beside it.
 //!
 //! An entry is named by its desktop file id (`org.gnome.clocks.desktop`),
 //! the name elephant gave it too, so what `frecency.rs` remembers from
 //! before still counts. The list is read on a worker when the launcher opens
-//! ([`refresh`]) and kept for the keystrokes after it.
+//! ([`search`]) and kept for the keystrokes after it.
 //!
 //! An app is started by the compositor (`exec`), not by the panel: it
 //! outlives a panel restart, and gets the session's environment.
 
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+
+use posture_system::apps;
+use posture_system::apps::entries::{Entry as App, Session, is_program};
 
 use crate::elephant::SearchResult;
 use crate::sources::{self, sh_quote};
@@ -20,314 +21,34 @@ use crate::sources::{self, sh_quote};
 /// launch history is keyed by.
 pub const PROVIDER: &str = "desktopapplications";
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct App {
-    pub id: String,
-    pub name: String,
-    generic: String,
-    comment: String,
-    keywords: Vec<String>,
-    icon: String,
-    exec: Vec<String>,
-    dir: String,
-    terminal: bool,
-}
-
-impl App {
-    fn row(&self) -> SearchResult {
-        let subtext = if self.generic.is_empty() {
-            &self.comment
-        } else {
-            &self.generic
-        };
-        SearchResult {
-            identifier: self.id.clone(),
-            text: self.name.clone(),
-            subtext: subtext.clone(),
-            icon: self.icon.clone(),
-            provider: PROVIDER.into(),
-            score: 0,
-            actions: vec!["start".into()],
-        }
-    }
-
-    /// The shell line that starts it. `terminal` is the command a program
-    /// without a window of its own runs under.
-    fn command_line(&self, terminal: &[String]) -> String {
-        let wrap: &[String] = if self.terminal { terminal } else { &[] };
-        let words: Vec<String> = wrap.iter().chain(&self.exec).map(|a| sh_quote(a)).collect();
-        let run = format!("exec {}", words.join(" "));
-        if self.dir.is_empty() {
-            run
-        } else {
-            format!("cd {} && {run}", sh_quote(&self.dir))
-        }
-    }
-}
-
-// ── Reading desktop entries ─────────────────────────────────────────────
-
-/// What of the session decides which entries show, and in which language.
-struct Session {
-    /// The `applications` directories, the most important first.
-    dirs: Vec<PathBuf>,
-    /// `XDG_CURRENT_DESKTOP`'s names.
-    desktops: Vec<String>,
-    /// The locale's suffixes, the most exact first: `sv_SE`, `sv`.
-    locales: Vec<String>,
-    path: Vec<PathBuf>,
-}
-
-impl Session {
-    fn current() -> Session {
-        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-        let home = var("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| posture_base_core::paths::home().map(|h| h.join(".local/share")));
-        // The tests' and the soak's session has the apps it is given, not
-        // the ones of the computer it runs on.
-        let given = std::env::var_os("POSTURE_APP_DIRS")
-            .map(|d| std::env::split_paths(&d).collect::<Vec<_>>());
-        let system = var("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-        let dirs = given.unwrap_or_else(|| {
-            home.into_iter()
-                .chain(std::env::split_paths(&system))
-                .map(|d| d.join("applications"))
-                .collect()
-        });
-        let path = std::env::var_os("PATH").unwrap_or_default();
-        Session {
-            path: program_dirs(std::env::split_paths(&path), &dirs),
-            dirs,
-            desktops: var("XDG_CURRENT_DESKTOP")
-                .map(|d| d.split(':').map(str::to_string).collect())
-                .unwrap_or_default(),
-            locales: var("LC_ALL")
-                .or_else(|| var("LC_MESSAGES"))
-                .or_else(|| var("LANG"))
-                .map(|l| locale_suffixes(&l))
-                .unwrap_or_default(),
-        }
-    }
-}
-
-/// Where an installed program may be: `path`, then the `bin` beside each
-/// `share/applications` in `apps`. The compositor starts the apps, and a
-/// service's PATH can be shorter than its: without the user's own profile
-/// here, `TryExec` hid the apps installed there.
-fn program_dirs(path: impl Iterator<Item = PathBuf>, apps: &[PathBuf]) -> Vec<PathBuf> {
-    let beside = apps
-        .iter()
-        .filter_map(|d| Some(d.parent()?.parent()?.join("bin")));
-    path.chain(beside).collect()
-}
-
-/// `sv_SE.UTF-8@euro` as the suffixes a desktop entry may use, in the
-/// specification's order.
-fn locale_suffixes(locale: &str) -> Vec<String> {
-    let (rest, modifier) = locale.split_once('@').unwrap_or((locale, ""));
-    let base = rest.split('.').next().unwrap_or(rest);
-    if base.is_empty() || base == "C" || base == "POSIX" {
-        return Vec::new();
-    }
-    let lang = base.split('_').next().unwrap_or(base);
-    let mut out = Vec::new();
-    for b in [base, lang] {
-        if !modifier.is_empty() {
-            out.push(format!("{b}@{modifier}"));
-        }
-        out.push(b.to_string());
-    }
-    out.dedup();
-    out
-}
-
-fn is_program(path: &[PathBuf], name: &str) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    let runs = |p: &Path| {
-        p.metadata()
-            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    };
-    if name.contains('/') {
-        runs(Path::new(name))
+/// An app as a row of the launcher.
+fn row(app: &App) -> SearchResult {
+    let subtext = if app.generic.is_empty() {
+        &app.comment
     } else {
-        path.iter().any(|d| runs(&d.join(name)))
-    }
-}
-
-/// Every application the session shows, by name.
-fn scan(session: &Session) -> Vec<App> {
-    // An id in an earlier directory hides the same id in a later one, also
-    // when the earlier entry is itself hidden: that is how a user removes
-    // an app the system has.
-    let mut seen = HashSet::new();
-    let mut apps = Vec::new();
-    for dir in &session.dirs {
-        let mut files = Vec::new();
-        entries_under(dir, "", 0, &mut files);
-        for (id, file) in files {
-            if seen.contains(&id) {
-                continue;
-            }
-            let Ok(text) = std::fs::read_to_string(&file) else {
-                continue;
-            };
-            apps.extend(parse(&text, &id, &file, session));
-            seen.insert(id);
-        }
-    }
-    apps.sort_by_cached_key(|a| (a.name.to_lowercase(), a.id.clone()));
-    apps
-}
-
-/// The desktop files under `dir` and their ids: the path below
-/// `applications`, its slashes as dashes.
-fn entries_under(dir: &Path, prefix: &str, depth: u8, out: &mut Vec<(String, PathBuf)>) {
-    // Deeper than any real tree; a link back up ends here.
-    if depth > 4 {
-        return;
-    }
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
+        &app.generic
     };
-    for e in entries.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let path = e.path();
-        if name.ends_with(".desktop") {
-            out.push((format!("{prefix}{name}"), path));
-        } else if path.is_dir() {
-            entries_under(&path, &format!("{prefix}{name}-"), depth + 1, out);
-        }
+    SearchResult {
+        identifier: app.id.clone(),
+        text: app.name.clone(),
+        subtext: subtext.clone(),
+        icon: app.icon.clone(),
+        provider: PROVIDER.into(),
+        score: 0,
+        actions: vec!["start".into()],
     }
 }
 
-/// One desktop entry, or `None` for one that is not an application this
-/// session shows.
-fn parse(text: &str, id: &str, file: &Path, session: &Session) -> Option<App> {
-    let fields: Vec<(&str, &str)> = text
-        .lines()
-        .map(str::trim)
-        .skip_while(|l| *l != "[Desktop Entry]")
-        .skip(1)
-        .take_while(|l| !l.starts_with('['))
-        .filter(|l| !l.starts_with('#'))
-        .filter_map(|l| l.split_once('='))
-        .map(|(k, v)| (k.trim(), v.trim()))
-        .collect();
-    let get = |key: &str| fields.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
-    let plain = |key: &str| get(key).map(unescape).unwrap_or_default();
-    let local = |key: &str| {
-        session
-            .locales
-            .iter()
-            .find_map(|l| get(&format!("{key}[{l}]")))
-            .or_else(|| get(key))
-            .unwrap_or_default()
-    };
-    let on = |key: &str| get(key) == Some("true");
-    let list = |v: &str| -> Vec<String> {
-        v.split(';')
-            .map(|s| unescape(s.trim()))
-            .filter(|s| !s.is_empty())
-            .collect()
-    };
-    let here = |key: &str| get(key).map(|v| list(v).iter().any(|d| session.desktops.contains(d)));
-
-    if get("Type") != Some("Application") || on("Hidden") || on("NoDisplay") {
-        return None;
-    }
-    if here("OnlyShowIn") == Some(false) || here("NotShowIn") == Some(true) {
-        return None;
-    }
-    let try_exec = plain("TryExec");
-    if !try_exec.is_empty() && !is_program(&session.path, &try_exec) {
-        return None;
-    }
-    let name = unescape(local("Name"));
-    let icon = plain("Icon");
-    let exec = exec_words(&plain("Exec"), &name, &icon, file);
-    if name.is_empty() || exec.is_empty() {
-        return None;
-    }
-    let mut keywords = list(local("Keywords"));
-    // Its untranslated name finds it too.
-    let original = plain("Name");
-    if original != name {
-        keywords.push(original);
-    }
-    Some(App {
-        id: id.to_string(),
-        name,
-        generic: unescape(local("GenericName")),
-        comment: unescape(local("Comment")),
-        keywords,
-        icon,
-        exec,
-        dir: plain("Path"),
-        terminal: on("Terminal"),
-    })
-}
-
-/// A desktop entry string's escapes: `\s \n \t \r \\`. Any other backslash
-/// stays, for `Exec`'s own quoting.
-fn unescape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars();
-    while let Some(c) = chars.next() {
-        if c != '\\' {
-            out.push(c);
-            continue;
-        }
-        match chars.next() {
-            Some('s') => out.push(' '),
-            Some('n') => out.push('\n'),
-            Some('t') => out.push('\t'),
-            Some('r') => out.push('\r'),
-            Some('\\') => out.push('\\'),
-            Some(other) => out.extend(['\\', other]),
-            None => out.push('\\'),
-        }
-    }
-    out
-}
-
-/// An `Exec` line as the words to run, its field codes filled in. There is
-/// no file or address to pass, so those codes go.
-fn exec_words(exec: &str, name: &str, icon: &str, file: &Path) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut chars = exec.chars().peekable();
-    loop {
-        while chars.next_if(|c| c.is_whitespace()).is_some() {}
-        if chars.peek().is_none() {
-            return words;
-        }
-        let mut word = String::new();
-        // `""` is an empty argument; a lone `%U` is none at all.
-        let mut quoted = false;
-        let mut in_quotes = false;
-        while let Some(c) = chars.next_if(|c| in_quotes || !c.is_whitespace()) {
-            match c {
-                '"' => {
-                    quoted = true;
-                    in_quotes = !in_quotes;
-                }
-                '\\' if in_quotes => word.extend(chars.next()),
-                '%' => match chars.next() {
-                    Some('%') => word.push('%'),
-                    Some('c') => word.push_str(name),
-                    Some('k') => word.push_str(&file.to_string_lossy()),
-                    Some('i') if !icon.is_empty() => {
-                        words.push("--icon".into());
-                        word.push_str(icon);
-                    }
-                    _ => {}
-                },
-                c => word.push(c),
-            }
-        }
-        if quoted || !word.is_empty() {
-            words.push(word);
-        }
+/// The shell line that starts it. `terminal` is the command a program without
+/// a window of its own runs under.
+fn command_line(app: &App, terminal: &[String]) -> String {
+    let wrap: &[String] = if app.terminal { terminal } else { &[] };
+    let words: Vec<String> = wrap.iter().chain(&app.exec).map(|a| sh_quote(a)).collect();
+    let run = format!("exec {}", words.join(" "));
+    if app.dir.is_empty() {
+        run
+    } else {
+        format!("cd {} && {run}", sh_quote(&app.dir))
     }
 }
 
@@ -413,7 +134,7 @@ fn find(apps: &[App], query: &str) -> Found {
         hits.retain(|(s, _)| *s >= KIND);
     }
     let (named, described): (Vec<_>, Vec<_>) = hits.into_iter().partition(|(s, _)| *s >= NAMED);
-    let rows = |hits: Vec<(u32, &App)>| hits.into_iter().map(|(_, a)| a.row()).collect();
+    let rows = |hits: Vec<(u32, &App)>| hits.into_iter().map(|(_, a)| row(a)).collect();
     Found {
         named: rows(named),
         described: rows(described),
@@ -426,7 +147,7 @@ fn find(apps: &[App], query: &str) -> Found {
 /// app's ("fo", "chrome" for Google Chrome, but not "foot colours"). `None`
 /// until the apps are read. Compares strings only, for the key's own frame.
 pub(crate) fn namesake(setting: &str, query: &str) -> Option<SearchResult> {
-    namesake_in(&cached()?, setting, query)
+    namesake_in(apps::kept()?.shown(), setting, query)
 }
 
 fn namesake_in(apps: &[App], setting: &str, query: &str) -> Option<SearchResult> {
@@ -442,7 +163,7 @@ fn namesake_in(apps: &[App], setting: &str, query: &str) -> Option<SearchResult>
                 && setting.windows(name.len()).any(|w| w == name)
                 && query.iter().all(|q| name.iter().any(|n| n.starts_with(q)))
         })
-        .map(App::row)
+        .map(row)
 }
 
 /// This many apps before the first of elephant's rows, so a short query
@@ -477,55 +198,42 @@ pub(crate) fn install_for_test(apps: &[(&str, &str)]) {
     let app = |&(id, name): &(&str, &str)| App {
         id: id.into(),
         name: name.into(),
+        shown: true,
         exec: vec!["true".into()],
         ..App::default()
     };
-    *APPS.lock().unwrap() = Some(Arc::new(apps.iter().map(app).collect()));
-}
-
-static APPS: Mutex<Option<Arc<Vec<App>>>> = Mutex::new(None);
-
-fn cached() -> Option<Arc<Vec<App>>> {
-    APPS.lock().unwrap_or_else(|e| e.into_inner()).clone()
-}
-
-/// Read the desktop entries again. Blocking: a file per app.
-fn refresh() -> Arc<Vec<App>> {
-    let apps = Arc::new(scan(&Session::current()));
-    *APPS.lock().unwrap_or_else(|e| e.into_inner()) = Some(apps.clone());
-    apps
+    apps::keep(apps::Apps::new(apps.iter().map(app).collect()));
 }
 
 /// The apps for `query`, from a worker. The empty query is the launcher
 /// opening, so it reads what is installed now.
 pub fn search(query: &str) -> Found {
-    let apps = match cached() {
+    let apps = match apps::kept() {
         Some(apps) if !query.trim().is_empty() => apps,
-        _ => refresh(),
+        _ => apps::refresh(),
     };
-    find(&apps, query)
+    find(apps.shown(), query)
 }
 
-/// The installed app a window with `app_id` is of, as its row. From a
-/// worker, after [`search`].
+/// The installed app a window with `app_id` is of, as its row. From a worker.
 pub(crate) fn of_window(app_id: &str) -> Option<SearchResult> {
-    let apps = cached()?;
-    // Its own name first: a tail (`Code`) can be another app's too.
-    let exact = |a: &&App| {
-        a.id.trim_end_matches(".desktop")
-            .eq_ignore_ascii_case(app_id)
-    };
-    let row = |a: &App| a.row();
-    apps.iter().find(exact).map(row).or_else(|| {
-        apps.iter()
+    let apps = apps::for_windows(&[app_id]);
+    apps.find(app_id).map(row).or_else(|| {
+        (apps.shown().iter())
             .map(row)
-            .find(|r| crate::windows::is_app_of(r, app_id))
+            .find(|r| crate::windows::is_named(r, app_id))
     })
+}
+
+/// Whether the app `id` is the one that a window with `app_id` is of. For the
+/// key's own frame: `false` until the apps are read.
+pub(crate) fn owns_window(id: &str, app_id: &str) -> bool {
+    apps::kept().is_some_and(|apps| apps.find(app_id).is_some_and(|a| a.id == id))
 }
 
 /// Whether the app `id` is known to be gone. False until the list is read.
 pub fn is_gone(id: &str) -> bool {
-    cached().is_some_and(|apps| !apps.iter().any(|a| a.id == id))
+    apps::kept().is_some_and(|apps| !apps.shown().iter().any(|a| a.id == id))
 }
 
 /// Terminals to run a terminal program in when the session names none, with
@@ -568,9 +276,9 @@ fn terminal(path: &[PathBuf], preferred: Option<&str>) -> Vec<String> {
 /// Start the app `id`. Blocking, for a worker.
 pub fn launch(id: &str) -> Result<(), String> {
     let of = |apps: &[App]| apps.iter().find(|a| a.id == id).cloned();
-    let app = cached()
-        .and_then(|apps| of(&apps))
-        .or_else(|| of(&refresh()))
+    let app = apps::kept()
+        .and_then(|apps| of(apps.shown()))
+        .or_else(|| of(apps::refresh().shown()))
         .ok_or_else(|| format!("no application {id}"))?;
     let preferred = std::env::var("TERMINAL").ok();
     let terminal = terminal(&Session::current().path, preferred.as_deref());
@@ -579,27 +287,13 @@ pub fn launch(id: &str) -> Result<(), String> {
     }
     posture_base_core::sway::ipc::run_command_blocking(&sources::exec_line(
         "sh",
-        &app.command_line(&terminal),
+        &command_line(&app, &terminal),
     ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn session() -> Session {
-        Session {
-            dirs: Vec::new(),
-            desktops: vec!["sway".into()],
-            locales: locale_suffixes("sv_SE.UTF-8"),
-            path: Vec::new(),
-        }
-    }
-
-    fn read(body: &str) -> Option<App> {
-        let text = format!("# a comment\n[Desktop Entry]\nType=Application\n{body}");
-        parse(&text, "x.desktop", Path::new("/a/x.desktop"), &session())
-    }
 
     fn app(id: &str, name: &str, generic: &str, keywords: &[&str]) -> App {
         App {
@@ -608,64 +302,9 @@ mod tests {
             generic: generic.into(),
             keywords: keywords.iter().map(|k| k.to_string()).collect(),
             exec: vec![id.into()],
+            shown: true,
             ..App::default()
         }
-    }
-
-    #[test]
-    fn an_entry_reads_its_own_group_in_the_sessions_language() {
-        let a = read(
-            "Name=Files\nName[sv]=Filer\nGenericName=File Manager\nIcon=files\n\
-             Keywords=folder;disk;\nExec=files --new-window %U\n\
-             [Desktop Action new]\nName=New Window\nExec=other\n",
-        )
-        .unwrap();
-        assert_eq!(a.name, "Filer");
-        assert_eq!(a.exec, ["files", "--new-window"]);
-        assert_eq!(a.keywords, ["folder", "disk", "Files"]);
-        let row = a.row();
-        assert_eq!(
-            (row.provider.as_str(), row.identifier.as_str()),
-            (PROVIDER, "x.desktop")
-        );
-        assert_eq!(row.subtext, "File Manager");
-    }
-
-    #[test]
-    fn what_the_session_does_not_show_is_left_out() {
-        assert!(read("Name=A\nExec=a\n").is_some());
-        for hides in [
-            "NoDisplay=true",
-            "Hidden=true",
-            "OnlyShowIn=GNOME;KDE;",
-            "NotShowIn=sway;",
-            "TryExec=/nonexistent/a",
-        ] {
-            assert!(
-                read(&format!("Name=A\nExec=a\n{hides}\n")).is_none(),
-                "{hides}"
-            );
-        }
-        assert!(read("Name=A\nExec=a\nOnlyShowIn=GNOME;sway;\n").is_some());
-        assert!(read("Name=A\n").is_none(), "nothing to run");
-    }
-
-    #[test]
-    fn exec_follows_the_specifications_quoting() {
-        let words = |s: &str| exec_words(&unescape(s), "My App", "ico", Path::new("/a/x.desktop"));
-        assert_eq!(words("app %U"), ["app"]);
-        assert_eq!(
-            words(r#""/opt/My App/run" --x=%u"#),
-            ["/opt/My App/run", "--x="]
-        );
-        assert_eq!(
-            words("app %i -t %c 100%%"),
-            ["app", "--icon", "ico", "-t", "My App", "100%"]
-        );
-        // `\\$` in the file is `\$` in the string, which is `$` in quotes.
-        assert_eq!(words(r#"sh -c "echo \\$HOME""#), ["sh", "-c", "echo $HOME"]);
-        assert_eq!(words(r#"app """#), ["app", ""]);
-        assert_eq!(words("app %k"), ["app", "/a/x.desktop"]);
     }
 
     #[test]
@@ -673,65 +312,13 @@ mod tests {
         let mut a = app("top", "Top", "", &[]);
         a.exec = vec!["top".into(), "it's; $HOME".into()];
         let term = ["foot".to_string()];
-        assert_eq!(a.command_line(&term), r"exec 'top' 'it'\''s; $HOME'");
+        assert_eq!(command_line(&a, &term), r"exec 'top' 'it'\''s; $HOME'");
         a.terminal = true;
         a.dir = "/my dir".into();
         assert_eq!(
-            a.command_line(&term),
+            command_line(&a, &term),
             r"cd '/my dir' && exec 'foot' 'top' 'it'\''s; $HOME'"
         );
-    }
-
-    #[test]
-    fn a_user_entry_hides_the_systems() {
-        let root = std::env::temp_dir().join(format!("posture-apps-{}", std::process::id()));
-        let (user, system) = (root.join("user"), root.join("system"));
-        std::fs::create_dir_all(&user).unwrap();
-        std::fs::create_dir_all(system.join("kde")).unwrap();
-        let write = |p: PathBuf, body: &str| {
-            std::fs::write(p, format!("[Desktop Entry]\nType=Application\n{body}")).unwrap();
-        };
-        write(user.join("a.desktop"), "Name=Mine\nExec=a\n");
-        write(user.join("b.desktop"), "Name=B\nExec=b\nHidden=true\n");
-        write(system.join("a.desktop"), "Name=Theirs\nExec=a\n");
-        write(system.join("b.desktop"), "Name=B\nExec=b\n");
-        write(system.join("kde/c.desktop"), "Name=C\nExec=c\n");
-        let apps = scan(&Session {
-            dirs: vec![user, system, root.join("missing")],
-            ..session()
-        });
-        std::fs::remove_dir_all(&root).unwrap();
-        let got: Vec<_> = apps
-            .iter()
-            .map(|a| (a.id.as_str(), a.name.as_str()))
-            .collect();
-        assert_eq!(got, [("kde-c.desktop", "C"), ("a.desktop", "Mine")]);
-    }
-
-    #[test]
-    fn an_app_whose_program_is_only_in_its_own_profile_shows() {
-        use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!("posture-profile-{}", std::process::id()));
-        let (apps, bin) = (root.join("share/applications"), root.join("bin"));
-        std::fs::create_dir_all(&apps).unwrap();
-        std::fs::create_dir_all(&bin).unwrap();
-        for name in ["music", "gone"] {
-            let entry = format!(
-                "[Desktop Entry]\nType=Application\nName={name}\nTryExec={name}\nExec={name} %U\n"
-            );
-            std::fs::write(apps.join(format!("{name}.desktop")), entry).unwrap();
-        }
-        std::fs::write(bin.join("music"), "").unwrap();
-        std::fs::set_permissions(bin.join("music"), PermissionsExt::from_mode(0o755)).unwrap();
-        let dirs = vec![apps];
-        let found = scan(&Session {
-            path: program_dirs(std::iter::empty(), &dirs),
-            dirs,
-            ..session()
-        });
-        std::fs::remove_dir_all(&root).unwrap();
-        let names: Vec<_> = found.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(names, ["music"]);
     }
 
     #[test]
@@ -797,7 +384,7 @@ mod tests {
 
     #[test]
     fn use_moves_an_app_only_among_its_equals() {
-        let row = |t: &str| app(t, t, "", &[]).row();
+        let row = |t: &str| row(&app(t, t, "", &[]));
         let found = Found {
             named: vec![row("claude"), row("clocks")],
             described: vec![row("altair"), row("slack")],
@@ -812,23 +399,12 @@ mod tests {
 
     #[test]
     fn other_kinds_are_not_pushed_out_by_many_apps() {
-        let row = |t: &str| app(t, t, "", &[]).row();
+        let row = |t: &str| row(&app(t, t, "", &[]));
         let found = Found {
             named: (0..9).map(|i| row(&format!("s{i}"))).collect(),
             described: vec![row("kind")],
         };
         let all = texts(with_others(found, vec![row("other")], |v| v));
         assert_eq!(all[6..], ["s6", "other", "s7", "s8", "kind"]);
-    }
-
-    #[test]
-    fn locales_go_from_exact_to_general() {
-        assert_eq!(locale_suffixes("sv_SE.UTF-8"), ["sv_SE", "sv"]);
-        assert_eq!(
-            locale_suffixes("sr_RS@latin"),
-            ["sr_RS@latin", "sr_RS", "sr@latin", "sr"]
-        );
-        assert_eq!(locale_suffixes("sv"), ["sv"]);
-        assert!(locale_suffixes("C.UTF-8").is_empty());
     }
 }

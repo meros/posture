@@ -78,7 +78,7 @@ pub fn read(sources: &[Source]) -> Snapshot {
         }
     };
     let (tree, private) = tree().map_or((None, HashSet::new()), |(t, p)| (Some(t), p));
-    let mut snapshot = snapshot(sources, tree.as_ref(), &outputs, &apps::installed());
+    let mut snapshot = snapshot(sources, tree.as_ref(), &outputs, &apps::refresh());
     for (facts, source) in snapshot.facts.iter_mut().zip(sources) {
         facts.private = matches!(source, Source::Window { id, .. } if private.contains(id));
     }
@@ -266,10 +266,13 @@ mod tests {
     }
 
     fn apps() -> Apps {
-        Apps::from([(
-            "firefox".to_string(),
-            ("Firefox".to_string(), "firefox".to_string()),
-        )])
+        Apps::new(vec![apps::entries::Entry {
+            id: "firefox.desktop".into(),
+            name: "Firefox".into(),
+            icon: "firefox".into(),
+            shown: true,
+            ..Default::default()
+        }])
     }
 
     #[test]

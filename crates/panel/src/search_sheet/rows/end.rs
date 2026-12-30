@@ -15,7 +15,7 @@ use crate::search_sheet::controls::{
 };
 use crate::search_sheet::format::{is_compact_segmented, parse_color};
 
-use super::{RowControl, has_icon, setting_badge, switch_tone};
+use super::{RowControl, own_icon, setting_badge, switch_tone};
 
 /// Live thumbnail dimensions for `WINDOW_PROVIDER` rows (`100×56`, exact 16:9).
 const WINDOW_THUMB_W: i32 = 100;
@@ -29,8 +29,7 @@ pub(super) fn window(end: &gtk4::Box, result: &SearchResult) -> Option<(String, 
     // none: a computer without 3D graphics.
     let ground = ui::thumb();
     ground.set_size_request(WINDOW_THUMB_W, WINDOW_THUMB_H);
-    if has_icon(&result.icon) {
-        let icon = gtk4::Image::from_icon_name(&result.icon);
+    if let Some(icon) = own_icon(result) {
         icon.set_pixel_size(24);
         icon.set_hexpand(true);
         ground.append(&icon);

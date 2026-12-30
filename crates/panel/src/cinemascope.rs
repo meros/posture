@@ -762,9 +762,8 @@ fn sync_cards_and_feed(inner: &Rc<CinemaInner>, animate: bool, entering: bool) {
         slot.card
             .ws_badge
             .set_label(&format_ws_label(&entry.workspace));
-        let icon_name = resolve_icon_name(&entry.app_id);
-        slot.card.app_icon.set_icon_name(Some(&icon_name));
-        slot.card.placeholder_icon.set_icon_name(Some(&icon_name));
+        ui::set_app_icon(&slot.card.app_icon, &entry.app_icon);
+        ui::set_app_icon(&slot.card.placeholder_icon, &entry.app_icon);
         slot.card.keycap.set_label(&card_num.to_string());
         ui::set_cinema_active(&slot.card, is_center);
 
@@ -850,18 +849,6 @@ fn clear_slot_picture(slot: &SlotCard) {
         slot.card.frame.remove_overlay(&old);
     }
     slot.card.frame.remove_css_class("live");
-}
-
-fn resolve_icon_name(app_id: &str) -> String {
-    let lower = app_id.to_lowercase();
-    let known = gtk4::gdk::Display::default()
-        .map(|d| gtk4::IconTheme::for_display(&d).has_icon(&lower))
-        .unwrap_or(false);
-    if known {
-        lower
-    } else {
-        "application-x-executable".to_string()
-    }
 }
 
 fn recompute_visible(s: &mut State) {
@@ -1063,6 +1050,7 @@ mod tests {
             toplevel_id: Some(format!("id-{con_id}")),
             app_id: app.into(),
             app_name: app.into(),
+            app_icon: app.into(),
             title: title.into(),
             workspace: ws.into(),
             output: "eDP-1".into(),

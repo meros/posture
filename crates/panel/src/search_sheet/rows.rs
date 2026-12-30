@@ -12,7 +12,7 @@ use gtk4::prelude::*;
 use posture_jump::jump::card::{Live, LivePicture};
 use posture_jump::jump::feed;
 use posture_launcher::elephant::SearchResult;
-use posture_launcher::{WINDOW_PROVIDER, sources};
+use posture_launcher::{APP_PROVIDER, WINDOW_PROVIDER, sources};
 use posture_model::store;
 use posture_settings_kit::search::{self, Choice, ControlTarget, InlineControl};
 use posture_ui::ui::{self, MedallionTone, Tone};
@@ -297,12 +297,14 @@ fn subtitle(result: &SearchResult) -> &str {
     }
 }
 
-/// Whether the icon theme has `name`.
-fn has_icon(name: &str) -> bool {
-    !name.is_empty()
-        && !name.contains('/')
-        && gtk4::gdk::Display::default()
-            .is_some_and(|d| gtk4::IconTheme::for_display(&d).has_icon(name))
+/// The row's own icon, if it is there. One that is a file counts for an app
+/// and its windows, whose desktop entry says it.
+fn own_icon(result: &SearchResult) -> Option<gtk4::Image> {
+    let of_app = [APP_PROVIDER, WINDOW_PROVIDER].contains(&result.provider.as_str());
+    if result.icon.contains('/') && !of_app {
+        return None;
+    }
+    ui::app_icon(&result.icon).map(|icon| gtk4::Image::from_gicon(&icon))
 }
 
 /// The app's own icon where the theme has one, otherwise a glyph on a disc.
@@ -313,11 +315,8 @@ fn medallion(
     destructive: bool,
     running: bool,
 ) -> gtk4::Overlay {
-    if has_icon(&result.icon) {
-        let icon = gtk4::Image::builder()
-            .icon_name(&result.icon)
-            .pixel_size(24)
-            .build();
+    if let Some(icon) = own_icon(result) {
+        icon.set_pixel_size(24);
         return ui::search_medallion(&icon, MedallionTone::AppIcon, running);
     }
     let (glyph, tone) = match switch {

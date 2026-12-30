@@ -16,6 +16,8 @@
 //! after [`SETTLE`], so a reader never reloads a half-written file twice.
 
 use std::cell::RefCell;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
@@ -129,11 +131,18 @@ pub fn folder(dir: &Path, on_change: impl Fn() + 'static) -> Folder {
 /// Unlike there, a parent directory that is missing is made first: GIO looks
 /// for it now and then, inotify cannot watch what is not there, and on a new
 /// account the settings' directory comes with the first change.
+///
+/// The watch is up when this returns: a change after that is seen, however
+/// long the thread takes to start. Read the files after the call, not before.
 pub fn files_on_thread(paths: Vec<PathBuf>, on_change: impl Fn() + Send + 'static) {
+    let inotify = match Inotify::watch(&paths) {
+        Ok(inotify) => inotify,
+        Err(e) => return log::warn!("watch: {paths:?}: {e}"),
+    };
     let spawned = std::thread::Builder::new()
         .name("file-watch".into())
         .spawn(move || {
-            if let Err(e) = inotify_loop(&paths, SETTLE, &on_change) {
+            if let Err(e) = inotify.follow(SETTLE, &on_change) {
                 log::warn!("watch: {paths:?}: {e}");
             }
         });
@@ -149,116 +158,127 @@ struct Watched {
     names: Vec<std::ffi::OsString>,
 }
 
-fn inotify_loop(paths: &[PathBuf], settle: Duration, on_change: &dyn Fn()) -> std::io::Result<()> {
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    use std::os::unix::ffi::OsStrExt;
+/// An inotify descriptor with its watches on.
+struct Inotify {
+    fd: OwnedFd,
+    watched: Vec<Watched>,
+}
 
-    // SAFETY: plain syscall with no pointer arguments.
-    let raw = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
-    if raw < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    // SAFETY: `raw` is a fresh descriptor this function alone owns.
-    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+impl Inotify {
+    /// Watch the directories of `paths`, made first where missing.
+    fn watch(paths: &[PathBuf]) -> std::io::Result<Self> {
+        // SAFETY: plain syscall with no pointer arguments.
+        let raw = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
+        if raw < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: `raw` is a fresh descriptor this function alone owns.
+        let fd = unsafe { OwnedFd::from_raw_fd(raw) };
 
-    let mask = libc::IN_CLOSE_WRITE
-        | libc::IN_MOVED_TO
-        | libc::IN_MOVED_FROM
-        | libc::IN_CREATE
-        | libc::IN_DELETE;
-    let mut watched: Vec<Watched> = Vec::new();
-    for path in paths {
-        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
-            continue;
-        };
-        if let Err(e) = std::fs::create_dir_all(dir) {
-            log::warn!("watch: cannot make {}: {e}", dir.display());
-        }
-        let Ok(c_dir) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
-            continue;
-        };
-        // SAFETY: `c_dir` is a valid NUL-terminated string for the call.
-        let wd = unsafe { libc::inotify_add_watch(fd.as_raw_fd(), c_dir.as_ptr(), mask) };
-        if wd < 0 {
-            log::warn!(
-                "watch: cannot monitor {}: {}",
-                dir.display(),
-                std::io::Error::last_os_error()
-            );
-            continue;
-        }
-        // inotify hands back the same descriptor for a directory added twice.
-        match watched.iter_mut().find(|w| w.wd == wd) {
-            Some(w) => w.names.push(name.to_owned()),
-            None => watched.push(Watched {
-                wd,
-                names: vec![name.to_owned()],
-            }),
-        }
-    }
-    if watched.is_empty() {
-        return Err(std::io::Error::other("nothing to watch"));
-    }
-
-    let header = std::mem::size_of::<libc::inotify_event>();
-    let mut buf = vec![0u8; 4096];
-    let mut pending = false;
-    loop {
-        // Block until something happens; once a relevant event is pending,
-        // wait at most `settle` for the burst to go quiet.
-        let timeout = if pending {
-            i32::try_from(settle.as_millis()).unwrap_or(i32::MAX)
-        } else {
-            -1
-        };
-        let mut pfd = libc::pollfd {
-            fd: fd.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        // SAFETY: `pfd` is a valid pollfd for the duration of the call.
-        let ready = unsafe { libc::poll(&mut pfd, 1, timeout) };
-        if ready < 0 {
-            let err = std::io::Error::last_os_error();
-            if err.kind() == std::io::ErrorKind::Interrupted {
+        let mask = libc::IN_CLOSE_WRITE
+            | libc::IN_MOVED_TO
+            | libc::IN_MOVED_FROM
+            | libc::IN_CREATE
+            | libc::IN_DELETE;
+        let mut watched: Vec<Watched> = Vec::new();
+        for path in paths {
+            let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+                continue;
+            };
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                log::warn!("watch: cannot make {}: {e}", dir.display());
+            }
+            let Ok(c_dir) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+                continue;
+            };
+            // SAFETY: `c_dir` is a valid NUL-terminated string for the call.
+            let wd = unsafe { libc::inotify_add_watch(fd.as_raw_fd(), c_dir.as_ptr(), mask) };
+            if wd < 0 {
+                log::warn!(
+                    "watch: cannot monitor {}: {}",
+                    dir.display(),
+                    std::io::Error::last_os_error()
+                );
                 continue;
             }
-            return Err(err);
+            // inotify hands back the same descriptor for a directory added twice.
+            match watched.iter_mut().find(|w| w.wd == wd) {
+                Some(w) => w.names.push(name.to_owned()),
+                None => watched.push(Watched {
+                    wd,
+                    names: vec![name.to_owned()],
+                }),
+            }
         }
-        if ready == 0 {
-            pending = false;
-            on_change();
-            continue;
+        if watched.is_empty() {
+            return Err(std::io::Error::other("nothing to watch"));
         }
-        // SAFETY: `buf` is writable for `buf.len()` bytes.
-        let n = unsafe { libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
-        if n < 0 {
-            let err = std::io::Error::last_os_error();
-            if err.kind() == std::io::ErrorKind::Interrupted {
+        Ok(Self { fd, watched })
+    }
+
+    /// Call `on_change` after each burst of events, until reading them fails.
+    fn follow(&self, settle: Duration, on_change: &dyn Fn()) -> std::io::Result<()> {
+        let Self { fd, watched } = self;
+        let header = std::mem::size_of::<libc::inotify_event>();
+        let mut buf = vec![0u8; 4096];
+        let mut pending = false;
+        loop {
+            // Block until something happens; once a relevant event is pending,
+            // wait at most `settle` for the burst to go quiet.
+            let timeout = if pending {
+                i32::try_from(settle.as_millis()).unwrap_or(i32::MAX)
+            } else {
+                -1
+            };
+            let mut pfd = libc::pollfd {
+                fd: fd.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // SAFETY: `pfd` is a valid pollfd for the duration of the call.
+            let ready = unsafe { libc::poll(&mut pfd, 1, timeout) };
+            if ready < 0 {
+                let err = std::io::Error::last_os_error();
+                if err.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(err);
+            }
+            if ready == 0 {
+                pending = false;
+                on_change();
                 continue;
             }
-            return Err(err);
-        }
-        let n = n as usize;
-        let mut off = 0;
-        while off + header <= n {
-            // SAFETY: the kernel wrote a whole `inotify_event` at `off`
-            // (checked against `n` above); `read_unaligned` copes with the
-            // buffer's alignment.
-            let ev: libc::inotify_event =
-                unsafe { std::ptr::read_unaligned(buf[off..].as_ptr().cast()) };
-            let name_len = ev.len as usize;
-            let name_end = (off + header + name_len).min(n);
-            let raw_name = &buf[off + header..name_end];
-            let name = raw_name.split(|b| *b == 0).next().unwrap_or(&[]);
-            let name = std::ffi::OsStr::from_bytes(name);
-            if watched
-                .iter()
-                .any(|w| w.wd == ev.wd && w.names.iter().any(|n| n == name))
-            {
-                pending = true;
+            // SAFETY: `buf` is writable for `buf.len()` bytes.
+            let n = unsafe { libc::read(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
+            if n < 0 {
+                let err = std::io::Error::last_os_error();
+                if err.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(err);
             }
-            off += header + name_len;
+            let n = n as usize;
+            let mut off = 0;
+            while off + header <= n {
+                // SAFETY: the kernel wrote a whole `inotify_event` at `off`
+                // (checked against `n` above); `read_unaligned` copes with the
+                // buffer's alignment.
+                let ev: libc::inotify_event =
+                    unsafe { std::ptr::read_unaligned(buf[off..].as_ptr().cast()) };
+                let name_len = ev.len as usize;
+                let name_end = (off + header + name_len).min(n);
+                let raw_name = &buf[off + header..name_end];
+                let name = raw_name.split(|b| *b == 0).next().unwrap_or(&[]);
+                let name = std::ffi::OsStr::from_bytes(name);
+                if watched
+                    .iter()
+                    .any(|w| w.wd == ev.wd && w.names.iter().any(|n| n == name))
+                {
+                    pending = true;
+                }
+                off += header + name_len;
+            }
         }
     }
 }
@@ -277,7 +297,6 @@ mod tests {
         files_on_thread(vec![target.clone()], move || {
             let _ = tx.send(());
         });
-        std::thread::sleep(Duration::from_millis(100));
 
         std::fs::write(dir.join("other.json"), b"x").unwrap();
         assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
@@ -300,7 +319,6 @@ mod tests {
         files_on_thread(vec![target.clone()], move || {
             let _ = tx.send(());
         });
-        std::thread::sleep(Duration::from_millis(100));
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::write(&target, b"{}").unwrap();
         assert!(rx.recv_timeout(Duration::from_secs(2)).is_ok());

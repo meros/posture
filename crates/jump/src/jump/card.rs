@@ -541,7 +541,8 @@ fn window_slot(
     posture_ui::ui::placeholder::adopt(&panel);
     panel.add_css_class("jump-window-panel");
     panel.set_size_request(w, h);
-    let icon = gtk4::Image::from_icon_name(&icon_name(app));
+    let icon = gtk4::Image::new();
+    set_icon(&icon, app);
     icon.set_pixel_size((w.min(h) / 2).clamp(12, 40));
     icon.set_vexpand(true);
     icon.set_valign(gtk4::Align::Center);
@@ -565,16 +566,28 @@ fn window_slot(
     (slot, pic)
 }
 
-fn icon_name(app: &str) -> String {
-    let lower = app.to_lowercase();
-    let known = gdk::Display::default()
-        .map(|display| gtk4::IconTheme::for_display(&display).has_icon(&lower))
-        .unwrap_or(false);
-    if known {
-        lower
-    } else {
-        "application-x-executable".to_string()
+/// The icon of the app that `app` is a window of, or `app` itself when that is
+/// an icon. The desktop files are read on a worker, and only when neither what
+/// is read already nor the theme has an answer.
+fn set_icon(image: &gtk4::Image, app: &str) {
+    use posture_ui::ui::set_app_icon;
+    let kept = posture_system::apps::kept();
+    let entry = kept.as_ref().and_then(|apps| apps.find(app));
+    if entry.is_some_and(|entry| set_app_icon(image, &entry.icon))
+        || set_app_icon(image, app)
+        || set_app_icon(image, &app.to_lowercase())
+    {
+        return;
     }
+    let (app, image) = (app.to_string(), image.downgrade());
+    posture_base_core::spawn::spawn_work(
+        move || posture_system::apps::look_up(&app).1,
+        move |icon| {
+            if let Some(image) = image.upgrade() {
+                set_app_icon(&image, &icon);
+            }
+        },
+    );
 }
 
 /// Where a `tw` by `th` frame is drawn in a `w` by `h` picture on a surface

@@ -6,6 +6,7 @@
 
 use posture_base_core::sway::put_away;
 use posture_jump::jump::scene::{self, Window, WindowTarget, workspaces_in_order};
+use posture_system::apps::{own_word, same_name};
 use swayipc::Node;
 
 use crate::elephant::SearchResult;
@@ -20,6 +21,8 @@ pub struct WindowEntry {
     pub toplevel_id: Option<String>,
     pub app_id: String,
     pub app_name: String,
+    /// A name in the icon theme, or a file.
+    pub app_icon: String,
     pub title: String,
     /// `put_away::WORKSPACE` for one that is out of sight in the scratchpad.
     pub workspace: String,
@@ -29,12 +32,17 @@ pub struct WindowEntry {
 }
 
 impl WindowEntry {
-    fn from_target(t: WindowTarget, app_name: String) -> Self {
+    fn from_target(t: WindowTarget, app: Option<&SearchResult>) -> Self {
+        let (app_name, app_icon) = match app {
+            Some(app) => (app.text.clone(), app.icon.clone()),
+            None => (own_word(&t.window.app), t.window.app.to_lowercase()),
+        };
         Self {
             con_id: t.window.con_id,
             toplevel_id: t.window.id,
             app_id: t.window.app,
             app_name,
+            app_icon,
             title: t.title,
             workspace: t.workspace,
             output: t.output,
@@ -88,7 +96,6 @@ fn window_rows(
     app: Option<&SearchResult>,
     installed: impl Fn(&str) -> Option<SearchResult>,
 ) -> Vec<SearchResult> {
-    let names = app.map(app_names).unwrap_or_default();
     // Going to the window one is in does nothing, and as the first row it
     // would take Enter from the app itself.
     let front = scene::front_window(tree);
@@ -101,7 +108,7 @@ fn window_rows(
         .iter()
         .filter(|(_, _, title)| title_matches(words, title));
     let by_app = windows.iter().filter(|(w, _, title)| {
-        !title_matches(words, title) && names.iter().any(|n| same_app(n, &w.app))
+        !title_matches(words, title) && app.is_some_and(|a| is_app_of(a, &w.app))
     });
     by_title
         .chain(by_app)
@@ -141,7 +148,7 @@ fn app_names(result: &SearchResult) -> Vec<String> {
     let mut names = Vec::new();
     for raw in [&result.identifier, &result.icon] {
         let base = raw.rsplit('/').next().unwrap_or(raw);
-        let name = base.trim_end_matches(".desktop").to_lowercase();
+        let name = base.strip_suffix(".desktop").unwrap_or(base).to_lowercase();
         if !name.is_empty() && !names.contains(&name) {
             names.push(name);
         }
@@ -149,17 +156,14 @@ fn app_names(result: &SearchResult) -> Vec<String> {
     names
 }
 
-/// A desktop-entry name and an app_id name the same app: exactly, or by the
-/// last part of a reverse-DNS id (`org.mozilla.firefox` is `firefox`).
-fn same_app(name: &str, app_id: &str) -> bool {
-    let id = app_id.to_lowercase();
-    let tail = |s: &str| s.rsplit('.').next().unwrap_or(s).to_string();
-    id == name || tail(&id) == tail(name)
+/// Whether one of `app`'s names is `app_id`, by [`same_name`].
+pub(crate) fn is_named(app: &SearchResult, app_id: &str) -> bool {
+    app_names(app).iter().any(|n| same_name(n, app_id))
 }
 
 /// Whether `app` is the application a window with `app_id` is of.
-pub(crate) fn is_app_of(app: &SearchResult, app_id: &str) -> bool {
-    app_names(app).iter().any(|n| same_app(n, app_id))
+fn is_app_of(app: &SearchResult, app_id: &str) -> bool {
+    is_named(app, app_id) || crate::apps::owns_window(&app.identifier, app_id)
 }
 
 /// The app ids of every window open now, read once per open on a worker:
@@ -176,13 +180,7 @@ pub(super) fn open_app_ids() -> Vec<String> {
 
 /// How many open windows in `open` belong to `app` (for `Tab ▸ N` badges).
 pub(super) fn open_window_count(app: &SearchResult, open: &[String]) -> usize {
-    let names = app_names(app);
-    if names.is_empty() {
-        return 0;
-    }
-    open.iter()
-        .filter(|id| names.iter().any(|n| same_app(n, id)))
-        .count()
+    open.iter().filter(|id| is_app_of(app, id)).count()
 }
 
 /// Every window of the app `app` is a result for, for Tab on its row. Empty
@@ -199,7 +197,7 @@ pub(super) fn windows_of_app(app: &SearchResult) -> Vec<SearchResult> {
         return Vec::new();
     };
     every_window(&tree)
-        .filter(|(w, _, _)| names.iter().any(|n| same_app(n, &w.app)))
+        .filter(|(w, _, _)| is_app_of(app, &w.app))
         .map(|(w, ws, title)| window_result(&w, &ws, &title, Some(app)))
         .collect()
 }
@@ -230,9 +228,9 @@ pub(super) fn windows_of_app_entries(app: &SearchResult) -> (Vec<String>, Vec<Wi
     else {
         return (Vec::new(), Vec::new());
     };
-    let (workspaces, targets) = deck(&tree, |t| names.iter().any(|n| same_app(n, &t.window.app)));
+    let (workspaces, targets) = deck(&tree, |t| is_app_of(app, &t.window.app));
     let entries = (targets.into_iter())
-        .map(|t| WindowEntry::from_target(t, app.text.clone()))
+        .map(|t| WindowEntry::from_target(t, Some(app)))
         .collect();
     (workspaces, entries)
 }
@@ -256,8 +254,8 @@ pub(super) fn all_window_entries(
     let mut entries: Vec<WindowEntry> = all
         .into_iter()
         .map(|t| {
-            let app_name = t.window.app.clone();
-            WindowEntry::from_target(t, app_name)
+            let app = crate::apps::of_window(&t.window.app);
+            WindowEntry::from_target(t, app.as_ref())
         })
         .collect();
 
@@ -293,7 +291,7 @@ pub(super) fn all_window_entries(
 fn window_result(w: &Window, ws: &str, title: &str, app: Option<&SearchResult>) -> SearchResult {
     // Of no installed app: its own word for itself, as its name and as an
     // icon, which a theme may have.
-    let name = app.map_or(w.app.as_str(), |a| a.text.as_str());
+    let name = app.map_or_else(|| own_word(&w.app), |a| a.text.clone());
     let icon = app.map_or(w.app.as_str(), |a| a.icon.as_str());
     let place = if ws == put_away::WORKSPACE {
         "put away".to_string()
@@ -440,7 +438,7 @@ mod tests {
         assert_eq!(ids, [12, 11, 20]);
         assert_eq!(
             said("sums", None),
-            [(21, "calc \u{00b7} put away".to_string())]
+            [(21, "Calc \u{00b7} put away".to_string())]
         );
     }
 
@@ -494,9 +492,9 @@ mod tests {
 
     #[test]
     fn a_window_matches_by_app_id_or_its_reverse_dns_tail() {
-        assert!(same_app("alacritty", "Alacritty"));
-        assert!(same_app("org.mozilla.firefox", "firefox"));
-        assert!(same_app("firefox", "org.mozilla.firefox"));
-        assert!(!same_app("code", "claude"));
+        assert!(same_name("alacritty", "Alacritty"));
+        assert!(same_name("org.mozilla.firefox", "firefox"));
+        assert!(same_name("firefox", "org.mozilla.firefox"));
+        assert!(!same_name("code", "claude"));
     }
 }
