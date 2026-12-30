@@ -6,6 +6,7 @@ use swayipc::{Connection, EventType};
 
 use crate::clients::ClientWindow;
 use crate::service::reconnect;
+use crate::sway::put_away::{self, PutAway};
 
 use super::SwayState;
 use super::connect::connect;
@@ -14,9 +15,9 @@ use super::read::{
     windows_signature, workspace_infos,
 };
 
-/// One model per sway event: the state, the windows signature, and the
-/// messaging clients' windows.
-pub(super) type Snapshot = (SwayState, u64, Vec<ClientWindow>);
+/// One model per sway event: the state, the windows signature, the
+/// messaging clients' windows, and those in the scratchpad.
+pub(super) type Snapshot = (SwayState, u64, Vec<ClientWindow>, Vec<PutAway>);
 
 pub(super) fn run(tx: async_channel::Sender<Snapshot>) {
     let mut connections = 0;
@@ -43,8 +44,9 @@ fn session(
 ) -> Result<(), swayipc::Error> {
     let mut query = connect()?;
     let mut snapshot = || {
-        snapshot(&mut query)
-            .map(|(state, windows, clients)| (state, windows.wrapping_add(connection), clients))
+        snapshot(&mut query).map(|(state, windows, clients, scratchpad)| {
+            (state, windows.wrapping_add(connection), clients, scratchpad)
+        })
     };
     let mut first = snapshot()?;
     let mut count = reloads.get().map_or(0, |n| n + 1);
@@ -70,9 +72,12 @@ fn session(
             count += 1;
             reloads.set(Some(count));
         }
-        let (mut state, windows, clients) = snapshot()?;
+        let (mut state, windows, clients, scratchpad) = snapshot()?;
         state.reloads = count;
-        if tx.send_blocking((state, windows, clients)).is_err() {
+        if tx
+            .send_blocking((state, windows, clients, scratchpad))
+            .is_err()
+        {
             return Ok(());
         }
     }
@@ -83,6 +88,7 @@ pub(super) fn snapshot(query: &mut Connection) -> Result<Snapshot, swayipc::Erro
     let tree = query.get_tree()?;
     let windows = windows_signature(&tree);
     let workspaces = workspace_infos(query.get_workspaces()?);
+    let scratchpad = put_away::read(&tree, &workspaces);
     let state = SwayState {
         fullscreen_on_focused_output: fullscreen_on_focused_output(&tree, &workspaces),
         mirrored: mirrored(&tree),
@@ -94,5 +100,5 @@ pub(super) fn snapshot(query: &mut Connection) -> Result<Snapshot, swayipc::Erro
         binding_mode: query.get_binding_state()?,
         reloads: 0,
     };
-    Ok((state, windows, client_windows(&tree)))
+    Ok((state, windows, client_windows(&tree), scratchpad))
 }

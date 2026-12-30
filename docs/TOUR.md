@@ -18,7 +18,8 @@ Start with `=` for the calculator. `Enter` copies the answer and keeps it in the
 ## The bar
 
 The start button and the workspaces are on the left. You can name a workspace, and pointing at one
-shows a live picture of it. App tray icons, media, battery and the clock are on the right.
+shows a live picture of it. Windows that you put away in the scratchpad have a mark beside the workspaces:
+click it and the window comes back, click again and it is put away. App tray icons, media, battery and the clock are on the right.
 
 <img src="screenshots/bar.webp" width="480" alt="The right end of the bar in dark and in light mode">
 

@@ -12,7 +12,7 @@ use gtk4::Application;
 use gtk4::glib;
 
 use command::{KeybindsAction, PanelCommand, PinAction};
-use posture_bar::BarManager;
+use posture_bar::{BarManager, Opened};
 use posture_base_core::sway::ipc::SwayService;
 use posture_jump::keybinds::Keybinds;
 use posture_notifications::stack::PopupManager;
@@ -50,9 +50,8 @@ struct AppState {
     keybinds: Option<Rc<Keybinds>>,
     pins: Option<posture_jump::jump::pin::Pins>,
     labels: Option<posture_label::Labels>,
-    /// Keep-alive only: the bar follows monitor hotplug by itself and has
-    /// no external control surface.
-    _bar: Option<Rc<BarManager>>,
+    /// The bar follows monitor hotplug by itself.
+    bar: Option<Rc<BarManager>>,
 }
 
 /// The Helm's key (`Surfaces::toggle_panel`). Nothing before the first
@@ -348,6 +347,20 @@ fn dispatch(
                 PinAction::Focused => pins.toggle_focused(),
             }
         }
+        PanelCommand::Scratchpad => {
+            ensure_built(app, state, |st| st.built);
+            let st = state.borrow();
+            let Some(bar) = &st.bar else { return };
+            // The card, or why there is none.
+            let why = match bar.toggle_shelf() {
+                Opened::Card => return,
+                Opened::Empty => "No window is put away",
+                Opened::NoTray => "Put-away windows are off in the bar",
+            };
+            if let Some(osd) = &st.osd {
+                osd.notice(posture_bar::SHELF_ICON, why);
+            }
+        }
         PanelCommand::Screenshot(kind) => {
             let shot = posture_screenshot::Shot::parse(kind.as_deref());
             ensure_built(app, state, |st| st.built);
@@ -470,7 +483,7 @@ pub fn run() {
         keybinds: None,
         pins: None,
         labels: None,
-        _bar: None,
+        bar: None,
     }));
 
     // Shared notification store — lives on the GTK main thread (Rc, no Arc)
@@ -679,10 +692,12 @@ pub fn run() {
                 }
             });
         }
+        let capture = posture_system::capture::CaptureService::start();
         let bar = BarManager::new(
             app,
             sway.clone(),
             audio.clone(),
+            capture.clone(),
             store_activate.clone(),
             modules,
             toggle,
@@ -720,7 +735,7 @@ pub fn run() {
                 bar.interject(icon, fraction, text)
             });
         }
-        st._bar = Some(bar);
+        st.bar = Some(bar);
 
         // Apps that open at login: they start now, or are asked about.
         autostart::install(&store_activate);
@@ -736,7 +751,6 @@ pub fn run() {
                     }
                 })
             };
-            let capture = posture_system::capture::CaptureService::start();
             let read = {
                 let (sway, capture, audio) = (sway_model.clone(), capture.clone(), audio.clone());
                 move || {

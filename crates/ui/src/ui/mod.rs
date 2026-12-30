@@ -55,8 +55,9 @@ mod tile;
 
 pub use avatar::{avatar, set_avatar_active};
 pub use bar::{
-    CATEGORIES, Selection, bar_divider, dot, hazard, mark, meter, rail, segment, segmented,
-    set_category, set_danger, set_quiet, set_receded, set_selection,
+    CATEGORIES, Corner, Selection, WindowMark, bar_divider, dot, hazard, mark, meter, rail,
+    segment, segmented, set_category, set_danger, set_quiet, set_receded, set_selection,
+    window_mark, window_tile,
 };
 pub use button::{
     ARMED, Face, Kind, Size, arm, arm_watched, button, button_with, reset_button, set_armed,

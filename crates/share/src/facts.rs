@@ -8,13 +8,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use gio::prelude::*;
 use swayipc::{Node, Output};
 
 use posture_base_core::naming::display as naming;
-use posture_base_core::sway::{tree, workspace};
+use posture_base_core::sway::{private, tree, workspace};
 use posture_devices::DeviceKey;
 use posture_jump::jump::scene::{self, Scene};
+use posture_system::apps::{self, Apps};
 
 use crate::offer::Source;
 
@@ -68,9 +68,6 @@ pub struct Snapshot {
     pub private: HashSet<String>,
 }
 
-/// Name and icon per app, by the ids a window may give.
-pub type Apps = HashMap<String, (String, String)>;
-
 /// Everything known about `sources` now. Blocks on the compositor's socket.
 pub fn read(sources: &[Source]) -> Snapshot {
     let outputs = match posture_base_core::sway::ipc::connect() {
@@ -81,7 +78,7 @@ pub fn read(sources: &[Source]) -> Snapshot {
         }
     };
     let (tree, private) = tree().map_or((None, HashSet::new()), |(t, p)| (Some(t), p));
-    let mut snapshot = snapshot(sources, tree.as_ref(), &outputs, &installed());
+    let mut snapshot = snapshot(sources, tree.as_ref(), &outputs, &apps::installed());
     for (facts, source) in snapshot.facts.iter_mut().zip(sources) {
         facts.private = matches!(source, Source::Window { id, .. } if private.contains(id));
     }
@@ -95,67 +92,11 @@ pub fn tree() -> Option<(Node, HashSet<String>)> {
     let json = posture_base_core::sway::ipc::tree_json()
         .inspect_err(|e| log::info!("share: {e}"))
         .ok()?;
-    let mut private = HashSet::new();
-    private_windows(&json, &mut private);
+    let private = private::windows(&json);
     let tree = serde_json::from_value(json)
         .inspect_err(|e| log::warn!("share: the tree does not read: {e}"))
         .ok()?;
     Some((tree, private))
-}
-
-/// The identifiers of the windows that say `poise_private`, whatever its
-/// value: a level this build does not know is private too.
-fn private_windows(node: &serde_json::Value, out: &mut HashSet<String>) {
-    let says = node.get("poise_private").is_some_and(|v| !v.is_null());
-    if says && let Some(id) = node["foreign_toplevel_identifier"].as_str() {
-        out.insert(id.to_string());
-    }
-    for list in ["nodes", "floating_nodes"] {
-        for child in node[list].as_array().into_iter().flatten() {
-            private_windows(child, out);
-        }
-    }
-}
-
-/// The installed apps, by desktop file name.
-fn installed() -> Apps {
-    let mut apps = Apps::new();
-    for app in gio::AppInfo::all() {
-        let Some(id) = app.id() else { continue };
-        let id = id.trim_end_matches(".desktop").to_lowercase();
-        let icon = app
-            .icon()
-            .and_then(|i| IconExt::to_string(&i))
-            .map(|s| s.to_string())
-            .unwrap_or_default();
-        let entry = (app.name().to_string(), icon);
-        // `org.mozilla.firefox` also answers to `firefox`, unless something
-        // is called just that.
-        if let Some((_, tail)) = id.rsplit_once('.') {
-            apps.entry(tail.to_string())
-                .or_insert_with(|| entry.clone());
-        }
-        apps.insert(id, entry);
-    }
-    apps
-}
-
-/// The name and the icon for a window's `app_id`.
-fn app(apps: &Apps, app_id: &str) -> (String, String) {
-    let id = app_id.to_lowercase();
-    let tail = id.rsplit('.').next().unwrap_or(&id);
-    if let Some(found) = apps.get(&id).or_else(|| apps.get(tail)) {
-        return found.clone();
-    }
-    // Not installed: its own word for itself, and an icon of that name if
-    // the theme has one.
-    let word = app_id.rsplit('.').next().unwrap_or(app_id);
-    let mut chars = word.chars();
-    let name = chars
-        .next()
-        .map(|c| c.to_uppercase().chain(chars).collect())
-        .unwrap_or_default();
-    (name, id)
 }
 
 pub fn snapshot(
@@ -244,7 +185,7 @@ fn window(found: Option<(scene::Window, String)>, title: String, apps: &Apps) ->
             ..Facts::default()
         };
     };
-    let (name, icon) = app(apps, &win.app);
+    let (name, icon) = apps::of(apps, &win.app);
     let place = if ws.is_empty() || ws.starts_with("__") {
         "hidden".to_string()
     } else {
@@ -374,20 +315,6 @@ mod tests {
             let f = &s.facts[0];
             assert_eq!((f.title.as_str(), f.found, f.size), ("inbox", false, None));
         }
-    }
-
-    #[test]
-    fn private_windows_are_found_wherever_they_are() {
-        let mut shown = view(20, Some("p-1"), "foot", "a");
-        shown["poise_private"] = json!("on");
-        let mut later = view(21, Some("p-2"), "foot", "b");
-        later["poise_private"] = json!("a level to come");
-        let mut plain = view(22, Some("p-3"), "foot", "c");
-        plain["poise_private"] = Value::Null;
-        let ws = node(json!({"nodes": [shown, plain], "floating_nodes": [later]}));
-        let mut found = HashSet::new();
-        private_windows(&node(json!({"nodes": [ws]})), &mut found);
-        assert_eq!(found, HashSet::from(["p-1".into(), "p-2".into()]));
     }
 
     #[test]

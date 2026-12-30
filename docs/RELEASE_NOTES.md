@@ -65,6 +65,8 @@ Tested together with Poise 0.10.0.
 - **Commands**: After `>` the launcher completes [commands, files and folders](LAUNCHER.md#commands) with
   `Tab`, and the options of programs when fish or bash-completion is installed. A command starts in your
   home folder.
+- **Windows you put away**: A window in the scratchpad has a mark in the bar. A click brings it back, and
+  another puts it away. `posture scratchpad` shows them all, for a key of your own.
 - **Pins**: A workspace or a part of a window stays in sight in a corner, live.
 - **Notifications**: Grouped notifications with quiet hours, held while you share your screen.
 - **Lock and idle**: Lock screen with password and fingerprint, idle manager, and a password

@@ -15,6 +15,8 @@
 #   PSTR_PEEK=24 dev/render.sh --mode windows --res 1280x800       # the bar's peek at workspace 24
 #   PSTR_PIN=24 dev/render.sh --mode windows --res 1280x800        # workspace 24 pinned, from 1
 #   PSTR_PIN=24 PSTR_PINS_OPEN=1 dev/render.sh --mode windows ...  # and the bar's pins popover
+#   PSTR_SHELF=3 dev/render.sh --mode windows ...                  # three windows put away, marks in the bar
+#   PSTR_SHELF=3 PSTR_SHELF_OPEN=card dev/render.sh --mode windows # their card; =2 the peek of the second mark
 #   PSTR_OUTPUTS=2 dev/render.sh --mode keybinds --res 1280x800    # every output, side by side
 #   PSTR_OUTPUTS=2 dev/render.sh --mode osd --res 1280x800         # the OSD card, on each output
 #   dev/render.sh --mode screenshot --res 1200x800                 # the region selector
@@ -229,6 +231,7 @@ case "$MODE" in
   polkit)    "$BIN" polkit-agent >"$APP_LOG" 2>&1 & ;;
   windows)
     POSTURE_PEEK_OPEN="${PSTR_PEEK:-}" POSTURE_PINS_OPEN="${PSTR_PINS_OPEN:-}" \
+      POSTURE_SHELF_OPEN="${PSTR_SHELF_OPEN:-}" \
       POSTURE_PICK_FIRST="${PSTR_WINDOW_SHOT:-}" \
       POSTURE_PANEL_QUERY="${PSTR_LAUNCH_QUERY:-}" "$BIN" >"$APP_LOG" 2>&1 &
     for _ in $(seq 1 200); do
@@ -256,6 +259,20 @@ case "$MODE" in
     # (POSTURE_PEEK_OPEN, set before launch above).
     if [ -n "${PSTR_PEEK:-}" ]; then
       sleep 1.2
+    # PSTR_SHELF=<n> puts n windows in the scratchpad. PSTR_SHELF_DO is a
+    # sway command to run on the way out ('scratchpad show').
+    elif [ -n "${PSTR_SHELF:-}" ]; then
+      for i in $(seq 1 "$PSTR_SHELF"); do
+        swaymsg exec "timeout 120 ${PSTR_SHELF_APP:-alacritty -T 'Window $i' -e sh -c 'echo; echo \"  window $i\"; sleep 100'}" >/dev/null 2>&1 || true
+        # By its title, once it is there: whatever has the focus is another.
+        for _ in $(seq 1 50); do
+          swaymsg "[title=\"^Window $i\$\"] floating enable, resize set 720 460, move scratchpad" 2>/dev/null \
+            | grep -q '"success": true' && break
+          sleep 0.1
+        done
+      done
+      [ -n "${PSTR_SHELF_DO:-}" ] && { swaymsg "$PSTR_SHELF_DO" >/dev/null 2>&1 || true; }
+      sleep 2.8
     # PSTR_LAUNCH_QUERY=<text> opens the panel's search with that query
     # typed (POSTURE_PANEL_QUERY on the main process), for its rows of
     # windows already open.

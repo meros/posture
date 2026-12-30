@@ -33,6 +33,9 @@ pub struct Bar {
     /// waiting, with the unread count (`bar/messages.rs`).
     #[serde(default = "yes")]
     pub messages: bool,
+    /// A mark for each window in the scratchpad (`bar/shelf.rs`).
+    #[serde(default = "yes")]
+    pub scratchpad: bool,
     #[serde(default = "yes")]
     pub battery: bool,
     #[serde(default = "yes")]
@@ -53,6 +56,7 @@ impl Default for Bar {
             media: true,
             tray: true,
             messages: true,
+            scratchpad: true,
             battery: true,
             presence: true,
             look_mode: true,

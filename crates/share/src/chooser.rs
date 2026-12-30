@@ -29,7 +29,7 @@ use posture_ui::ui;
 use posture_ui::window_view;
 
 use crate::choice::{Choice, Item};
-use crate::facts::{self, Apps, Facts, Here, Snapshot};
+use crate::facts::{self, Facts, Here, Snapshot};
 use crate::offer::Source;
 
 /// How long the compositor and the desktop files may take before the card
@@ -139,7 +139,12 @@ async fn present(chooser: Rc<Chooser>, app: gtk4::Application, shown: Box<dyn Fn
             Ok(Ok(s)) => s,
             _ => {
                 log::warn!("share: the compositor did not answer; shown by the portal's words");
-                facts::snapshot(&chooser.sources, None, &[], &Apps::new())
+                facts::snapshot(
+                    &chooser.sources,
+                    None,
+                    &[],
+                    &posture_system::apps::Apps::new(),
+                )
             }
         }
     };

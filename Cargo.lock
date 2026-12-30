@@ -1871,6 +1871,7 @@ dependencies = [
  "posture-devices",
  "posture-jump",
  "posture-screenshot",
+ "posture-system",
  "posture-ui",
  "serde",
  "serde_json",
@@ -1896,6 +1897,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "futures-util",
+ "gio",
  "glib",
  "libc",
  "log",

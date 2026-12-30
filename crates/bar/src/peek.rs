@@ -13,6 +13,9 @@
 //! way of the click that switches. Leaving the button starts a short grace
 //! instead of closing, and the pointer arriving on the card cancels it, so
 //! the pin button can be reached across the gap between the two.
+//!
+//! The marks of the windows that are put away (`shelf.rs`) peek the same way
+//! ([`on_rest`]).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -31,6 +34,7 @@ const HOVER_MS: u64 = 350;
 /// How long the peek stays after the pointer leaves the button or the card,
 /// for the trip from one to the other.
 const GRACE_MS: u64 = 250;
+
 #[derive(Default)]
 struct Peek {
     /// The hover delay, before the peek opens.
@@ -38,7 +42,8 @@ struct Peek {
     /// The grace, before it closes.
     closing: Timeout,
     popover: Option<gtk4::Popover>,
-    view: Option<View>,
+    /// What feeds the card's picture.
+    keep: Option<Box<dyn std::any::Any>>,
     /// Bumped on every close, so a tree read that lands after the pointer
     /// left opens nothing.
     generation: u64,
@@ -46,35 +51,45 @@ struct Peek {
 
 type State = Rc<RefCell<Peek>>;
 
-/// Give `button` a peek at `workspace`. `on_screen` says whether the
-/// workspace is showing on some output right now, read at hover time.
-pub fn attach(button: &gtk4::Button, workspace: String, on_screen: Rc<dyn Fn(&str) -> bool>) {
+/// Open a card on `button` when the pointer rests on it, unless `wanted`
+/// says there is nothing to peek at then. `open` fills it and calls
+/// [`show`], at once or when it has read what it needs; a [`Turn`] whose
+/// peek was closed meanwhile shows nothing.
+pub fn on_rest(
+    button: &gtk4::Button,
+    wanted: impl Fn() -> bool + 'static,
+    open: impl Fn(Turn) + 'static,
+) -> Rc<dyn Fn()> {
     let state: State = Rc::default();
+    let open: Rc<dyn Fn()> = {
+        let state = Rc::downgrade(&state);
+        let button = button.downgrade();
+        Rc::new(move || {
+            if let (Some(state), Some(button)) = (state.upgrade(), button.upgrade()) {
+                let generation = state.borrow().generation;
+                open(Turn {
+                    state,
+                    button,
+                    generation,
+                });
+            }
+        })
+    };
     let motion = gtk4::EventControllerMotion::new();
     {
         let state = state.clone();
-        let button_w = button.downgrade();
-        let workspace = workspace.clone();
+        let open = open.clone();
         motion.connect_enter(move |_, _, _| {
             cancel_close(&state);
             // Back from the card, or never gone: the peek is still up.
-            if state.borrow().popover.is_some() || state.borrow().opening.is_armed() {
+            if state.borrow().popover.is_some() || state.borrow().opening.is_armed() || !wanted() {
                 return;
             }
-            if on_screen(&workspace) {
-                return;
-            }
-            let state_c = state.clone();
-            let button_w = button_w.clone();
-            let workspace = workspace.clone();
+            let open = open.clone();
             state
                 .borrow()
                 .opening
-                .arm(Duration::from_millis(HOVER_MS), move || {
-                    if let Some(button) = button_w.upgrade() {
-                        open(&state_c, &button, workspace);
-                    }
-                });
+                .arm(Duration::from_millis(HOVER_MS), move || open());
         });
     }
     {
@@ -85,32 +100,67 @@ pub fn attach(button: &gtk4::Button, workspace: String, on_screen: Rc<dyn Fn(&st
         });
     }
     button.add_controller(motion);
-
-    // Harness hook: the nested session in dev/render.sh has no pointer, so
-    // `POSTURE_PEEK_OPEN=<workspace>` opens that button's peek on its own,
-    // down the same path a hover takes after its delay.
-    if posture_base_core::demo::var("POSTURE_PEEK_OPEN").is_some_and(|w| w == workspace) {
-        let state = state.clone();
-        let button_w = button.downgrade();
-        let workspace = workspace.clone();
-        glib::timeout_add_local_once(Duration::from_millis(500), move || {
-            if let Some(button) = button_w.upgrade() {
-                open(&state, &button, workspace);
-            }
-        });
-    }
-    // The click switches; the peek has nothing left to show.
+    // The click acts; the peek has nothing left to show.
     let state_c = state.clone();
     button.connect_clicked(move |_| close(&state_c));
     // A button destroyed under the pointer (the bar rebuilt its pills) must
     // not leave a popover or a capture behind.
     button.connect_destroy(move |_| close(&state));
+    open
 }
 
-fn open(state: &State, button: &gtk4::Button, workspace: String) {
-    let generation = state.borrow().generation;
-    let state = state.clone();
-    let button = button.clone();
+/// Give `button` a peek at `workspace`. `on_screen` says whether the
+/// workspace is showing on some output right now, read at hover time.
+pub fn attach(button: &gtk4::Button, workspace: String, on_screen: Rc<dyn Fn(&str) -> bool>) {
+    let wanted = {
+        let workspace = workspace.clone();
+        move || !on_screen(&workspace)
+    };
+    let open = {
+        let workspace = workspace.clone();
+        move |turn| read(turn, workspace.clone())
+    };
+    let open = on_rest(button, wanted, open);
+
+    // Harness hook: the nested session in dev/render.sh has no pointer, so
+    // `POSTURE_PEEK_OPEN=<workspace>` opens that button's peek on its own,
+    // down the same path a hover takes after its delay.
+    if posture_base_core::demo::var("POSTURE_PEEK_OPEN").is_some_and(|w| w == workspace) {
+        glib::timeout_add_local_once(Duration::from_millis(500), move || open());
+    }
+}
+
+/// One rest of the pointer on a button: where its card goes.
+pub struct Turn {
+    state: State,
+    pub button: gtk4::Button,
+    generation: u64,
+}
+
+impl Turn {
+    /// Whether the pointer still waits for the card.
+    fn is_wanted(&self) -> bool {
+        self.state.borrow().generation == self.generation
+            && self.state.borrow().popover.is_none()
+            && self.button.parent().is_some()
+    }
+
+    /// What closes the card, for a button on it.
+    fn closer(&self) -> impl Fn() + 'static {
+        let state = self.state.clone();
+        move || close(&state)
+    }
+
+    /// Show `content`, and hold `keep` (what feeds its picture) for as long
+    /// as it is up.
+    pub fn show(self, content: &impl IsA<gtk4::Widget>, keep: impl std::any::Any) {
+        if self.is_wanted() {
+            present(&self.state, &self.button, content, Box::new(keep));
+        }
+    }
+}
+
+fn read(turn: Turn, workspace: String) {
     let name = workspace.clone();
     posture_base_core::spawn::spawn_work(
         move || {
@@ -121,24 +171,17 @@ fn open(state: &State, button: &gtk4::Button, workspace: String) {
             posture_jump::jump::scene::scene(&tree, &name)
         },
         move |scene| {
-            if state.borrow().generation != generation || button.parent().is_none() {
-                return;
+            if let Some(scene) = scene.filter(|_| turn.is_wanted()) {
+                show(turn, workspace, scene);
             }
-            let Some(scene) = scene else { return };
-            show(&state, &button, workspace, scene);
         },
     );
 }
 
-fn show(
-    state: &State,
-    button: &gtk4::Button,
-    workspace: String,
-    scene: posture_jump::jump::scene::Scene,
-) {
+fn show(turn: Turn, workspace: String, scene: posture_jump::jump::scene::Scene) {
     let label = posture_base_core::sway::workspace::label(&workspace);
     let mut view = View::new(&label, "click to go");
-    view.set_scale(posture_jump::jump::card::device_scale(button));
+    view.set_scale(posture_jump::jump::card::device_scale(&turn.button));
     view.show_scene(Some(scene));
 
     // The pin button: pin what you are looking at, or unpin it.
@@ -148,10 +191,10 @@ fn show(
         view.action(PIN_GLYPH, "Pin")
     };
     {
-        let state = state.clone();
+        let close = turn.closer();
         let workspace = workspace.clone();
         toggle.connect_clicked(move |_| {
-            close(&state);
+            close();
             if let Some(pins) = pin::handle() {
                 pins.toggle(workspace.clone());
             }
@@ -160,18 +203,27 @@ fn show(
     // A click on the picture goes there, as on a pin.
     let click = gtk4::GestureClick::new();
     {
-        let state = state.clone();
+        let close = turn.closer();
         click.connect_released(move |_, _, _, _| {
-            close(&state);
+            close();
             pin::go(&workspace);
         });
     }
     view.picture().add_controller(click);
+    let content = view.widget().clone();
+    turn.show(&content, view);
+}
 
+fn present(
+    state: &State,
+    button: &gtk4::Button,
+    content: &impl IsA<gtk4::Widget>,
+    keep: Box<dyn std::any::Any>,
+) {
     // The bar's own popover chassis, so a peek looks like every other thing
     // that opens from the bar.
     let (popover, body) = popover::chassis(button);
-    body.append(view.widget());
+    body.append(content);
     // The pointer on the card holds the peek open; leaving it starts the
     // grace, as leaving the button does.
     let motion = gtk4::EventControllerMotion::new();
@@ -191,7 +243,7 @@ fn show(
 
     let mut st = state.borrow_mut();
     st.popover = Some(popover);
-    st.view = Some(view);
+    st.keep = Some(keep);
 }
 
 fn cancel_close(state: &State) {
@@ -213,14 +265,14 @@ fn close_soon(state: &State) {
 
 fn close(state: &State) {
     cancel_close(state);
-    let (popover, view) = {
+    let (popover, keep) = {
         let mut st = state.borrow_mut();
         st.generation += 1;
         st.opening.cancel();
-        (st.popover.take(), st.view.take())
+        (st.popover.take(), st.keep.take())
     };
     // The capture before the card it draws into.
-    drop(view);
+    drop(keep);
     if let Some(popover) = popover {
         popover.popdown();
         // The chassis also unparents when the button dies; whichever runs

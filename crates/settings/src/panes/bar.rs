@@ -37,7 +37,7 @@ use super::View;
 const OSD_PLACES: [(&str, bool); 2] = [("Centre card", false), ("In the bar", true)];
 
 /// The segments, and the switch for each.
-static SEGMENTS: [Toggle<Bar>; 6] = [
+static SEGMENTS: [Toggle<Bar>; 7] = [
     Toggle {
         label: "Media mark",
         hint: "What is playing, at the left of the right cluster.",
@@ -58,6 +58,13 @@ static SEGMENTS: [Toggle<Bar>; 6] = [
         line: None,
         get: |b| b.messages,
         set: |b, v| b.messages = v,
+    },
+    Toggle {
+        label: "Put-away windows",
+        hint: "A mark for each window in the scratchpad, beside the workspaces. A click brings the window back, and another puts it away.",
+        line: Some("The windows in the scratchpad"),
+        get: |b| b.scratchpad,
+        set: |b, v| b.scratchpad = v,
     },
     Toggle {
         label: "Battery",
@@ -414,6 +421,7 @@ pub const SEARCH: &[Entry] = &[
     row("Segments", "Media mark", "What is playing, on the bar", &["music", "now playing", "player", "mpris", "song"]).keys(&["bar.media"]).toggle("bar.media"),
     row("Segments", "Tray", "Status icons from applications", &["system tray", "systray", "status icons", "appindicator", "tray icons"]).keys(&["bar.tray"]).toggle("bar.tray"),
     row("Segments", "Messages", "Slack, Teams, Discord and Telegram on the bar, with unread counts", &["slack", "teams", "discord", "telegram", "chat", "unread", "messages"]).keys(&["bar.messages"]).toggle("bar.messages"),
+    row("Segments", "Put-away windows", "The windows in the scratchpad", &["scratchpad", "minimise", "minimize", "hidden", "tray"]).keys(&["bar.scratchpad"]).toggle("bar.scratchpad"),
     row("Segments", "Battery", "The battery segment of the bar", &["power", "charge", "percentage"]).keys(&["bar.battery"]).toggle("bar.battery"),
     row("Segments", "Presence", "The presence sensor's mark", &["sensor", "proximity"]).keys(&["bar.presence"]).toggle("bar.presence"),
     row("Segments", "Light or dark", "Switch the mode from the bar", &["dark mode", "light mode", "theme", "mode toggle", "night mode", "auto"]).keys(&["bar.look_mode"]).toggle("bar.look_mode"),
@@ -493,6 +501,7 @@ mod tests {
                 "media",
                 "messages",
                 "presence",
+                "scratchpad",
                 "tray"
             ]
         );

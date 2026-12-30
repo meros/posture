@@ -38,8 +38,8 @@ sections and fields (crates/model/data/settings-defaults.json has every default)
   idle       dim_after_s, dim_level, lock_after_s, lock_dim_after_s, blank_after_s,
              battery_blank_after_s (shorter screen-off on battery, 0 is no override),
              suspend_after_s (0 is never), walk_away_lock, face_unlock
-  bar        clock_24h, clock_date, osd_in_bar, osd_messages, media, tray, messages, battery, presence,
-             look_mode
+  bar        clock_24h, clock_date, osd_in_bar, osd_messages, media, tray, messages, scratchpad, battery,
+             presence, look_mode
   messages   apps (a JSON list of chat apps: docs/SETTINGS.md)
   battery_saver  enabled, when (battery|low|always), wallpaper (keep|pause|black),
              brightness (30-100, percent of what it was), dark, stop_motion,

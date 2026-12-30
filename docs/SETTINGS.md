@@ -215,6 +215,7 @@ height are fixed.
 | `bar.media` | `true` | Show what is playing |
 | `bar.tray` | `true` | Show app tray icons |
 | `bar.messages` | `true` | Show [chat apps](#chat-apps) with unread counts |
+| `bar.scratchpad` | `true` | Show a mark for each window in the scratchpad |
 | `bar.battery` | `true` | Show the battery |
 | `bar.look_mode` | `true` | Show the light and dark switch |
 | `bar.osd_in_bar` | `false` | Show volume and brightness in the bar instead of on a card |

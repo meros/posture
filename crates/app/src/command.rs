@@ -21,6 +21,8 @@ pub enum PanelCommand {
     /// `label …`: the rest of the words, for `posture_label`.
     Label(Vec<String>),
     Pin(PinAction),
+    /// `scratchpad`: open or close the card with the windows put away.
+    Scratchpad,
     /// `screenshot [kind]`, for `Shot::parse`.
     Screenshot(Option<String>),
     /// `report [area]`, for `Area::parse`.
@@ -82,6 +84,7 @@ impl PanelCommand {
                     .map_or(PinAction::SelectRegion, PinAction::Region),
                 _ => PinAction::Focused,
             }),
+            "scratchpad" => PanelCommand::Scratchpad,
             "screenshot" => PanelCommand::Screenshot(arg(1).map(str::to_string)),
             "report" => PanelCommand::Report(arg(1).map(str::to_string)),
             "census" => PanelCommand::Census {
@@ -136,6 +139,7 @@ mod tests {
             PanelCommand::Label(vec!["show".into(), "3".into()])
         );
         assert_eq!(parse("label"), PanelCommand::Label(Vec::new()));
+        assert_eq!(parse("scratchpad"), PanelCommand::Scratchpad);
         assert_eq!(parse("screenshot"), PanelCommand::Screenshot(None));
         assert_eq!(
             parse("screenshot region"),

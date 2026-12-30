@@ -20,11 +20,13 @@ mod peek;
 mod pins;
 mod popover;
 mod presence;
+mod shelf;
 mod start;
 mod tray;
 mod workspaces;
 
 pub use messages::read_list as read_chat_apps;
+pub use shelf::{Opened, SIGN as SHELF_ICON};
 
 use std::rc::Rc;
 
@@ -44,6 +46,8 @@ struct BarWindow {
     surface: Surface,
     /// OSD interjections route here (docs/internals/BAR.md).
     decision: decision::DecisionSlot,
+    /// The windows that are put away, for `posture scratchpad`.
+    shelf: shelf::Handle,
 }
 
 /// Keeps one bar window per connected output, following monitor hotplug.
@@ -61,6 +65,8 @@ pub struct BarManager {
     /// What the Messages cluster shows, one model for every output's bar: a
     /// per-window subscription would count each notification once per screen.
     messages: Rc<messages::Messages>,
+    /// The windows that are put away, one model for every output's bar.
+    shelf: Rc<shelf::Shelf>,
     /// What this computer adds, one segment each on every output's bar.
     modules: Rc<posture_modules::Modules>,
     open_page: OpenPage,
@@ -69,10 +75,12 @@ pub struct BarManager {
 }
 
 impl BarManager {
+    #[allow(clippy::too_many_arguments)] // one per service the bar reads
     pub fn new(
         app: &gtk4::Application,
         sway: Rc<SwayService>,
         audio: Rc<posture_audio::AudioService>,
+        capture: Rc<posture_system::capture::CaptureService>,
         notifications: posture_notifyd::store::StoreRef,
         modules: Rc<posture_modules::Modules>,
         toggle_panel: Rc<dyn Fn()>,
@@ -80,6 +88,7 @@ impl BarManager {
     ) -> Rc<Self> {
         let tray = posture_system::tray::TrayService::start();
         let messages = messages::Messages::start(&sway, &tray, &notifications);
+        let shelf = shelf::Shelf::start(&sway, &messages, &audio, &capture);
         let manager = Rc::new(Self {
             app: app.clone(),
             windows: PerMonitor::new(),
@@ -88,6 +97,7 @@ impl BarManager {
             mpris: posture_system::mpris::MprisService::start(),
             tray,
             messages,
+            shelf,
             modules,
             open_page,
             toggle_panel,
@@ -100,11 +110,26 @@ impl BarManager {
         manager.windows.watch(move |monitor| {
             let manager = weak.upgrade().expect("the bar manager outlives its bars");
             // build_bar_window maps the window itself (Reveal enter).
-            let (surface, decision) = build_bar_window(&manager, monitor);
-            BarWindow { surface, decision }
+            build_bar_window(&manager, monitor)
         });
 
         manager
+    }
+
+    /// Open the card with the windows that are put away, or close it: on the
+    /// screen with the focus, or on the first bar when that has none.
+    pub fn toggle_shelf(&self) -> Opened {
+        let output = posture_base_core::sway::ipc::focused_output_from(Some(&self.sway));
+        let output = output.as_deref();
+        let mut on = false;
+        self.windows.for_each(|bar| on |= bar.shelf.is_on(output));
+        let mut opened = None;
+        self.windows.for_each(|bar| {
+            if opened.is_none() && (!on || bar.shelf.is_on(output)) {
+                opened = Some(bar.shelf.toggle());
+            }
+        });
+        opened.unwrap_or(Opened::NoTray)
     }
 
     /// Route a volume/brightness OSD into the decision slot of every bar,
@@ -118,7 +143,7 @@ impl BarManager {
     }
 }
 
-fn build_bar_window(bar: &BarManager, monitor: &gdk::Monitor) -> (Surface, decision::DecisionSlot) {
+fn build_bar_window(bar: &BarManager, monitor: &gdk::Monitor) -> BarWindow {
     let BarManager {
         app,
         sway,
@@ -126,6 +151,7 @@ fn build_bar_window(bar: &BarManager, monitor: &gdk::Monitor) -> (Surface, decis
         mpris,
         tray,
         messages,
+        shelf,
         modules,
         open_page,
         toggle_panel,
@@ -181,6 +207,9 @@ fn build_bar_window(bar: &BarManager, monitor: &gdk::Monitor) -> (Surface, decis
     // No per-output argument: the strip states the world identically on
     // every bar, and its groups say which screen each workspace is on.
     left.append(&workspaces::build(sway));
+    // What is on no workspace comes right after them.
+    let (put_away, shelf) = shelf::build(shelf, monitor);
+    left.append(&put_away);
     // Center: the decision slot — the critical battery, empty at nominal
     // (`decision.rs`).
     let center = gtk4::Box::builder()
@@ -261,7 +290,11 @@ fn build_bar_window(bar: &BarManager, monitor: &gdk::Monitor) -> (Surface, decis
     // Bars never hide.
     surface.show();
 
-    (surface, decision)
+    BarWindow {
+        surface,
+        decision,
+        shelf,
+    }
 }
 
 /// Show `widget` while `wanted` says so, now and on every settings change,

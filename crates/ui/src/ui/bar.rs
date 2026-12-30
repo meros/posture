@@ -142,6 +142,96 @@ pub mod mark {
     }
 }
 
+/// What the corner of a [`WindowMark`] says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Corner {
+    None,
+    /// The window plays sound.
+    Sound,
+    /// It asks for attention; the mark goes to the one red with it.
+    Urgent,
+}
+
+/// A window that comes and goes, as a mark: its app's icon, a line under it
+/// while the window is on screen, and a corner for what else it says. Each
+/// is a shape, so the mark reads without colour.
+pub struct WindowMark {
+    pub button: gtk4::Button,
+    corner: gtk4::Box,
+    sound: gtk4::Image,
+}
+
+/// A [`WindowMark`] with `face` for the window: an icon, or a count that
+/// stands for several.
+pub fn window_mark(face: &impl IsA<gtk4::Widget>) -> WindowMark {
+    face.add_css_class("ui-window-mark-face");
+    face.set_halign(Align::Center);
+    face.set_valign(Align::Center);
+    let line = gtk4::Box::builder()
+        .halign(Align::Center)
+        .valign(Align::End)
+        .can_target(false)
+        .css_classes(["ui-window-mark-line"])
+        .build();
+    // A picture, not a letter: a line of text is higher than the corner.
+    let sound = gtk4::Image::from_icon_name("audio-volume-high-symbolic");
+    sound.set_pixel_size(9);
+    sound.set_hexpand(true);
+    let corner = gtk4::Box::builder()
+        .halign(Align::End)
+        .valign(Align::Start)
+        .can_target(false)
+        .visible(false)
+        .css_classes(["ui-window-mark-corner"])
+        .build();
+    let over = gtk4::Overlay::builder().child(face).build();
+    corner.append(&sound);
+    over.add_overlay(&line);
+    over.add_overlay(&corner);
+    let button = mark(&over, false);
+    button.add_css_class("ui-window-mark");
+    WindowMark {
+        button,
+        corner,
+        sound,
+    }
+}
+
+impl WindowMark {
+    /// Show whether the window is on screen, and what the corner says.
+    pub fn set(&self, on_screen: bool, corner: Corner) {
+        toggle(&self.button, "on-screen", on_screen);
+        set_danger(&self.button, corner == Corner::Urgent);
+        self.sound.set_visible(corner == Corner::Sound);
+        self.corner.set_visible(corner != Corner::None);
+    }
+}
+
+/// A window to pick out of several: its picture over its name. The picked
+/// one (`set_selected`) stands on a fill and shows its actions
+/// ([`window_tile::actions`]).
+pub fn window_tile() -> gtk4::Box {
+    let tile = gtk4::Box::builder()
+        .orientation(Orientation::Vertical)
+        .spacing(posture_tokens::space(2))
+        .focusable(true)
+        .accessible_role(gtk4::AccessibleRole::Button)
+        .css_classes(["ui-window-tile"])
+        .build();
+    tile.set_cursor_from_name(Some("pointer"));
+    tile
+}
+
+pub mod window_tile {
+    use gtk4::prelude::*;
+
+    /// What can be done with the window: there for the picked tile, and
+    /// always in the layout, so that nothing moves when the pick does.
+    pub fn actions(w: &impl IsA<gtk4::Widget>) {
+        w.add_css_class("ui-window-tile-actions");
+    }
+}
+
 /// A thin pill down a card's leading edge, in categorical slot `n`
 /// (1..=`CATEGORIES`), or in the muted text level when there is none.
 pub fn rail(n: Option<usize>) -> gtk4::Box {

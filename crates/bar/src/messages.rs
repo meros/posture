@@ -143,6 +143,25 @@ impl Messages {
         self.chips.with(Clone::clone)
     }
 
+    /// The windows that a mark here shows and hides, by container id: none
+    /// while the cluster is off.
+    pub fn reached(&self) -> Vec<i64> {
+        if !posture_model::store::with(|s| s.bar().messages) {
+            return Vec::new();
+        }
+        (self.chips().iter())
+            .filter_map(|chip| match chip.presence {
+                Presence::Open { con_id, .. } => Some(con_id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Fires when [`Self::reached`] may have changed, the setting aside.
+    pub fn changes(&self) -> &posture_base_core::service::Changes {
+        self.chips.changes()
+    }
+
     fn chip(&self, client: &str) -> Option<Chip> {
         self.chips().into_iter().find(|c| c.client.id == client)
     }

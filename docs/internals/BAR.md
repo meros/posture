@@ -28,7 +28,7 @@ What the bar shows, when it changes, and what it never does. It is on screen all
 One card per output, at the bottom, 38 px high. The card is always there, and marks come and go
 inside it behind a 200 ms Revealer, so the compositor's glass never has to appear or vanish.
 
-- **Left:** the start button and the workspaces.
+- **Left:** the start button, the workspaces, and the [windows that are put away](#windows-that-are-put-away).
 - **Centre: the decision slot.** Empty means nothing needs you. Its one standing occupant is a
   critical battery. The volume and brightness card interrupts for 1.5 s and gives the slot back; over
   a fullscreen window it is a card on the screen instead.
@@ -41,6 +41,27 @@ One mark per chat client, shown while the client runs or has something waiting. 
 built-in ones (`posture_base_core::clients::built_in`) and those of the setting `messages.apps`. The
 unread count stands beside the mark in a neutral badge, never red. The tray leaves these clients out
 while the cluster is on, and otherwise shows every StatusNotifierItem except the `Passive` ones.
+
+### Windows that are put away
+
+A window in the scratchpad is on no workspace, so without a mark nothing says that it is there. Each one
+has a mark right after the workspaces; an empty scratchpad takes no room (`crates/bar/src/shelf.rs`).
+
+- **One rule for a press.** If you can see the window, it goes away. If you cannot, it comes to the screen
+  whose bar you pressed; one that is behind another window is raised.
+- **Out of sight and on screen** differ by a line under the icon, not by strength alone. A mark keeps its
+  place while its window comes and goes, and a new one goes last.
+- **One mark for each window, never a number for an app.** A number beside an icon already means unread.
+  From seven windows, five have a mark and "+2" stands for the rest; it carries their urgency too. A
+  narrow screen has room for three.
+- **What a mark cannot say, a picture does.** The pointer resting on a mark shows that window live. The
+  box opens a card with all of them, which `posture scratchpad` does from a key; every action is a
+  button there, and the card can be used without a pointer.
+- **No window twice.** A chat window that its [message mark](#messages) shows and hides has none here.
+- **Sound** is a speaker in the corner. It is matched by process, so a program that keeps several windows in
+  one process, as browsers do, gets none rather than a wrong one.
+- **Private windows** (Poise's `poise_private`) show a lock and no title while the screen is shared. When
+  the compositor does not answer, all of them do. Titles are never logged.
 
 ### Hazard lane
 
@@ -79,6 +100,8 @@ buttons are.
 | battery critical | a nudge, red, the decision slot | the charger is connected |
 | battery low | the percentage, amber | above 30 %, or charging |
 | urgent workspace | a nudge of its button | the workspace gets focus |
+| a put-away window that wants attention | its mark, red with a dot | the window gets focus |
+| a put-away window that plays | a speaker on its mark | it is silent |
 | caffeine, a sway mode | a glyph, amber | it is switched off, or the mode is left |
 | microphone in use | a glyph, amber | nothing records |
 | wired adapter blocked | a glyph, amber | it is unplugged, or allowed again |
@@ -88,7 +111,7 @@ buttons are.
 
 ## Cadence
 
-Workspaces, messages, hazards and modules follow events. The battery and the decision slot are read every
+Workspaces, put-away windows, messages, hazards and modules follow events. The battery and the decision slot are read every
 30 s, because sysfs has no edge to subscribe to. The clock wakes once a minute, and media when the
 player changes, plus once a second while its popover is open.
 
@@ -96,6 +119,8 @@ player changes, plus once a second while its popover is open.
 
 - **App glyphs in place of the workspace labels.** They are hard to read at 10 px, and the labels are
   the key bindings in print.
+- **A middle click that closes a put-away window, and dragging its mark.** You would close something you
+  cannot see, and nothing says that a mark can be dragged. Both actions are buttons on the card.
 - **Popups for notifications or media in the centre.** They change too many times an hour.
 - **An animation when you switch workspace.** It is the most frequent event there is, so the width
   changes in one step.
