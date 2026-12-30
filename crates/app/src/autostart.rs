@@ -195,7 +195,7 @@ fn buttons(several: bool) -> [(String, String); 2] {
 }
 
 /// `background`: parts of the system without a window start with them.
-fn question(names: &[&str], background: bool) -> Notification {
+pub(crate) fn question(names: &[&str], background: bool) -> Notification {
     let (summary, mut body) = match names {
         [one] => (
             format!("{one} wants to open when you log in"),

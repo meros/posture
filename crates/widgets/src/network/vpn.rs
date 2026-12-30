@@ -26,7 +26,7 @@ pub struct VpnList {
 impl VpnList {
     pub fn new(on_toggle: Rc<dyn Fn(String, bool)>) -> VpnList {
         VpnList {
-            list: ui::list(),
+            list: ui::list("VPN"),
             rows: RefCell::default(),
             syncing: Rc::default(),
             on_toggle,

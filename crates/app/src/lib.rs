@@ -1,5 +1,7 @@
 mod autostart;
 mod command;
+#[cfg(test)]
+mod names_tests;
 pub mod preview;
 pub mod settings_cli;
 mod surfaces;

@@ -224,7 +224,8 @@ async fn start_greeter(conn: &Connection, vt: u32) -> zbus::Result<()> {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     Err(zbus::Error::Failure(format!(
-        "no greeter session on {tty} after {GREETER_WAIT:?}"
+        "no login screen on {tty} after {:?}",
+        GREETER_WAIT
     )))
 }
 
@@ -243,11 +244,11 @@ async fn to_greeter(conn: &Connection, cfg: &Config, sessions: &[Session]) -> Re
         }
     }
     let Some(vt) = rows::free_vt(sessions, &cfg.spare_vts) else {
-        return Err("no idle greeter or free VT".into());
+        return Err("no login screen to go to, and no free place for a new one".into());
     };
     start_greeter(conn, vt)
         .await
-        .map_err(|e| format!("could not start a greeter on tty{vt}: {e}"))
+        .map_err(|e| format!("could not start a login screen on tty{vt}: {e}"))
 }
 
 /// `--greeter`: go to the login screen. Picking the user is the greeter's job.

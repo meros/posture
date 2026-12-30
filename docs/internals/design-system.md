@@ -591,6 +591,13 @@ beside the rule with its reason; no file is excused.
 | `surface-on-window` | `ui::surface::adopt` or `ui::window::adopt` on a window; it goes on the root child |
 | `layer-window` | a layer-shell window made outside `crates/ui/src/shell/` |
 | `layer-namespace` | a namespace written as a string |
+| `words` | "Helm", "greeter", "/proc", or an "output" that is a screen, in a text people read or a page in `docs/` |
+
+A control says what it is to a screen reader. The rows that `posture_settings_kit::form`, `ui::field`
+and `ui::switch_row` make do it by themselves. A row built by hand calls `ui::a11y::label` with the words
+beside the control, or `ui::a11y::name` when there are none. Two tests walk every page of the settings
+and of the panel, and fail for each control that can have the focus and has no name
+(`everything_in_settings_has_a_name`, `everything_on_the_panels_pages_has_a_name`).
 
 ## 8. Looking at a change
 

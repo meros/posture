@@ -52,7 +52,8 @@ fn rust_files() -> Vec<PathBuf> {
             && !rel.starts_with("crates/ui/src/ui")
             && rel != Path::new("crates/ui/src/design_lint.rs")
             && !rel.starts_with("crates/ui/src/design_lint")
-            && p.file_name().is_some_and(|n| n != "tests.rs")
+            && p.file_name()
+                .is_some_and(|n| !n.to_string_lossy().ends_with("tests.rs"))
     });
     out
 }
@@ -120,7 +121,8 @@ pub(super) fn rust_code(src: &str) -> String {
         code = String::from_utf8(bytes).unwrap();
         from = end;
     }
-    code
+    // A quote of its own would open a string for `string_literals`.
+    code.replace("'\"'", "' '")
 }
 
 /// Length up to and including the bracket closing the one `s` starts with.
@@ -406,6 +408,19 @@ pub(super) fn rust_violations() -> Vec<Violation> {
             );
         }
 
+        // Words from the code in a text.
+        let output_is_a_screen = file.starts_with("crates/settings/");
+        for (at, text) in read_texts(&code) {
+            if let Some(word) = code_word(text, output_is_a_screen) {
+                push(
+                    at,
+                    Words,
+                    collapse(text),
+                    format!("nobody who reads it knows what \"{word}\" is"),
+                );
+            }
+        }
+
         // Classes.
         for needle in ["add_css_class(", ".css_classes(", "set_css_classes("] {
             for (at, args) in calls(&code, needle) {
@@ -426,6 +441,71 @@ pub(super) fn rust_violations() -> Vec<Violation> {
         }
     }
     out
+}
+
+/// The pages for people who use Posture, held to the same words as its texts.
+pub(super) fn docs_violations() -> Vec<Violation> {
+    let docs = root().join("docs");
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(&docs).unwrap().flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|x| x != "md") {
+            continue;
+        }
+        let page = std::fs::read_to_string(&path).unwrap();
+        for (i, line) in page.lines().enumerate() {
+            if let Some(word) = code_word(line, false) {
+                out.push(Violation {
+                    file: format!("docs/{}", entry.file_name().display()),
+                    line: i + 1,
+                    rule: Words,
+                    text: line.to_string(),
+                    why: format!("nobody who reads it knows what \"{word}\" is"),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Every string of `code` that somebody may read: with a space in it, since
+/// a single word is a name or a path, and not in a log line or a failure.
+pub(super) fn read_texts(code: &str) -> Vec<(usize, &str)> {
+    let mut unread = Vec::new();
+    for needle in [
+        "debug!(",
+        "info!(",
+        "warn!(",
+        "error!(",
+        "trace!(",
+        "print!(",
+        "println!(",
+        "assert!(",
+        "panic!(",
+        "expect(",
+    ] {
+        for (at, args) in calls(code, needle) {
+            unread.push(at..at + needle.len() + args.len());
+        }
+    }
+    let start = code.as_ptr() as usize;
+    string_literals(code)
+        .into_iter()
+        .map(|text| (text.as_ptr() as usize - start, text))
+        .filter(|(at, text)| text.contains(' ') && !unread.iter().any(|r| r.contains(at)))
+        .collect()
+}
+
+/// The word in `text` that only the code knows.
+pub(super) fn code_word(text: &str, output_is_a_screen: bool) -> Option<&str> {
+    text.split(|c: char| !(c.is_alphanumeric() || c == '/'))
+        .find(|word| {
+            let lower = word.to_lowercase();
+            matches!(lower.as_str(), "helm" | "greeter")
+                || lower == "/proc"
+                || lower.starts_with("/proc/")
+                || output_is_a_screen && matches!(lower.as_str(), "output" | "outputs")
+        })
 }
 
 /// Whether a call argument names a window rather than a widget in it.

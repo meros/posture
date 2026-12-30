@@ -17,7 +17,7 @@ use posture_settings_kit::form;
 use posture_system::wallpaper::{apply, candidates, video_for};
 use posture_system::{video_still, video_wallpaper};
 use posture_ui::theme::wallpaper::Sample;
-use posture_ui::ui::Tone;
+use posture_ui::ui::{Tone, a11y};
 
 use super::appearance_group::AppearanceGroup;
 use super::choices::{NO_PLAYER, index_of, playing_line, speed_index, thumb_hint};
@@ -446,6 +446,7 @@ impl State {
             let name = video_still::name_of(&thumb.path);
             let hint = thumb_hint(&name, video.is_some(), self.player.get());
             thumb.button.set_tooltip_text(Some(&hint));
+            a11y::name(&thumb.button, &hint);
         }
     }
 
@@ -462,12 +463,8 @@ impl State {
         let mark = posture_ui::ui::thumb_mark(posture_ui::ui::icons::MEDIA_PLAY, "Video wallpaper");
         mark.set_visible(false);
         face.add_overlay(&mark);
-        let button = posture_ui::ui::pick_thumb(&face);
-        button.set_tooltip_text(
-            path.file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .as_deref(),
-        );
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let button = posture_ui::ui::pick_thumb(&face, &format!("Picture {name}"));
         {
             // Weak: the state owns the grid this thumbnail sits in.
             let this = Rc::downgrade(self);

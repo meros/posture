@@ -42,6 +42,8 @@ impl Tailscale {
 
         let exit_row = ui::row("", "Exit node", "Send all traffic through a device");
         let exit = ui::dropdown(&["None"]);
+        ui::a11y::label(&exit, &exit_row.title);
+        ui::a11y::describe(&exit, &exit_row.subtitle);
         exit_row.end.append(&exit);
         root.append(&exit_row.root);
 
@@ -152,7 +154,7 @@ pub struct Saved {
 impl Saved {
     pub fn new(ask: Rc<dyn Fn(SavedAsk)>) -> Saved {
         let disclosure = ui::disclosure("Saved networks");
-        let list = ui::list();
+        let list = ui::list("Saved networks");
         disclosure.body.append(&list);
         let form = {
             let ask = ask.clone();
@@ -196,6 +198,7 @@ impl Saved {
             let auto = ui::switch();
             auto.set_active(s.autoconnect);
             auto.set_tooltip_text(Some("Join by itself when in range"));
+            ui::a11y::name(&auto, &format!("Join {} by itself when in range", s.id));
             {
                 let (id, ask) = (s.id.clone(), self.ask.clone());
                 auto.connect_state_set(move |_, on| {

@@ -84,6 +84,8 @@ Tested together with Poise 0.10.0.
   of the popups on a Poise with `title_styles`, and no glass while the battery saver has it off.
 - **Readable text**: Text on opaque cards, at high contrast, and in what the compositor draws has a contrast of
   at least 4.5:1, urgent titles too. High contrast no longer has paler secondary text than standard in light mode.
+- **Screen readers**: Every control in the settings and in the launcher's pages has a name, and a slider
+  says its value in words.
 - **Reports**: Crash and problem reports stay on your computer. Their logs do not name your computer,
   your networks or who wrote to you.
 - **Copy as Nix**: Rounds your place to whole degrees, and says when the serial numbers of your screens

@@ -55,6 +55,7 @@ pub fn password_entry() -> PasswordEntry {
         .show_peek_icon(true)
         .build();
     ui::entry::adopt(&entry, ui::FieldSize::Normal);
+    ui::a11y::name(&entry, "Password");
     let asking: Rc<RefCell<Option<Asking>>> = Rc::default();
     entry.connect_map({
         let asking = asking.clone();

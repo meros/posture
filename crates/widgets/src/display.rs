@@ -243,6 +243,7 @@ pub fn save_row(label: &str) -> Box {
     let save = ui::hbox(2);
     let name = gtk4::Entry::new();
     name.set_placeholder_text(Some("Profile name"));
+    ui::a11y::name(&name, "Profile name");
     name.set_hexpand(true);
     ui::entry::adopt(&name, ui::FieldSize::Normal);
     let save_btn = ui::button_with(ui::Face::Label(label), ui::Kind::Secondary, ui::Size::Small);

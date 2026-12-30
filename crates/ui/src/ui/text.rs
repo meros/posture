@@ -163,6 +163,7 @@ pub mod glyph {
     pub fn adopt(l: &gtk4::Label, size: Text, tone: Tone) {
         set_text_style(l, size, tone);
         l.add_css_class("ui-glyph");
+        crate::ui::a11y::unspoken(l);
     }
 }
 

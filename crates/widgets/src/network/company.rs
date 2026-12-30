@@ -76,7 +76,7 @@ fn with_hint(label: &str, input: &Entry, hint: &str) -> gtk4::Box {
         line.set_xalign(0.0);
         line.set_wrap(true);
         root.append(&line);
-        input.update_property(&[gtk4::accessible::Property::Description(hint)]);
+        ui::a11y::describe(input, &line);
     }
     root
 }
@@ -248,21 +248,6 @@ impl CompanyFields {
         } else {
             self.password.grab_focus();
         }
-    }
-
-    #[cfg(test)]
-    pub fn named(&self) -> Vec<gtk4::Accessible> {
-        vec![
-            self.user.clone().upcast(),
-            self.password.clone().upcast(),
-            self.server.clone().upcast(),
-            self.certificate.clone().upcast(),
-            self.file.clone().upcast(),
-            self.method.clone().upcast(),
-            self.own.clone().upcast(),
-            self.stranger.clone().upcast(),
-            self.who.clone().upcast(),
-        ]
     }
 }
 
@@ -586,12 +571,8 @@ mod tests {
     fn every_field_has_a_name_and_the_form_is_freed() {
         gtk_test::run("the company form's names", || {
             let (form, _asks) = form();
-            for field in form.fields.named() {
-                assert!(gtk4::test_accessible_has_property(
-                    &field,
-                    gtk4::AccessibleProperty::Label
-                ));
-            }
+            assert!(ui::a11y::controls(&form.root).len() > 9);
+            assert_eq!(ui::a11y::nameless(&form.root), Vec::<String>::new());
             let root = form.root.clone();
             drop(form);
             gtk_test::assert_freed("the company form", root);

@@ -50,7 +50,7 @@ fn subtitle(lead: Option<&str>, device: &str) -> String {
 impl Adapters {
     pub fn new(ask: Rc<dyn Fn(AdapterAsk)>) -> Adapters {
         Adapters {
-            list: ui::list(),
+            list: ui::list("Network adapters"),
             shown: RefCell::default(),
             syncing: Rc::default(),
             ask,

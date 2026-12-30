@@ -455,3 +455,53 @@ fn a_marks_press_puts_the_systems_value_back() {
         assert_eq!(posture_model::store::current().get(KEY), system.get(KEY));
     });
 }
+
+/// Whatever can have the focus in settings has a name for a screen reader:
+/// the search, the list of pages and each page. A new row built by hand gets
+/// one from `posture_ui::ui::a11y`.
+#[test]
+fn everything_in_settings_has_a_name() {
+    use posture_ui::ui::a11y;
+    posture_ui::gtk_test::run("names in settings", || {
+        let section = SettingsSection::new();
+        let window = gtk4::Window::builder().child(section.widget()).build();
+        window.present();
+        let mut faults = std::collections::BTreeSet::new();
+        // A page may have none: Glass, on a compositor without it.
+        let mut met = 0;
+        for pane in PANES.iter().filter(|p| p.is_on(Host::here())) {
+            section.show(pane.name);
+            // The displays and the devices are listed off the thread.
+            posture_ui::gtk_test::settle_work(400);
+            let page = section.stack.child_by_name(pane.name).unwrap();
+            met += a11y::controls(&page).len();
+            for fault in a11y::nameless(&page) {
+                faults.insert(format!("{}: {fault}", pane.title));
+            }
+        }
+        section.search_for("scroll");
+        for fault in a11y::nameless(section.widget()) {
+            faults.insert(fault);
+        }
+        window.destroy();
+        assert!(met > 30, "only {met} controls were met");
+        let faults: Vec<String> = faults.into_iter().collect();
+        assert!(faults.is_empty(), "no name:\n{}", faults.join("\n"));
+    });
+}
+
+/// The list of pages says which one is open.
+#[test]
+fn the_open_page_is_the_selected_one() {
+    posture_ui::gtk_test::run("the open page", || {
+        let section = SettingsSection::new();
+        section.show("bar");
+        for (name, row) in &section.rows {
+            assert!(gtk4::test_accessible_has_state(
+                row,
+                gtk4::AccessibleState::Selected
+            ));
+            assert_eq!(row.is_selected(), *name == "bar", "{name}");
+        }
+    });
+}

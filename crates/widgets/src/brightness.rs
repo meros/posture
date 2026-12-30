@@ -30,6 +30,8 @@ impl BrightnessSection {
         let row = ui::slider_row(icons::BRIGHTNESS, 1.0, 100.0, 1.0);
         ui::glyph::adopt(&row.icon, ui::Text::Title, ui::Tone::Fg);
         let scale = row.scale.clone();
+        ui::a11y::name(&scale, "Brightness");
+        ui::a11y::say_value(&scale, |v| format!("{v:.0}%"));
         // Same rail furniture as the volume scale (`audio.rs`): quarter
         // ticks plus one labelled reference. Both scales are hoisted into the
         // start menu's telemetry ribbon side by side, and one rail with ticks

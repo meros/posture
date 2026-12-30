@@ -90,6 +90,7 @@ pub fn section(icon: &str, title: &str, summary: &str) -> Section {
     let line = hbox(3);
     let icon_l = gtk4::Label::new(Some(icon));
     icon_l.add_css_class("ui-row-icon");
+    super::a11y::unspoken(&icon_l);
     let title_l = gtk4::Label::new(Some(title));
     title_l.add_css_class("ui-section-title");
     title_l.set_xalign(0.0);

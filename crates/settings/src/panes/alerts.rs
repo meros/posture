@@ -197,7 +197,7 @@ impl AlertsPane {
 
         let context_group = section_box(
             "Quiet by context",
-            "Popups wait while one of these is true, and one card counts them when it ends. Urgent ones still show. The Do Not Disturb tile in the Helm says why; a click there lets popups through until it ends.",
+            "Popups wait while one of these is true, and one card counts them when it ends. Urgent ones still show. The Quiet tile in the launcher says why; a click there lets popups through until it ends.",
         );
         let (row_context, context) = switch_row(
             "Hold popups",

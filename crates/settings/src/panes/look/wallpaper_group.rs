@@ -35,7 +35,7 @@ impl WallpaperGroup {
     pub(super) fn build() -> Self {
         let group = section_box(
             "Wallpaper",
-            "Applied to every output at once. The lock screen shows the same image; the greeter has its own.",
+            "On every screen and on the lock screen. The login screen has its own.",
         );
 
         let grid = gtk4::FlowBox::builder()
@@ -88,7 +88,7 @@ impl WallpaperGroup {
         let mode_labels: Vec<&str> = WallpaperMode::ALL.iter().map(|m| m.label()).collect();
         let (mode_row, mode) = dropdown_row(
             "Scaling",
-            "How the image meets the output's aspect ratio.",
+            "How a picture of another shape fills the screen.",
             &mode_labels,
         );
         group.append(&mode_row);

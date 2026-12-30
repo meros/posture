@@ -474,16 +474,8 @@ mod tests {
     fn every_field_has_a_name_and_the_form_is_freed() {
         gtk_test::run("the hidden network's names", || {
             let (form, _asks) = form();
-            for field in [
-                form.name.upcast_ref::<gtk4::Accessible>(),
-                form.security.upcast_ref(),
-                form.password.upcast_ref(),
-            ] {
-                assert!(gtk4::test_accessible_has_property(
-                    field,
-                    gtk4::AccessibleProperty::Label
-                ));
-            }
+            assert!(ui::a11y::controls(&form.root).len() > 9);
+            assert_eq!(ui::a11y::nameless(&form.root), Vec::<String>::new());
             let root = form.root.clone();
             drop(form);
             gtk_test::assert_freed("the hidden network's form", root);
