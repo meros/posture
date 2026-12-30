@@ -19,7 +19,8 @@ install Posture with the NixOS module, as [INSTALL.md](../../docs/INSTALL.md) sa
    is ready stays ready until a newer one is, so an unlock at any moment has something to install.
 2. **Wait** until the workflows Checks and Main have passed on GitHub and a restart is safe. The screen must be
    open by logind and, on Poise, by the compositor. Nobody may be typing a password
-   (`crates/base-core/src/asking.rs`, and polkit's helper for a version without that file), and `wf-recorder` may
+   (`crates/base-core/src/asking.rs`, and polkit's helper for a version without that file), NixOS may not be
+   switching the system, and `wf-recorder` may
    not run. A sign that cannot be read counts as a
    locked screen: Posture is the lock screen.
 3. **Restart** the three services together and look at them for eight seconds. Each must run the new version and

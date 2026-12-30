@@ -382,6 +382,8 @@ in_the_way() {
     done
     # The same for a version of Posture that has no such file: polkit's helper runs while its card is open.
     ! pgrep -x polkit-agent-he >/dev/null || { echo "Posture asks for a password"; return; }
+    # NixOS switches the system. That restarts the user's systemd too, in the middle of what is asked of it.
+    ! pgrep -x '\.switch-to-conf|switch-to-confi' >/dev/null || { echo "the system is being switched"; return; }
     # A child of Posture, which a restart ends.
     ! pgrep -x -u "$(id -u)" wf-recorder >/dev/null || echo "the screen is recorded"
 }
@@ -472,9 +474,10 @@ start_used() {
         sleep "$START"
     done
 }
-# What a system switch replaces: the program that chooses, and the units.
+# What a system switch replaces: the system, the program that chooses, and the units.
 system() {
     local unit
+    readlink -f /run/current-system || true
     readlink -f "$(type -P posture-in-use)"
     for unit in "${UNITS[@]}"; do readlink -f "$(systemctl --user show "$unit" -P FragmentPath)" || true; done
 }
@@ -500,7 +503,9 @@ restart() {
     done
     # Or a version that crashed often stands in the way of the one that comes back.
     systemctl --user reset-failed "${UNITS[@]}" 2>/dev/null || true
-    systemctl --user restart "${UNITS[@]}" || { exec 7>&-; return 1; }
+    # Its answer says little: a system switch that begins now cuts the connection, and the services restart
+    # all the same. `healthy` looks at the services themselves.
+    systemctl --user restart "${UNITS[@]}" || say "systemctl did not see the restart end"
     exec 7>&-
     # A lock that began in that instant has lost its lock screen before logind knew of it, which is
     # what a new Posture goes by. Ask for one until it is there: the new idle manager may not listen yet.
