@@ -10,7 +10,8 @@
 use posture_base_core::sway::features::{self, Features};
 use posture_base_core::sway::ipc::OrderedQueue;
 use posture_tokens as tokens;
-use posture_tokens::{Inputs, Rgb};
+use posture_tokens::material::{BEHIND, glass_body};
+use posture_tokens::{Inputs, Rgb, contrast};
 
 /// The name of the glass that these parts have (`glass::System::command`). One of its own: that
 /// of a surface is switched off when the last surface with the name goes away.
@@ -26,10 +27,46 @@ const LABEL_FILL: f64 = 0.9;
 /// How much of the fill behind titles there is at least. They stand on windows of any colour.
 pub const TITLE_FILL: f64 = 0.55;
 
+/// How much of the text's colour fills the tab that shows (`--fill-2`), and that of the group with
+/// the focus (`--fill-3`).
+const CURRENT_FILL: f64 = 0.10;
+const FOCUSED_FILL: f64 = 0.16;
+
 /// The fill of the glass behind titles.
 fn title_fill(inputs: Inputs) -> (Rgb, f64) {
     let m = tokens::material(inputs);
     (m.fill_color, m.fill_alpha.max(TITLE_FILL))
+}
+
+/// Everything that a title can stand on: its fill over a window of any colour, and on that what
+/// Poise puts under the tab that shows, or under the pointer.
+fn title_grounds(inputs: Inputs) -> Vec<Rgb> {
+    let s = tokens::scales(inputs);
+    let (raised, fg) = (s.neutral[3], s.neutral[11]);
+    let below = if inputs.solid {
+        vec![raised]
+    } else {
+        let (fill_color, fill_alpha) = title_fill(inputs);
+        let glass = tokens::material::Material {
+            fill_color,
+            fill_alpha,
+            ..tokens::material(inputs)
+        };
+        // The title bar of a floating window has the fill without the glass.
+        std::iter::once(fill_color)
+            .chain(BEHIND.map(|behind| glass_body(behind, &glass)))
+            .collect()
+    };
+    (below.iter())
+        .flat_map(|g| [*g, fg.over(FOCUSED_FILL, *g)])
+        .collect()
+}
+
+/// `--accent-bg` for the letters that the compositor draws: a title or a key is smaller than a
+/// button's label, and needs more contrast to its fill.
+pub(super) fn accent_under_text(inputs: Inputs) -> Rgb {
+    let s = tokens::scales(inputs);
+    contrast::reach(s.accent_bg, &[s.on_accent])
 }
 
 /// The styles, as one message: nothing between `reset` and the last of them is ever drawn.
@@ -40,7 +77,8 @@ fn title_fill(inputs: Inputs) -> (Rgb, f64) {
 /// - **Labels**: a capsule of the raised surface. The key in one is a quiet fill, and that of the
 ///   workspace the user came from is "on".
 /// - **Titles** (tabs, title bars): the text with the fill it stands on, so that no frame has the
-///   text of one look on the fill of another.
+///   text of one look on the fill of another. The strip of tabs has the shape of the bar and the
+///   edge of a card, and the tab that shows the fill of a selected row.
 /// - **Buttons**: pills with the fills that controls have on glass.
 pub fn part_styles(inputs: Inputs) -> String {
     let s = tokens::scales(inputs);
@@ -59,10 +97,10 @@ pub fn part_styles(inputs: Inputs) -> String {
         format!("material {MATERIAL}; line none")
     };
     let titles = if inputs.solid {
-        format!("material none; fill {}", raised.css())
+        surface.clone()
     } else {
         let (fill, alpha) = title_fill(inputs);
-        format!("fill {}", share(fill, alpha))
+        format!("fill {}; line none", share(fill, alpha))
     };
     let mut styles = vec![
         (
@@ -97,11 +135,21 @@ pub fn part_styles(inputs: Inputs) -> String {
         (
             "title",
             format!(
-                "text {}; text_soft {}; danger {}; {titles}",
+                "radius {}; padding {}; text {}; text_soft {}; danger {}; {titles}",
+                tokens::radius("thin"),
+                tokens::space(4),
                 fg.css(),
                 share(fg, lv.muted),
-                st.danger.css()
+                contrast::reach(st.danger, &title_grounds(inputs)).css()
             ),
+        ),
+        (
+            "title.current",
+            format!("text {}; fill {}", fg.css(), share(fg, CURRENT_FILL)),
+        ),
+        (
+            "title.focused",
+            format!("text {}; fill {}", fg.css(), share(fg, FOCUSED_FILL)),
         ),
         (
             "key",
@@ -109,7 +157,11 @@ pub fn part_styles(inputs: Inputs) -> String {
         ),
         (
             "key.current",
-            format!("text {}; fill {}", s.on_accent.css(), s.accent_bg.css()),
+            format!(
+                "text {}; fill {}",
+                s.on_accent.css(),
+                accent_under_text(inputs).css()
+            ),
         ),
         (
             "button",

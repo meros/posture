@@ -11,8 +11,8 @@ use posture_tokens::{Inputs, Rgb};
 
 /// The four `client.*` lines, mapped by meaning:
 ///
-/// - **focused**: `--accent-bg`, with `--on-accent` as its title text: the
-///   window that is "on". The line round the window and the split indicator
+/// - **focused**: `--accent-bg`, deep enough for the small text of a title, with
+///   `--on-accent` as its title text: the window that is "on". The line round the window and the split indicator
 ///   are the accent's text step (`--accent-11`): 2 px next to a wallpaper
 ///   need the contrast that text needs, and step 9 is a fill. One colour for
 ///   both, or sway draws one side of the border in another shade.
@@ -32,7 +32,11 @@ pub fn client_colors(inputs: Inputs) -> Vec<String> {
         let [a, b, c, d, e] = c.map(Rgb::css);
         format!("client.{class} {a} {b} {c} {d} {e}")
     };
-    let (accent, on, ring) = (s.accent_bg, s.on_accent, s.accent[10]);
+    let (accent, on, ring) = (
+        super::parts::accent_under_text(inputs),
+        s.on_accent,
+        s.accent[10],
+    );
     let (urgent, on_urgent) = (st.danger_bg, tokens::ON_STATUS);
     vec![
         line("focused", [accent, accent, on, ring, ring]),
@@ -68,8 +72,6 @@ mod tests {
                 assert!(hex.len() == 7 && hex.starts_with('#'), "{command}");
             }
         }
-        // Untinted dark gruvbox aqua: focused is gruvbox's aqua.
-        assert!(commands[0].starts_with("client.focused #689d6a #689d6a"));
     }
 
     /// The line round the focused window is a step that stands out from the
@@ -89,7 +91,7 @@ mod tests {
             assert_eq!(words[5], words[4]);
             let l = |c: Rgb| tokens::Oklch::from(c).0;
             assert_eq!(
-                l(s.accent[10]) > l(s.accent_bg),
+                l(s.accent[10]) > l(super::super::parts::accent_under_text(inputs)),
                 mode == tokens::Mode::Dark,
                 "{mode:?}"
             );

@@ -433,6 +433,13 @@ black; over anything lighter the text reads better.
 combination of mode, accent, neutral and contrast, untinted and under both tints at every 5° of
 wallpaper hue. A set that fails does not ship.
 
+Where Posture decides the ground, text also has a contrast of at least 4.5:1, as WCAG counts it, and a
+sign 3:1 (`tokens::contrast`). That is opaque cards, high contrast, and what the compositor draws in
+these colours: titles, labels, keys, notices, pins, and sway's title bars. `contrast::reach` makes a colour
+lighter or darker by as much as it takes. The status colours, the accent under a title and the red
+of an urgent title go through it. `crates/ui/src/theme/law.rs` reads the commands that are sent and checks
+every pair. It also checks that every way from one look to another ends as a fresh start in it.
+
 A placeholder is painted at full opacity in `--fg-faint`; on `--fill-1` it may fall 1 Lc short.
 
 ## 6. Components

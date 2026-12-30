@@ -1,7 +1,8 @@
 //! The semantic colour sets beside the scales: status (§3.3), the
 //! categorical identity colours (§3.2) and the text and line levels.
 
-use super::{Contrast, Inputs, Mode, Oklch, Rgb, tint};
+use super::material::{BEHIND, glass_body, material};
+use super::{Contrast, Inputs, Mode, Oklch, Rgb, contrast, scales, tint};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Status {
@@ -15,8 +16,25 @@ pub struct Status {
 
 /// The status set for `inputs`: the shipped one per mode, each colour
 /// harmonised toward the nearest wallpaper hue by at most `tint::STATUS_CAP`
-/// under a tint.
+/// under a tint. On an opaque card and at high contrast, where the ground is
+/// known, the text of each is as light or dark as it takes to read there.
 pub fn status(inputs: Inputs) -> Status {
+    let mut st = harmonized_status(inputs);
+    let grounds = if inputs.solid {
+        vec![scales(inputs).neutral[3]]
+    } else if inputs.contrast == Contrast::High {
+        let m = material(inputs);
+        BEHIND.map(|behind| glass_body(behind, &m)).to_vec()
+    } else {
+        return st;
+    };
+    for c in [&mut st.success, &mut st.warning, &mut st.danger] {
+        *c = contrast::reach(*c, &grounds);
+    }
+    st
+}
+
+fn harmonized_status(inputs: Inputs) -> Status {
     let st = shipped_status(inputs.mode);
     let Some(p) = inputs.tint.palette() else {
         return st;
@@ -150,8 +168,8 @@ pub fn levels(mode: Mode, contrast: Contrast) -> Levels {
             border_strong: 0.20,
         },
         (Mode::Light, Contrast::High) => Levels {
-            muted: 0.88,
-            faint: 0.72,
+            muted: 0.92,
+            faint: 0.80,
             disabled: 0.45,
             border_subtle: 0.16,
             border_strong: 0.30,
@@ -167,6 +185,21 @@ mod tests {
 
     fn hue_of(c: Rgb) -> f64 {
         Oklch::from(c).2
+    }
+
+    /// High contrast is never the paler one.
+    #[test]
+    fn high_contrast_has_no_weaker_text() {
+        for mode in Mode::ALL {
+            let (std, high) = (
+                levels(mode, Contrast::Standard),
+                levels(mode, Contrast::High),
+            );
+            assert!(
+                high.muted >= std.muted && high.faint >= std.faint,
+                "{mode:?}"
+            );
+        }
     }
 
     /// Red is a word, not a decoration: a status colour turns toward the

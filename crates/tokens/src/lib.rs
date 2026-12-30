@@ -27,6 +27,7 @@
 mod apca;
 mod backdrop;
 mod color;
+pub mod contrast;
 mod emit;
 mod fixed;
 mod inputs;
