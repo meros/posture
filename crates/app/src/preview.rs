@@ -614,7 +614,7 @@ pub fn run(component: &str) {
 }
 
 /// Made-up states for the previews: every row state at once.
-mod fixtures {
+pub(crate) mod fixtures {
     use posture_audio::{AudioState, Card, Device, DeviceKind, Profile, Stream, VolumeState};
     use posture_devices::bluetooth::{BtState, Op};
     use posture_devices::bluetooth::{blocking as bluez, blocking::Snapshot};

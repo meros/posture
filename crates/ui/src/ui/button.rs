@@ -108,13 +108,13 @@ pub fn button(label: &str, kind: Kind) -> gtk4::Button {
 }
 
 /// A wordless face's tooltip, as its tooltip and its accessible name.
-fn name_by(b: &gtk4::Button, tooltip: &str) {
+pub(super) fn name_by(b: &impl IsA<gtk4::Widget>, tooltip: &str) {
     debug_assert!(
         !tooltip.trim().is_empty(),
         "a glyph or icon button needs a name"
     );
     b.set_tooltip_text(Some(tooltip));
-    b.update_property(&[gtk4::accessible::Property::Label(tooltip)]);
+    super::a11y::name(b, tooltip);
 }
 
 pub fn button_with(face: Face, kind: Kind, size: Size) -> gtk4::Button {
@@ -127,7 +127,8 @@ pub fn button_with(face: Face, kind: Kind, size: Size) -> gtk4::Button {
 /// A way back beside a name: a quiet glyph after the name of a value that is
 /// not the default, which puts the default back. It is the mark that the
 /// value was changed as well as the button, so it is never in the accent,
-/// which would say "on". `name` is what it acts on, for a screen reader.
+/// which would say "on". `name` is what it acts on: a screen reader says
+/// "Put the default back for Lock after".
 /// Hide it while there is nothing to put back.
 pub fn reset_button(name: &str, tooltip: &str) -> gtk4::Button {
     let face = Face::Glyph {
@@ -138,9 +139,7 @@ pub fn reset_button(name: &str, tooltip: &str) -> gtk4::Button {
     b.add_css_class("quiet");
     b.add_css_class("inline");
     b.set_valign(gtk4::Align::Center);
-    b.update_property(&[gtk4::accessible::Property::Label(&format!(
-        "{name}: {tooltip}"
-    ))]);
+    super::a11y::name(&b, &format!("Put the default back for {name}"));
     b
 }
 

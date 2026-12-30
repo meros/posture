@@ -40,6 +40,9 @@ fn palette() -> [(f64, f64, f64); 5] {
     [paint.status.danger, yellow, green, blue, paint.fg].map(|c| (c.0, c.1, c.2))
 }
 
+/// What they are called.
+const COLOUR_NAMES: [&str; 5] = ["Red", "Yellow", "Green", "Blue", "Text colour"];
+
 const STROKE_WIDTH: f64 = 3.0;
 
 /// How coarse a pixelated block is, as a fraction of the shorter edge — so a
@@ -207,7 +210,7 @@ fn toolbar(editor: &Rc<Editor>, done: impl Fn(Image) + 'static) -> gtk4::Box {
             let _ = cr.fill();
         });
 
-        let btn = posture_ui::ui::swatch(&dot);
+        let btn = posture_ui::ui::swatch(&dot, COLOUR_NAMES[index]);
         btn.set_valign(gtk4::Align::Center);
         match &swatch_group {
             Some(group) => btn.set_group(Some(group)),

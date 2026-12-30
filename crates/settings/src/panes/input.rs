@@ -476,7 +476,8 @@ impl InputPane {
             .hexpand(true)
             .build();
         ui::entry::adopt(&search, ui::FieldSize::Normal);
-        let hits = ui::list();
+        ui::a11y::name(&search, "Find a keyboard layout");
+        let hits = ui::list("Layouts found");
         hits.add_css_class("settings-picker");
         let hits_scroll = gtk4::ScrolledWindow::builder()
             .hscrollbar_policy(gtk4::PolicyType::Never)
@@ -632,7 +633,7 @@ impl InputPane {
         keys_group.append(&row_bri);
         let (row_boost, boost) = switch_row(
             "Volume past 100%",
-            "Let the keys and the Helm's volume slider go up to 150%.",
+            "Louder than 100 %, up to 150 %. It can sound worse.",
             keys.volume_boost,
         );
         keys_group.append(&row_boost);

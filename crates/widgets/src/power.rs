@@ -165,12 +165,18 @@ impl PowerSection {
             body.append(&charge);
             let level = ui::progress(0.0);
             body.append(&level);
-            let rows = ui::list();
-            let draw = ui::row("󱐋", "", "");
+            let rows = ui::list("Battery");
+            let draw = ui::row("󱐋", "Power", "");
             let health = ui::row("󰁹", "", "Of the capacity it was built with");
             let limit = ui::row("󰂄", "", "Set in the firmware");
             for r in [&draw, &health, &limit] {
-                rows.append(&r.root);
+                let line = gtk4::ListBoxRow::builder().child(&r.root).build();
+                // A row that is put away leaves nothing to stop at.
+                r.root
+                    .bind_property("visible", &line, "visible")
+                    .sync_create()
+                    .build();
+                rows.append(&line);
             }
             body.append(&rows);
             body.append(&saver_row());

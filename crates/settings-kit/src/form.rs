@@ -55,7 +55,8 @@ pub fn pane() -> gtk4::Box {
     root
 }
 
-/// A titled run of rows: a group fill, its name, and the one visible hint.
+/// A titled run of rows: a group fill, its name, and the one visible hint,
+/// or none when the name says it all.
 pub fn section_box(title: &str, hint: &str) -> gtk4::Box {
     let container = ui::group(1);
     container.set_hexpand(true);
@@ -64,6 +65,7 @@ pub fn section_box(title: &str, hint: &str) -> gtk4::Box {
 
     let sub = caption(hint, Tone::Faint);
     sub.add_css_class("settings-group-hint");
+    sub.set_visible(!hint.is_empty());
     container.append(&sub);
 
     container
@@ -139,6 +141,9 @@ pub fn subtitle(row: &gtk4::Box, text: &str) {
     line.set_xalign(0.0);
     line.set_wrap(true);
     line.set_max_width_chars(HINT_CHARS);
+    for control in ui::a11y::controls(row) {
+        ui::a11y::describe(&control, &line);
+    }
     // Beside a rail the column is the rail's fixed gutter: the line wraps
     // inside it, so every rail of the pane still starts at one x.
     if name.has_css_class("settings-rail-label") {
@@ -216,7 +221,8 @@ pub fn row() -> gtk4::Box {
 /// but never narrower than `.settings-control`, so a column of dropdowns
 /// lines up on both edges: the row reads label, then value, as a sentence
 /// does (macOS System Settings, GNOME 47, iOS). A text field fills the
-/// row instead.
+/// row instead. The label is the control's name for a screen reader; a box
+/// of several is a group of that name, and each in it has its own.
 pub fn kind_row(label: &str, control: &impl IsA<gtk4::Widget>) -> gtk4::Box {
     let row = row();
     let control = control.as_ref();
@@ -229,6 +235,10 @@ pub fn kind_row(label: &str, control: &impl IsA<gtk4::Widget>) -> gtk4::Box {
         row_label(label)
     };
     row.append(&name);
+    if control.is::<gtk4::Box>() {
+        control.set_accessible_role(gtk4::AccessibleRole::Group);
+    }
+    ui::a11y::label(control, &name);
 
     if wide {
         control.set_hexpand(true);
@@ -270,6 +280,8 @@ pub fn switch_row(label: &str, hint: &str, active: bool) -> (gtk4::Box, gtk4::Sw
 
     let switch = ui::switch();
     switch.set_active(active);
+    ui::a11y::label(&switch, &name);
+    ui::a11y::describe_in_words(&switch, hint);
     row.append(&switch);
     (row, switch)
 }
@@ -350,6 +362,7 @@ pub fn dropdown_row(label: &str, hint: &str, choices: &[&str]) -> (gtk4::Box, gt
     let dropdown = dropdown(choices);
     let row = kind_row(label, &dropdown);
     row.set_tooltip_text(Some(hint));
+    ui::a11y::describe_in_words(&dropdown, hint);
     (row, dropdown)
 }
 
@@ -367,16 +380,20 @@ pub fn scale_row(
     let (min, max, step) = range;
     let row = row();
     row.set_tooltip_text(Some(hint));
-    row.append(&rail_label(label));
+    let name = rail_label(label);
+    row.append(&name);
 
     let scale = scale(min, max, step);
+    ui::a11y::label(&scale, &name);
+    ui::a11y::describe_in_words(&scale, hint);
+    let snapped = move |v: f64| (v / step).round() * step;
+    ui::a11y::say_value(&scale, move |v| show(snapped(v)));
     let value = value_label();
     value.set_text(&show(min));
     {
         let value = value.clone();
         scale.connect_value_changed(move |s| {
-            let snapped = (s.value() / step).round() * step;
-            value.set_text(&show(snapped));
+            value.set_text(&show(snapped(s.value())));
         });
     }
 
@@ -764,6 +781,13 @@ pub fn time_row(
 
     let row = kind_row(label, &clock);
     row.set_tooltip_text(Some(hint));
+    // The row's name, the number, and which of the two it is.
+    if let Some(name) = row.first_child().and_downcast::<gtk4::Label>() {
+        for (part, which) in [(&hour, "Hour"), (&minutes, "Minute")] {
+            ui::a11y::label(part, &name);
+            ui::a11y::describe_in_words(part, which);
+        }
+    }
     (row, hour, minutes, rungs)
 }
 

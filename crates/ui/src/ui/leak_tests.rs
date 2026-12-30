@@ -164,10 +164,10 @@ fn the_other_blocks_are_freed_too() {
         assert_freed("tag", tag("CI", 3));
         // The temporaries a call takes live to the end of its statement, so
         // each is built in a statement of its own.
-        let b = pick_thumb(&gtk4::Picture::new());
+        let b = pick_thumb(&gtk4::Picture::new(), "a.jpg");
         assert_freed("pick_thumb", b);
         assert_freed("thumb_mark", thumb_mark("x", "Video"));
-        let b = swatch(&gtk4::DrawingArea::new());
+        let b = swatch(&gtk4::DrawingArea::new(), "Red");
         assert_freed("swatch", b);
         assert_freed("card group", group(2));
         assert_freed("well", well());
@@ -175,7 +175,7 @@ fn the_other_blocks_are_freed_too() {
         let b = mark(&gtk4::Label::new(Some("1")), false);
         assert_freed("mark", b);
         assert_freed("rail", rail(Some(3)));
-        assert_freed("list", list());
+        assert_freed("list", list("Rows"));
         let r = list_row(&gtk4::Label::new(Some("x")));
         assert_freed("list_row", r);
         let stage = SpatialStage::new();

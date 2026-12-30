@@ -196,6 +196,8 @@ impl LauncherView {
             .hexpand(true)
             .build();
         posture_ui::ui::entry::adopt(&entry, posture_ui::ui::FieldSize::Large);
+        // The words in the empty field come and go with what is typed.
+        posture_ui::ui::a11y::name(&entry, "Search");
 
         // GtkSearchEntry waits 150 ms after a key before it says the text
         // changed (its `search-delay`); the local rows cost microseconds, so

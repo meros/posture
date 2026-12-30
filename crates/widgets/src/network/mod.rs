@@ -318,7 +318,7 @@ impl NetworkSection {
         head.append(&scan_spinner);
         head.append(&scan_btn);
         list_box.append(&head);
-        let list = ui::list();
+        let list = ui::list("Networks");
         list_box.append(&list);
         let empty = ui::text("Looking for networks…", ui::Text::Label, ui::Tone::Muted);
         empty.set_visible(false);

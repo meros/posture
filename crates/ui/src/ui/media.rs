@@ -2,9 +2,9 @@
 //! choice grid, the swatch, the placeholder, the lifted picture and the
 //! corners of a picture made of pieces.
 //!
-//! `ui::thumb()`, `ui::thumb::adopt(&picture)`, `ui::pick_thumb(child)`,
+//! `ui::thumb()`, `ui::thumb::adopt(&picture)`, `ui::pick_thumb(child, name)`,
 //! `ui::thumb_mark(glyph, label)`,
-//! `ui::choice_grid::adopt(&flowbox)`, `ui::swatch(child)`,
+//! `ui::choice_grid::adopt(&flowbox)`, `ui::swatch(child, name)`,
 //! `ui::placeholder::adopt(&w)`, `ui::lifted::adopt(&w)`,
 //! `ui::corners::adopt(&w, radius, on)`.
 
@@ -52,11 +52,13 @@ pub mod thumb {
     }
 }
 
-/// A picture you choose; `set_selected` frames the chosen one.
-pub fn pick_thumb(child: &impl IsA<gtk4::Widget>) -> gtk4::Button {
+/// A picture you choose; `set_selected` frames the chosen one. `name` is its
+/// tooltip and what a screen reader says.
+pub fn pick_thumb(child: &impl IsA<gtk4::Widget>, name: &str) -> gtk4::Button {
     let b = gtk4::Button::new();
     b.add_css_class("ui-pick-thumb");
     b.set_child(Some(child));
+    super::button::name_by(&b, name);
     b
 }
 
@@ -84,11 +86,13 @@ pub mod choice_grid {
     }
 }
 
-/// A colour you pick, drawn by `child`; the button carries the ring.
-pub fn swatch(child: &impl IsA<gtk4::Widget>) -> gtk4::ToggleButton {
+/// A colour you pick, drawn by `child`; the button carries the ring. `name`
+/// is its tooltip and what a screen reader says.
+pub fn swatch(child: &impl IsA<gtk4::Widget>, name: &str) -> gtk4::ToggleButton {
     let b = gtk4::ToggleButton::new();
     b.add_css_class("ui-swatch");
     b.set_child(Some(child));
+    super::button::name_by(&b, name);
     b
 }
 

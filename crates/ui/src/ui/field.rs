@@ -15,7 +15,7 @@ pub struct Field {
 
 /// A labelled input: the label (empty for none) over the entry, which is also
 /// its name for a screen reader.
-pub fn field(label: &str, input: &(impl IsA<gtk4::Widget> + IsA<gtk4::Accessible>)) -> Field {
+pub fn field(label: &str, input: &impl IsA<gtk4::Widget>) -> Field {
     let root = vbox(2);
     root.add_css_class("ui-field");
     if !label.is_empty() {
@@ -23,7 +23,7 @@ pub fn field(label: &str, input: &(impl IsA<gtk4::Widget> + IsA<gtk4::Accessible
         l.add_css_class("ui-field-label");
         l.set_xalign(0.0);
         root.append(&l);
-        input.update_property(&[gtk4::accessible::Property::Label(label)]);
+        super::a11y::label(input, &l);
     }
     entry::adopt(input, FieldSize::Normal);
     root.append(input);

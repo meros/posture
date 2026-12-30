@@ -543,7 +543,7 @@ fn lists(root: &gtk4::Box) {
     ];
     let busy = specimen(&row_button(State::Rest, false, true), "busy");
     let list = {
-        let l = ui::list();
+        let l = ui::list("Rows");
         l.set_size_request(280, -1);
         l.set_selection_mode(gtk4::SelectionMode::Single);
         for (i, (icon, title, sub)) in [

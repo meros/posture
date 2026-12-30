@@ -32,6 +32,7 @@ pub fn button(
     entry.set_hexpand(true);
     entry.set_visible(false);
     ui::entry::adopt(&entry, ui::FieldSize::Normal);
+    ui::a11y::name(&entry, "New name");
     let title: gtk4::Widget = replaced.clone().upcast();
     if let Some(parent) = title.parent().and_downcast::<gtk4::Box>() {
         parent.insert_child_after(&entry, Some(&title));
@@ -52,7 +53,9 @@ pub fn button(
             let Some(entry) = entry.upgrade() else {
                 return;
             };
-            entry.set_text(&current());
+            let current = current();
+            ui::a11y::name(&entry, &format!("New name for {current}"));
+            entry.set_text(&current);
             editing(true, &title, &entry);
             entry.grab_focus();
         });

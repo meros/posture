@@ -231,7 +231,8 @@ no row, no search entry and no prefix. Its keys stay valid in the file.
 
 A row that matters only while a switch above it is on is indented under the switch and insensitive
 while the switch is off (`form::dependent`, `form::set_live`). A group says what it is for in a visible
-line, and a row keeps its longer hint in a tooltip. Use words anyone knows, not the names of tools.
+line, and a row keeps its longer hint in a tooltip. A screen reader hears the row's name, the line under
+it and the hint. Use words anyone knows, not the names of tools.
 
 ### Where text stands
 

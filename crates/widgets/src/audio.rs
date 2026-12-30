@@ -122,6 +122,8 @@ impl VolumeRow {
             .add_mark(100.0, gtk4::PositionType::Bottom, Some("100%"));
         r.value.set_text("0%");
         r.value.set_width_chars(5);
+        ui::a11y::name(&r.scale, if is_mic { "Input volume" } else { "Volume" });
+        ui::a11y::say_value(&r.scale, |v| format!("{v:.0}%"));
         let held = hold_guard(&r.scale);
         VolumeRow {
             container: r.root,
@@ -283,6 +285,8 @@ impl AppRow {
         identity.append(&name);
         r.root.insert_child_after(&identity, Some(&mute));
         r.value.set_width_chars(5);
+        ui::a11y::label(&r.scale, &name);
+        ui::a11y::say_value(&r.scale, |v| format!("{v:.0}%"));
         let held = hold_guard(&r.scale);
         let muted = Rc::new(Cell::new(stream.volume.muted));
         let updating = Rc::new(Cell::new(false));
@@ -337,11 +341,13 @@ impl AppRow {
                 ui::Tone::Fg
             },
         );
-        self.mute.set_tooltip_text(Some(if stream.volume.muted {
+        let press = if stream.volume.muted {
             "Unmute"
         } else {
             "Mute"
-        }));
+        };
+        self.mute.set_tooltip_text(Some(press));
+        ui::a11y::name(&self.mute, &format!("{press} {}", stream.name));
         ui::set_tone(
             &self.name,
             if stream.volume.muted {

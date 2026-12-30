@@ -190,5 +190,7 @@ pub fn switch_row(title: &str, subtitle: &str) -> (Row, gtk4::Switch) {
     let r = row("", title, subtitle);
     let s = switch();
     r.end.append(&s);
+    super::a11y::label(&s, &r.title);
+    super::a11y::describe(&s, &r.subtitle);
     (r, s)
 }

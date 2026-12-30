@@ -26,6 +26,7 @@
 //! Layout helpers (`vbox`, `hbox`, `stack`, `pad`) take a step of the space
 //! scale, never a literal.
 
+pub mod a11y;
 mod avatar;
 mod bar;
 pub mod button;

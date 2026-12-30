@@ -1,6 +1,6 @@
 //! The list row, the pressable row, and the list that holds them.
 //!
-//! `ui::row(..)`, `ui::row_button(..)`, `ui::list()`, `ui::list_row(..)`;
+//! `ui::row(..)`, `ui::row_button(..)`, `ui::list(..)`, `ui::list_row(..)`;
 //! `ui::set_selected`, `ui::set_instant`, `ui::set_busy` at runtime.
 
 use gtk4::Align;
@@ -85,12 +85,14 @@ pub fn set_pick(w: &impl IsA<gtk4::Widget>, pick: bool) {
 }
 
 /// A ListBox that draws nothing itself, for rows of `ui-row` content that
-/// light under the pointer or the keyboard.
-pub fn list() -> gtk4::ListBox {
+/// light under the pointer or the keyboard. `name` is what it lists, for a
+/// screen reader: the list can have the focus itself.
+pub fn list(name: &str) -> gtk4::ListBox {
     let l = gtk4::ListBox::builder()
         .selection_mode(gtk4::SelectionMode::None)
         .build();
     l.add_css_class("ui-list");
+    super::a11y::name(&l, name);
     l
 }
 

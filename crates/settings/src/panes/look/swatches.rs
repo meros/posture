@@ -102,8 +102,7 @@ pub(super) fn accent_swatch(accent: Accent) -> (gtk4::ToggleButton, gtk4::Drawin
         cr.arc(w / 2.0, h / 2.0, w.min(h) / 2.0, 0.0, std::f64::consts::TAU);
         let _ = cr.fill();
     });
-    let button = posture_ui::ui::swatch(&dot);
-    button.set_tooltip_text(Some(accent_name(accent)));
+    let button = posture_ui::ui::swatch(&dot, accent_name(accent));
     (button, dot)
 }
 
@@ -133,8 +132,7 @@ pub(super) fn wallpaper_swatch(
         cr.arc(w / 2.0, h / 2.0, w.min(h) / 2.0, 0.0, std::f64::consts::TAU);
         let _ = cr.fill();
     });
-    let button = posture_ui::ui::swatch(&dot);
-    button.set_tooltip_text(Some(&if rank == 0 {
+    let name = if rank == 0 {
         format!("The wallpaper's main colour (hue {}°)", palette.primary)
     } else {
         format!(
@@ -142,7 +140,8 @@ pub(super) fn wallpaper_swatch(
             rank + 1,
             palette.primary
         )
-    }));
+    };
+    let button = posture_ui::ui::swatch(&dot, &name);
     (button, dot)
 }
 

@@ -112,9 +112,10 @@ impl SettingsSection {
         let search = gtk4::SearchEntry::new();
         posture_ui::ui::entry::adopt(&search, posture_ui::ui::FieldSize::Normal);
         search.set_placeholder_text(Some("Search settings"));
+        posture_ui::ui::a11y::name(&search, "Search settings");
         search.add_css_class("settings-search");
 
-        let nav = posture_ui::ui::list();
+        let nav = posture_ui::ui::list("Settings pages");
         nav.set_selection_mode(gtk4::SelectionMode::Single);
         let mut rows = Vec::new();
         let mut group = None;
@@ -130,7 +131,7 @@ impl SettingsSection {
         }
         let nav_scroller = sidebar_scroller(&nav);
 
-        let results = posture_ui::ui::list();
+        let results = posture_ui::ui::list("Settings found");
         results.set_selection_mode(gtk4::SelectionMode::Browse);
         results.add_css_class("settings-hits");
         let results_scroller = sidebar_scroller(&results);

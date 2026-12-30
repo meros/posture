@@ -36,6 +36,7 @@ use posture_ui::preset;
 use posture_ui::{
     glass,
     glass::{SurfaceKind, System, Tuning},
+    ui::a11y,
 };
 
 use super::View;
@@ -522,9 +523,16 @@ fn build_knob(state: &Rc<State>, knob: &'static Knob) -> gtk4::Box {
     let row = form::row();
     row.set_tooltip_text(Some(knob.hint));
 
-    row.append(&form::rail_label(knob.label));
+    let name = form::rail_label(knob.label);
+    row.append(&name);
 
     let scale = form::scale(knob.min, knob.max, knob.step);
+    a11y::label(&scale, &name);
+    a11y::describe_in_words(&scale, knob.hint);
+    a11y::say_value(&scale, |v| {
+        let raw = (v / knob.step).round() * knob.step;
+        format!("{raw:.prec$}", prec = knob.decimals)
+    });
     let value = form::value_label();
 
     {
