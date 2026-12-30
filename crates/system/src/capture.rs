@@ -394,11 +394,10 @@ mod tests {
     /// A stand-in for `pw-dump --monitor`: a portal stream, then silence,
     /// as a still graph would be.
     fn still_monitor(dir: &std::path::Path) -> String {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join("pw-dump");
         let batch = r#"[{"id":90,"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"media.class":"Video/Source"}}}]"#;
-        std::fs::write(&path, format!("#!/bin/sh\necho '{batch}'\nexec sleep 30\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let script = format!("#!/bin/sh\necho '{batch}'\nexec sleep 30\n");
+        crate::test_script::write(&path, &script);
         path.to_string_lossy().into_owned()
     }
 

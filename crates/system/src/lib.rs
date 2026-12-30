@@ -25,6 +25,8 @@ pub mod power;
 pub mod presence;
 pub mod session;
 pub mod systemd;
+#[cfg(test)]
+mod test_script;
 pub mod tray;
 pub mod uevent;
 pub mod video_still;

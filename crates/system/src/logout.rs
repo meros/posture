@@ -133,7 +133,13 @@ mod tests {
         // Killed, it leaves the file.
         drop(owner);
         assert!(path.exists());
-        assert!(!answers(&path));
+        // A process another test starts holds a copy of the listener until it
+        // runs its own program, and until then the socket still answers.
+        let until = Instant::now() + Duration::from_secs(30);
+        while answers(&path) {
+            assert!(Instant::now() < until, "a socket without an owner answers");
+            std::thread::sleep(Duration::from_millis(1));
+        }
         std::fs::remove_file(&path).unwrap();
     }
 
