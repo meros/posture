@@ -123,6 +123,19 @@ pub struct Inputs {
     /// surface (§4).
     #[serde(default)]
     pub solid: bool,
+    /// Beside `solid`: the compositor blurs what is behind a card, and draws
+    /// nothing more. The card then lets some of it through
+    /// ([`super::solid_paint`]).
+    #[serde(default)]
+    pub frosted: bool,
+}
+
+impl Inputs {
+    /// Cards show the compositor's blur: [`Self::frosted`], where the
+    /// contrast has room for it.
+    pub fn shows_blur(&self) -> bool {
+        self.solid && self.frosted && super::solid_paint(*self).1 < 1.0
+    }
 }
 
 impl Default for Inputs {
@@ -136,6 +149,7 @@ impl Default for Inputs {
             tint: Tint::Off,
             backdrop: None,
             solid: false,
+            frosted: false,
         }
     }
 }
@@ -192,6 +206,7 @@ pub(super) mod every {
                                 tint,
                                 backdrop: None,
                                 solid: false,
+                                frosted: false,
                             });
                         }
                     }

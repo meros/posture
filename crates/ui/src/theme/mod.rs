@@ -250,7 +250,7 @@ pub mod terminals;
 pub mod wallpaper;
 
 pub use crossfade::ThemeWindow;
-pub use inputs::{Saver, inputs, own_mode, set_solid, theme_file};
+pub use inputs::{Saver, inputs, own_mode, set_frosted, set_solid, theme_file};
 pub use parts::{MATERIAL as PART_MATERIAL, TITLE_FILL};
 
 /// Put what the battery saver changes over the Look settings, or take it
@@ -453,7 +453,7 @@ pub fn changed() {
     }
     let now = LOADED.with(|l| *l.borrow()).unwrap_or_default();
     // `solid` is part of it: opaque cards need no glass behind them.
-    let glass = |i: posture_tokens::Inputs| (posture_tokens::material(i), i.solid);
+    let glass = |i: posture_tokens::Inputs| (posture_tokens::material(i), i.solid, i.shows_blur());
     if before.map(glass) != Some(glass(now)) {
         ON_MATERIAL.with(|m| {
             if let Some(send) = m.borrow().as_ref() {

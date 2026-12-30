@@ -185,7 +185,9 @@ it bends light, and the shape of its edge. The settings card is made of the same
 each change on the card you are holding. Light mode puts the look of the glass before
 the contrast of its text. Choose high contrast if you find it hard to read.
 
-Glass needs [Poise](https://github.com/meros/poise). On other compositors cards are plain and opaque.
+Glass needs [Poise](https://github.com/meros/poise). On SwayFX cards are frosted instead: they let through a
+little of what is behind them, blurred as strongly as `blur_passes` and `blur_radius` in its config say.
+High contrast and the battery saver's "Turn off glass" make them opaque. On sway cards are plain and opaque.
 These settings have a file of their own, `~/.config/posture/glass.json`, and
 [an option of their own](#defaults-for-the-whole-computer) on NixOS.
 

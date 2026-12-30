@@ -45,6 +45,8 @@ thread_local! {
     static FORCED_DARK: Cell<bool> = const { Cell::new(false) };
     /// Set by [`set_solid`] in the owner.
     static SOLID: Cell<bool> = const { Cell::new(false) };
+    /// Set by [`set_frosted`] in the owner.
+    static FROSTED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Say that nothing draws glass behind the cards of this session, or that
@@ -52,6 +54,12 @@ thread_local! {
 /// other process reads it in the published inputs.
 pub fn set_solid(on: bool) {
     SOLID.with(|s| s.set(on));
+}
+
+/// Say that the compositor blurs what is behind those solid cards. Like
+/// [`set_solid`], the owner's to say.
+pub fn set_frosted(on: bool) {
+    FROSTED.with(|f| f.set(on));
 }
 
 /// What the battery saver (`posture_ambient::saver`) changes about the
@@ -198,6 +206,7 @@ fn build(look: &Look, mode: Mode, tint: Tint, backdrop: Option<Backdrop>) -> Inp
         tint,
         backdrop,
         solid: SOLID.with(Cell::get) || (saver.on && saver.solid),
+        frosted: FROSTED.with(Cell::get) && !(saver.on && saver.solid),
     }
 }
 

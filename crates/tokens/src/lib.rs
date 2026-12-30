@@ -51,6 +51,6 @@ use inputs::every;
 pub use inputs::{Accent, Contrast, Inputs, Mode, Neutral};
 pub use material::{material, material_at};
 pub use scales::scales;
-pub use semantic::{ON_STATUS, Status, categorical, levels, status};
+pub use semantic::{ON_STATUS, Status, categorical, levels, solid_grounds, solid_paint, status};
 pub use terminal::{Terminal, terminal};
 pub use tint::{Palette, Tint};

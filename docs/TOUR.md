@@ -103,7 +103,7 @@ fingerprint reader as well as the password. Details shows what is being asked fo
 
 On [Poise](https://github.com/meros/poise), cards are made of glass that blurs and bends what is
 behind them. The Glass page has presets and sliders, and the card you are using changes as you move
-them. On other compositors cards are plain and opaque.
+them. On SwayFX cards are frosted, and on sway they are plain and opaque.
 
 <img src="screenshots/glass.webp" width="100%" alt="The Glass page of the settings over a playing video, while the presets change">
 

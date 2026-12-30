@@ -399,9 +399,16 @@ fn unconfigured_note() -> gtk4::Box {
     );
     posture_ui::ui::set_weight(&title, posture_ui::ui::Weight::Strong);
 
+    // Without glass, some compositors still blur what is behind a card.
+    let blurs = posture_base_core::sway::features::known().is_some_and(|f| f.blurs());
     let body = posture_ui::ui::text(
-        "The compositor draws the glass, and this one has none, so cards are \
-         plain. Poise has it, and Posture sets it up by itself there.",
+        if blurs {
+            "The compositor draws the glass, and this one has a blur instead. \
+             How strong it is stands in the compositor's own config."
+        } else {
+            "The compositor draws the glass, and this one has none, so cards are \
+             plain. Poise has it, and Posture sets it up by itself there."
+        },
         posture_ui::ui::Text::Caption,
         posture_ui::ui::Tone::Muted,
     );

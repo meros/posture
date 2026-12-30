@@ -180,7 +180,7 @@ contrast.
 
 | Token | Value | Use |
 |---|---|---|
-| `--surface-key` | `#32302f` at 0.50 | what a glass card paints so that the compositor finds its shape (§4). Never seen. Without glass: `--neutral-4`, opaque |
+| `--surface-key` | `#32302f` at 0.50 | what a glass card paints so that the compositor finds its shape (§4). Never seen. Without glass: `--neutral-4`, opaque, or frosted `--neutral-1` at 0.82 |
 | `--card-edge` | transparent | a card's 1 px border. Without glass: `--border-strong` |
 | `--surface-raised` | `--neutral-4` | a surface with no glass behind it |
 | `--scrim` | black at 0.20 in dark mode, nothing in light | the ground of a well and of an editor's canvas |
@@ -404,7 +404,11 @@ whenever the look changes and after a reload. Their cards have the radius, the g
 (`posture-part`) of ours; labels are capsules of the raised surface. Labels have no glass, because they
 stand beside live pictures. What a part says, and where, stays Poise's.
 
-A compositor without glass gets `--neutral-4` cards with a `--border-strong` edge. A system can change
+A compositor without glass gets `--neutral-4` cards with a `--border-strong` edge. One that takes
+`layer_effects` without sending a list of features, which is SwayFX, can still blur what is behind a
+card. Posture turns that on for the surfaces that would have glass, and the cards paint `--neutral-1` at
+0.82 (`tokens::solid_paint`). That share is the most that text allows over a white and a black window,
+which `crates/tokens/src/contrast.rs` tests. High contrast keeps the opaque card. A system can change
 the shipped material in `/etc/posture/glass.json` (`programs.posture.glass`), and Posture still sets up
 the compositor. A file that also has the `surfaces` table says that the compositor's own config sets
 up the glass; Posture then compares that table with its own on load and reports where they differ

@@ -233,14 +233,19 @@ pub(super) fn restate_layer_blur(namespace: Option<glib::GString>) {
 fn send_layer_blur(ns: &str, on: bool, then: impl FnOnce() + 'static) {
     // Opaque cards: nothing behind them to turn on, and sway would log an
     // error for each one shown.
-    if crate::theme::shown().solid {
+    let shown = crate::theme::shown();
+    let frosted = shown.shows_blur();
+    if shown.solid && !frosted {
         then();
         return;
     }
-    let effects = if on {
-        "blur enable; liquid_glass enable"
-    } else {
-        "blur disable; liquid_glass disable"
+    let effects = match (on, frosted) {
+        // Never `liquid_glass` where only the blur is known: one unknown
+        // effect takes all of the namespace's away.
+        (true, true) => "blur enable; blur_ignore_transparent enable",
+        (false, true) => "blur disable",
+        (true, false) => "blur enable; liquid_glass enable",
+        (false, false) => "blur disable; liquid_glass disable",
     };
     posture_base_core::sway::ipc::run_command_then(
         &format!("layer_effects \"{ns}\" \"{effects}\""),
