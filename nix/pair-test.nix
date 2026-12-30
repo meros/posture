@@ -256,7 +256,7 @@ pkgs.testers.runNixOSTest {
         until("the keys", shows("posture-keybinds"))
         machine.sleep(3)
         shot("keys")
-        # The sheet never takes the keyboard: its own key puts it away.
+        # It has the keyboard, and its own key still puts it away.
         machine.send_key("meta_l-f1")
         until("closed", hides("posture-keybinds"))
 

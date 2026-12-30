@@ -18,21 +18,15 @@
 //! point — a cheat sheet that silently omits a binding is worse than no cheat
 //! sheet.
 //!
-//! The surface is the shell's own glass, centered, keyboard-free: it appears
-//! while Super is held and leaves when it is released, so it has no business
-//! taking focus. There is one card per output, so the sheet is in front of
-//! whichever screen the user is looking at, not the one sway had focused.
+//! A key opens and closes it ([`view`]). It takes the keyboard while it is
+//! open, and typing leaves the rows that match ([`matching`]).
 
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-
-use gtk4::gdk;
-use gtk4::prelude::*;
-
-use posture_base_core::sway::ipc;
 use posture_base_core::sway::workspace::label as workspace_label;
 use posture_model::store::Names;
-use posture_ui::shell::{Namespace, PerMonitor, Surface};
+
+mod view;
+
+pub use view::Keybinds;
 
 // ── The sheet's structure ───────────────────────────────────────────────
 
@@ -51,13 +45,13 @@ pub(crate) enum Section {
 impl Section {
     fn title(self) -> &'static str {
         match self {
-            Section::Tasks => "TASKS",
-            Section::Workspaces => "WORKSPACES",
-            Section::Windows => "WINDOWS",
-            Section::Apps => "APPS",
-            Section::Media => "MEDIA / DISPLAY",
-            Section::System => "SYSTEM",
-            Section::Other => "OTHER",
+            Section::Tasks => "Tasks",
+            Section::Workspaces => "Workspaces",
+            Section::Windows => "Windows",
+            Section::Apps => "Apps",
+            Section::Media => "Media / display",
+            Section::System => "System",
+            Section::Other => "Other",
         }
     }
 
@@ -89,7 +83,12 @@ pub(crate) struct Row {
     /// One cap for each modifier set that does it: `⌘ q` and `⌘⇧ q`.
     pub keys: Vec<String>,
     pub label: String,
+    /// What a search looks in ([`findable`]).
+    pub find: String,
 }
+
+/// Above this many keys a collapsed row prints `key` instead of the list.
+const MAX_KEYS_PER_ROW: usize = 8;
 
 // ── Parsing ─────────────────────────────────────────────────────────────
 
@@ -172,24 +171,16 @@ const MODS: [(&str, &str); 6] = [
 /// What each sign is called on a PC keyboard.
 const MOD_NAMES: [(&str, &str); 4] = [("⌘", "Super"), ("⌃", "Ctrl"), ("⌥", "Alt"), ("⇧", "Shift")];
 
-/// The line under the sheet: the signs it uses, by name, and the key that puts
-/// it away. A sheet that shows while Super is held has no such key.
+/// The line under the sheet: the signs it uses, by name, and how to leave.
 pub(crate) fn foot(bindings: &[Binding]) -> String {
     let mods: String = bindings.iter().map(|b| pretty_mods(&b.mods)).collect();
-    let mut parts: Vec<String> = MOD_NAMES
+    MOD_NAMES
         .iter()
         .filter(|(sign, _)| mods.contains(sign))
         .map(|(sign, name)| format!("{sign} {name}"))
-        .collect();
-    let toggles = |b: &&Binding| {
-        let cmd = spoken(&b.command).join(" ");
-        cmd == "posture-keybinds" || cmd == "posture-keybinds toggle"
-    };
-    if let Some(b) = bindings.iter().find(toggles) {
-        let keys = format!("{} {}", pretty_mods(&b.mods), pretty_key(&b.key));
-        parts.push(format!("{} closes this sheet", keys.trim()));
-    }
-    parts.join("   ")
+        .chain(["Esc closes".to_string()])
+        .collect::<Vec<_>>()
+        .join("   ")
 }
 
 fn pretty_mods(mods: &[String]) -> String {
@@ -225,6 +216,12 @@ fn pretty_key(key: &str) -> String {
         "apostrophe" => "'",
         "grave" => "`",
         "slash" => "/",
+        "question" => "?",
+        "plus" => "+",
+        "section" => "§",
+        "Prior" => "PgUp",
+        "Next" => "PgDn",
+        "Super_L" | "Super_R" => "⌘",
         "Left" => "←",
         "Right" => "→",
         "Up" => "↑",
@@ -248,7 +245,7 @@ fn pretty_key(key: &str) -> String {
         "Caps_Lock" => "CapsLock",
         "Num_Lock" => "NumLock",
         "Scroll_Lock" => "ScrollLock",
-        other => other,
+        other => other.strip_prefix("XF86").unwrap_or(other),
     };
     named.to_string()
 }
@@ -300,6 +297,11 @@ fn spoken(command: &str) -> Vec<String> {
     // contains `&&`, and shortening a store path inside that wrapper would
     // leave the closing quote stranded on a token that no longer opens one.
     let cmd = shorten(strip_exec(command));
+    // `systemd-run --user --scope … -- foot` starts foot.
+    let cmd = match cmd.split_once(" -- ") {
+        Some((run, inner)) if run.starts_with("systemd-run") => inner.to_string(),
+        _ => cmd,
+    };
     let ours = cmd
         .strip_prefix("nop posture ")
         .or_else(|| cmd.strip_prefix("posture "));
@@ -339,7 +341,10 @@ fn named(command: &str, names: &Names) -> Option<(Section, String)> {
 /// The family is how rows collapse: four `focus` bindings that differ only in
 /// direction print as one row with four keys. `None` means the row stands
 /// alone.
-fn describe(command: &str) -> (Section, String, Option<&'static str>) {
+///
+/// `each`: every workspace a window can be moved to is a row that names it,
+/// and not one row for all of them.
+fn describe(command: &str, each: bool) -> (Section, String, Option<&'static str>) {
     let cmd = shorten(strip_exec(command)).trim().to_string();
     let spoken = spoken(command);
     let words: Vec<&str> = spoken.iter().map(String::as_str).collect();
@@ -356,8 +361,25 @@ fn describe(command: &str) -> (Section, String, Option<&'static str>) {
                 Some("workspace"),
             )
         }
-        ["workspace", "number", arg] => (Section::Workspaces, workspace_label(arg), None),
-        ["workspace", arg] => (Section::Workspaces, workspace_label(arg), None),
+        ["workspace", "number", arg] | ["workspace", arg] => {
+            (Section::Workspaces, place(arg), None)
+        }
+        ["move", "container", "to", "workspace", "number", arg]
+        | ["move", "container", "to", "workspace", arg]
+            if each =>
+        {
+            (
+                Section::Workspaces,
+                format!("Move window to {}", place(arg)),
+                None,
+            )
+        }
+        ["move", "workspace", "to", "output", _] => (
+            Section::Workspaces,
+            "Move workspace to another screen".into(),
+            Some("ws-to-output"),
+        ),
+        ["poise_overview", ..] => (Section::Workspaces, "Overview".into(), None),
         ["move", "container", "to", "workspace", "number", _]
         | ["move", "container", "to", "workspace", _] => (
             Section::Workspaces,
@@ -374,6 +396,15 @@ fn describe(command: &str) -> (Section, String, Option<&'static str>) {
         }
         ["resize", ..] => (Section::Windows, "Resize".into(), Some("resize")),
         ["focus", "parent"] => (Section::Windows, "Select the group around it".into(), None),
+        ["focus", "child"] => (Section::Windows, "Select the window inside".into(), None),
+        ["poise_engine", layout] => (
+            Section::Windows,
+            format!("Layout: {}", capitalize(&layout.replace('-', " "))),
+            None,
+        ),
+        ["poise_layout", "column_width", "cycle"] => {
+            (Section::Windows, "Next column width".into(), None)
+        }
         ["focus", "mode_toggle"] => (
             Section::Windows,
             "Go to floating or tiled windows".into(),
@@ -398,6 +429,9 @@ fn describe(command: &str) -> (Section, String, Option<&'static str>) {
         ["kill"] => (Section::Windows, "Close the window".into(), None),
         ["scratchpad", "show"] => (Section::Windows, "Show the scratchpad".into(), None),
         ["move", "scratchpad"] => (Section::Windows, "Move to scratchpad".into(), None),
+
+        ["posture-pin"] => (Section::Windows, "Pin the workspace".into(), None),
+        ["posture-pin", "region"] => (Section::Windows, "Pin a part of a window".into(), None),
 
         // ── Apps ──
         ["posture-scratchpad", ..] => (Section::Windows, "Windows put away".into(), None),
@@ -428,13 +462,19 @@ fn describe(command: &str) -> (Section, String, Option<&'static str>) {
         }
         ["posture-osd", flag] => (
             Section::Media,
-            capitalize(flag.trim_start_matches("--")),
+            capitalize(&flag.trim_start_matches("--").replace('-', " ")),
             None,
         ),
         ["posture-screenshot", "region"] => (Section::Media, "Screenshot of a region".into(), None),
         ["posture-screenshot", "screen"] => {
             (Section::Media, "Screenshot of the screen".into(), None)
         }
+        ["posture-screenshot", "window"] => (Section::Media, "Screenshot of a window".into(), None),
+        ["posture-screenshot", "pick"] => {
+            (Section::Media, "Pick a colour on the screen".into(), None)
+        }
+        ["posture-screenshot", "record"] => (Section::Media, "Record the screen".into(), None),
+        ["output", _, "hdr", on] => (Section::Media, format!("HDR {on}"), None),
         ["playerctl", "play-pause"] => (Section::Media, "Play / pause".into(), Some("play-pause")),
         ["playerctl", action] => (Section::Media, capitalize(action), None),
         ["grim", ..] if cmd.contains("wl-copy") => {
@@ -446,11 +486,25 @@ fn describe(command: &str) -> (Section, String, Option<&'static str>) {
         ["loginctl", "lock-session"] => (Section::System, "Lock the screen".into(), Some("lock")),
         ["posture-page", "logout"] => (Section::System, "Log out".into(), None),
         ["posture-keybinds", ..] => (Section::System, "This sheet".into(), None),
+        ["posture-report", ..] => (Section::System, "Report a problem".into(), None),
         ["reload"] => (Section::System, "Reload the config".into(), None),
         ["exit"] => (Section::System, "End the session".into(), None),
 
         // ── Everything else, verbatim ──
         _ => (Section::Other, cmd, None),
+    }
+}
+
+/// A workspace by its name. A label that is a picture and the workspace's key
+/// (`󰍡 c` for `13:chat`) is for the bar, which has no room; beside that key it
+/// says nothing, so the name stands in the letter's place.
+fn place(name: &str) -> String {
+    let label = workspace_label(name);
+    match (label.rsplit_once(' '), name.split_once(':')) {
+        (Some((picture, letter)), Some((_, word))) if letter.chars().count() == 1 => {
+            format!("{picture} {word}")
+        }
+        _ => label,
     }
 }
 
@@ -474,7 +528,9 @@ fn capitalize(word: &str) -> String {
 /// (`⌘ ←`, `⌘ ↑`, `⌘ ↓`, `⌘ →` all being `focus`) become one row whose keys
 /// are joined. Ungrouped bindings keep their own row, in config order, which
 /// for the workspace list is alphabetical by key and reads as a table.
-pub(crate) fn sheet(bindings: &[Binding], names: &Names) -> Sheet {
+///
+/// `each` is for a search ([`describe`]).
+pub(crate) fn sheet(bindings: &[Binding], names: &Names, each: bool) -> Sheet {
     /// A row under construction: its identity, its modifier prefix, and the
     /// keys collected for it so far.
     struct Pending {
@@ -483,6 +539,7 @@ pub(crate) fn sheet(bindings: &[Binding], names: &Names) -> Sheet {
         mods: String,
         keys: Vec<String>,
         label: String,
+        find: String,
     }
 
     let mut pending: Vec<Pending> = Vec::new();
@@ -492,12 +549,13 @@ pub(crate) fn sheet(bindings: &[Binding], names: &Names) -> Sheet {
             // Every way to one thing is one row.
             Some((section, label)) => (section, label.clone(), Some(label)),
             None => {
-                let (section, label, family) = describe(&binding.command);
+                let (section, label, family) = describe(&binding.command, each);
                 (section, label, family.map(str::to_string))
             }
         };
         let mods = pretty_mods(&binding.mods);
         let key = pretty_key(&binding.key);
+        let find = findable(binding, &label);
 
         // A family collapses only within one modifier set: `⌘ ←` (focus) and
         // `⌘⇧ ←` (move) are different gestures and different rows.
@@ -508,13 +566,17 @@ pub(crate) fn sheet(bindings: &[Binding], names: &Names) -> Sheet {
         });
 
         match existing {
-            Some(row) => row.keys.push(key),
+            Some(row) => {
+                row.keys.push(key);
+                row.find = format!("{} {find}", row.find);
+            }
             None => pending.push(Pending {
                 section,
                 family,
                 mods,
                 keys: vec![key],
                 label,
+                find,
             }),
         }
     }
@@ -549,6 +611,7 @@ pub(crate) fn sheet(bindings: &[Binding], names: &Names) -> Sheet {
                         format!("{} {}", p.mods, keys)
                     }],
                     label: p.label.clone(),
+                    find: p.find.clone(),
                 }
             })
             .collect();
@@ -569,6 +632,7 @@ fn join_same(rows: &mut Vec<Row>) {
         match joined.iter_mut().find(|r| r.label == row.label) {
             Some(same) => {
                 same.keys.extend(row.keys);
+                same.find = format!("{} {}", same.find, row.find);
                 same.keys.sort_by_key(|k| mod_rank(k));
             }
             None => joined.push(row),
@@ -620,292 +684,122 @@ fn mod_rank(keys: &str) -> (usize, String) {
     (prefix.chars().count(), prefix)
 }
 
-// ── The surface ─────────────────────────────────────────────────────────
+// ── Finding one ─────────────────────────────────────────────────────────
 
-/// The sheet on one output. A layer surface is bound to its `wl_output`, so
-/// a card is built for a monitor and destroyed with it, never moved.
-struct Card {
-    surface: Surface,
-    body: gtk4::Box,
-    /// [`foot`].
-    foot: gtk4::Label,
-}
-
-pub struct Keybinds {
-    cards: Rc<PerMonitor<Card>>,
-    /// What the cards are transitioning toward. Kept here rather than read
-    /// off a card, so a monitor plugged in mid-hold joins the others.
-    shown: Cell<bool>,
-    loaded: Rc<Cell<bool>>,
-    /// Super is still down and the sheet is still wanted. Cleared by any
-    /// release, so a fetch or a hold that lands afterwards reveals nothing.
-    pending_show: Rc<Cell<bool>>,
-    /// The hold has lasted long enough to mean "show me", as opposed to
-    /// being the leading edge of `⌘ b`.
-    held: Rc<Cell<bool>>,
-    hold_timer: Rc<posture_base_core::spawn::Timeout>,
-    fetching: Rc<Cell<bool>>,
-    rows: Rc<RefCell<Sheet>>,
-    foot: Rc<RefCell<String>>,
-}
-
-/// How long Super must be down before the sheet appears.
+/// The rows that have every word of `query`, under the headings they have.
 ///
-/// Super is also the modifier on every binding, so a reveal without a hold
-/// would flash the sheet on the leading edge of `⌘ b`. The delay lives here
-/// rather than in the watcher that reports the press, which is what lets the
-/// session drop the two transient systemd units it used to arm.
-const HOLD_MS: u32 = 1000;
-
-/// Above this many keys a collapsed row prints `key` instead of the list.
-const MAX_KEYS_PER_ROW: usize = 8;
-
-/// Sections per printed column. Three keeps the sheet wider than tall on a
-/// 16:10 panel, which is the shape the eye scans fastest.
-const COLUMNS: usize = 3;
-
-impl Keybinds {
-    pub fn new(app: &gtk4::Application) -> Rc<Self> {
-        let this = Rc::new(Keybinds {
-            cards: PerMonitor::new(),
-            shown: Cell::new(false),
-            loaded: Rc::new(Cell::new(false)),
-            pending_show: Rc::new(Cell::new(false)),
-            held: Rc::new(Cell::new(false)),
-            hold_timer: Rc::default(),
-            fetching: Rc::new(Cell::new(false)),
-            rows: Rc::new(RefCell::new(Vec::new())),
-            foot: Rc::default(),
-        });
-
-        // One card per output; a monitor plugged in mid-hold joins the
-        // others.
-        let app = app.clone();
-        let weak = Rc::downgrade(&this);
-        this.cards.once_named();
-        this.cards.watch(move |monitor| {
-            let card = build_card(&app, monitor);
-            if let Some(this) = weak.upgrade() {
-                if this.loaded.get() {
-                    fill(&card.body, &this.rows.borrow());
-                    card.foot.set_text(&this.foot.borrow());
-                }
-                if this.shown.get() {
-                    card.surface.show();
-                }
-            }
-            card
-        });
-
-        this
-    }
-
-    /// Ask for the sheet: Super went down.
-    ///
-    /// Two things have to finish before anything appears — the hold has to
-    /// last [`HOLD_MS`], and the config has to arrive — and they run at once.
-    /// The first press pays a socket round trip on a worker thread, which the
-    /// hold covers; every later press has the sheet already parsed and only
-    /// waits out the hold. Either can be cancelled by a release.
-    pub fn show(self: &Rc<Self>) {
-        self.pending_show.set(true);
-
-        if !self.held.get() && !self.hold_timer.is_armed() {
-            let this = self.clone();
-            self.hold_timer.arm(
-                std::time::Duration::from_millis(u64::from(HOLD_MS)),
-                move || {
-                    this.held.set(true);
-                    this.try_reveal();
-                },
-            );
-        }
-
-        if self.loaded.get() || self.fetching.replace(true) {
-            return;
-        }
-
-        let this = self.clone();
-        posture_base_core::spawn::spawn_work(ipc::config_text, move |config| {
-            this.fetching.set(false);
-            match config {
-                Ok(config) => {
-                    let bindings = parse(&config);
-                    *this.rows.borrow_mut() =
-                        sheet(&bindings, &posture_model::store::with(|s| s.names()));
-                    *this.foot.borrow_mut() = foot(&bindings);
-                    this.rebuild();
-                    this.loaded.set(true);
-                    this.try_reveal();
-                }
-                Err(e) => log::warn!("keybinds: {e}"),
-            }
-        });
-    }
-
-    fn try_reveal(&self) {
-        if self.pending_show.get() && self.held.get() && self.loaded.get() {
-            self.shown.set(true);
-            self.cards.for_each(|card| card.surface.show());
-        }
-    }
-
-    /// Super came up, or another key was pressed. Either way the sheet is not
-    /// wanted, including by anything still in flight.
-    pub fn hide(&self) {
-        self.pending_show.set(false);
-        self.held.set(false);
-        self.hold_timer.cancel();
-        self.shown.set(false);
-        self.cards.for_each(|card| card.surface.hide());
-    }
-
-    /// For a keyboard-less caller (a click, a script). Skips the hold: an
-    /// explicit toggle has already expressed the intent the hold tests for.
-    pub fn toggle(self: &Rc<Self>) {
-        if self.shown.get() {
-            self.hide();
-        } else {
-            self.held.set(true);
-            self.show();
-        }
-    }
-
-    /// Drop the parsed sheet, so the next show re-reads sway's config. For
-    /// `reload`, which is the only thing that changes the answer.
-    pub fn invalidate(&self) {
-        self.loaded.set(false);
-    }
-
-    fn rebuild(&self) {
-        let sections = self.rows.borrow();
-        self.cards.for_each(|card| {
-            fill(&card.body, &sections);
-            card.foot.set_text(&self.foot.borrow());
-        });
-    }
+/// A word is looked for in what the row says, its keys by name, its heading
+/// and the command itself. One letter is the key of that name, or the start
+/// of a word on the row: `super b` finds the key, not every row with a b.
+pub(crate) fn matching(sheet: &Sheet, query: &str) -> Sheet {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    sheet
+        .iter()
+        .filter_map(|(section, rows)| {
+            let rows: Vec<Row> = rows
+                .iter()
+                .filter(|row| {
+                    let text = format!("{} {}", section.title(), row.find).to_lowercase();
+                    words.iter().all(|word| {
+                        if word.chars().count() == 1 {
+                            text.split_whitespace().any(|t| t == word)
+                                || row
+                                    .label
+                                    .to_lowercase()
+                                    .split_whitespace()
+                                    .any(|t| t.starts_with(word))
+                        } else {
+                            text.contains(word)
+                        }
+                    })
+                })
+                .cloned()
+                .collect();
+            (!rows.is_empty()).then_some((*section, rows))
+        })
+        .collect()
 }
 
-fn build_card(app: &gtk4::Application, monitor: &gdk::Monitor) -> Card {
-    // Unanchored, so centred on its output; and never the keyboard:
-    // held-Super is not a focus gesture, the sheet reads and leaves.
-    let surface = Surface::builder(app, Namespace::Keybinds)
-        .monitor(Some(monitor))
-        .card(posture_ui::ui::Card::Floating)
-        .build();
-    surface.root().set_halign(gtk4::Align::Center);
-    surface.root().set_valign(gtk4::Align::Center);
-    surface.card().add_css_class("keybinds-card");
-
-    let body = posture_ui::ui::hbox(7);
-    let foot = posture_ui::ui::text("", posture_ui::ui::Text::Label, posture_ui::ui::Tone::Faint);
-    foot.set_halign(gtk4::Align::Center);
-    let content = posture_ui::ui::vbox(5);
-    content.append(&body);
-    content.append(&foot);
-    surface.card().append(&content);
-    surface.set_content(&content);
-
-    Card {
-        surface,
-        body,
-        foot,
-    }
-}
-
-/// Print the sheet into one card's body, replacing what was there.
-fn fill(body: &gtk4::Box, sections: &Sheet) {
-    posture_ui::ui::clear_children(&body);
-
-    // Each section goes in whichever column is currently shortest, costed
-    // as its rows plus its heading. Filling left-to-right instead would
-    // hand one column the 21-row workspace table and leave the sheet a
-    // third full — the sections are independent, so nothing is lost by
-    // letting a later one start an earlier column.
-    let columns: Vec<gtk4::Box> = (0..COLUMNS).map(|_| new_column()).collect();
-    let mut heights = vec![0usize; COLUMNS];
-
-    for (section, rows) in sections.iter() {
-        let shortest = heights
-            .iter()
-            .enumerate()
-            .min_by_key(|(i, h)| (**h, *i))
-            .map_or(0, |(i, _)| i);
-        columns[shortest].append(&section_widget(*section, rows));
-        heights[shortest] += rows.len() + 2;
-    }
-
-    for (column, height) in columns.iter().zip(&heights) {
-        // A column nothing landed in would still claim its min-width.
-        if *height > 0 {
-            body.append(column);
-        }
-    }
-}
-
-fn new_column() -> gtk4::Box {
-    let column = posture_ui::ui::vbox(5);
-    column.add_css_class("keybinds-column");
-    column
-}
-
-fn section_widget(section: Section, rows: &[Row]) -> gtk4::Box {
-    let group = posture_ui::ui::vbox(2);
-
-    let heading = posture_ui::ui::overline(section.title(), posture_ui::ui::Tone::Fg);
-    group.append(&heading);
-
-    // A GtkGrid, not two boxes: the key column has to line up across every
-    // row in a section, and only the grid measures it once for all of them.
-    // The key/label gap is column spacing on the grid, so a long key list
-    // pushes its own description instead of widening the whole column.
-    let grid = gtk4::Grid::builder()
-        .row_spacing(posture_tokens::space(1))
-        .column_spacing(posture_tokens::space(4))
-        .build();
-
-    for (i, row) in rows.iter().enumerate() {
-        // The key is the one monospace thing on the sheet: the keys are a
-        // table and must align, the descriptions are prose and should not.
-        let keys = posture_ui::ui::hbox(1);
-        keys.set_halign(gtk4::Align::Start);
-        for cap in &row.keys {
-            keys.append(&posture_ui::ui::key(cap));
-        }
-
-        let label = posture_ui::ui::text(
-            &row.label,
-            posture_ui::ui::Text::Label,
-            posture_ui::ui::Tone::Muted,
-        );
-        label.set_hexpand(true);
-        label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-
-        grid.attach(&keys, 0, i as i32, 1, 1);
-        grid.attach(&label, 1, i as i32, 1, 1);
-    }
-
-    group.append(&grid);
-    group
+/// What a search for `binding` looks in.
+fn findable(binding: &Binding, label: &str) -> String {
+    let mods = pretty_mods(&binding.mods);
+    let names: Vec<&str> = MOD_NAMES
+        .iter()
+        .filter(|(sign, _)| mods.contains(sign))
+        .map(|(_, name)| *name)
+        .collect();
+    format!(
+        "{label} {} {} {} {}",
+        names.join(" "),
+        binding.key,
+        pretty_key(&binding.key),
+        shorten(strip_exec(&binding.command)),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A reload prints the sheet again into every card: the sections it
-    /// replaced must be freed.
+    fn found(config: &str, query: &str) -> Vec<String> {
+        matching(&sheet(&parse(config), &Names::default(), true), query)
+            .into_iter()
+            .flat_map(|(_, rows)| rows)
+            .map(|row| format!("{}: {}", row.keys.join(", "), row.label))
+            .collect()
+    }
+
     #[test]
-    fn a_refilled_sheet_frees_the_old_sections() {
-        posture_ui::gtk_test::run("key sheet refill", || {
-            let config = "bindsym $mod+Return exec foot\nbindsym $mod+1 workspace number 1\nbindsym $mod+Left focus left\n";
-            let body = posture_ui::ui::hbox(7);
-            fill(&body, &sheet(&parse(config), &Names::default()));
-            let before = posture_ui::gtk_test::watch(&body.first_child().unwrap());
-            fill(&body, &sheet(&parse(config), &Names::default()));
-            before.assert_gone("sections of the old sheet");
-            posture_ui::gtk_test::assert_freed("key sheet", body);
-        });
+    fn a_search_finds_a_key_by_name_by_deed_and_by_command() {
+        let config = "\
+bindsym Mod4+b workspace number 19:music
+bindsym Mod4+Shift+b move container to workspace number 19:music
+bindsym Mod4+Shift+c move container to workspace number 13:chat
+bindsym Mod4+Ctrl+Print exec posture-screenshot window
+bindsym Mod4+question nop posture keybinds
+";
+        // One key of a row that is one for all workspaces on the sheet.
+        assert_eq!(found(config, "shift c"), ["⌘⇧ c: Move window to 13:chat"]);
+        assert_eq!(
+            found(config, "super b"),
+            ["⌘ b: 19:music", "⌘⇧ b: Move window to 19:music"]
+        );
+        assert_eq!(found(config, "SHOT"), ["⌘⌃ Print: Screenshot of a window"]);
+        assert_eq!(found(config, "system ?"), ["⌘ ?: This sheet"]);
+        assert_eq!(found(config, "keybinds"), ["⌘ ?: This sheet"]);
+        assert!(found(config, "nothing like it").is_empty());
+        assert_eq!(found(config, " ").len(), 5);
+    }
+
+    /// Whatever is on the sheet is in a search too, and the other way round.
+    #[test]
+    fn a_search_looks_in_every_binding() {
+        let config = "\
+bindsym Mod4+b workspace number 19:music
+bindsym Mod4+Shift+b move container to workspace number 19:music
+bindsym Mod4+Left focus left
+bindsym Mod4+Right focus right
+bindsym Mod4+j exec something-odd
+";
+        for binding in parse(config) {
+            let command = shorten(strip_exec(&binding.command));
+            assert!(!found(config, &command).is_empty(), "{command}");
+        }
+    }
+
+    #[test]
+    fn a_program_in_a_unit_of_its_own_has_its_own_name() {
+        let command = "exec systemd-run --user --scope --quiet --slice=app.slice -- alacritty";
+        assert_eq!(describe(command, false).1, "Terminal");
+    }
+
+    #[test]
+    fn a_bar_label_that_is_only_a_picture_and_the_key_gets_the_name() {
+        use posture_base_core::sway::workspace::set_names;
+        set_names([("93:letters".to_string(), "@ l".to_string())].into());
+        assert_eq!(place("93:letters"), "@ letters");
+        assert_eq!(place("94:other"), "94:other");
+        set_names(Default::default());
     }
 
     #[test]
@@ -965,7 +859,7 @@ bindsym Caps_Lock kill
                       bindsym Mod4+1 exec mover 1\n\
                       bindsym Mod4+2 exec mover 2\n\
                       bindsym Mod4+x exec mailer\n";
-        let sheet = sheet(&parse(config), &names);
+        let sheet = sheet(&parse(config), &names, false);
         let rows: Vec<(Section, &str, usize)> = sheet
             .iter()
             .flat_map(|(s, rows)| rows.iter().map(|r| (*s, r.label.as_str(), r.keys.len())))
@@ -992,7 +886,7 @@ bindsym Caps_Lock kill
         let bindings = parse(&config);
         assert!(bindings.len() > 10, "{bindings:?}");
         for b in bindings {
-            let (section, label, _) = describe(&b.command);
+            let (section, label, _) = describe(&b.command, false);
             assert!(section != Section::Other, "{}: {label}", b.command);
         }
     }
@@ -1025,7 +919,7 @@ bindsym Mod4+Right focus right
 bindsym Mod4+Up focus up
 bindsym Mod4+Down focus down
 ";
-        let sheet = sheet(&parse(config), &Names::default());
+        let sheet = sheet(&parse(config), &Names::default(), false);
         let (section, rows) = &sheet[0];
         assert_eq!(*section, Section::Windows);
         assert_eq!(rows.len(), 1);
@@ -1039,7 +933,7 @@ bindsym Mod4+Down focus down
 bindsym Mod4+Left focus left
 bindsym Mod4+Shift+Left move left
 ";
-        let sheet = sheet(&parse(config), &Names::default());
+        let sheet = sheet(&parse(config), &Names::default(), false);
         let rows = &sheet[0].1;
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].keys, ["⌘ ←"]);
@@ -1054,7 +948,7 @@ bindsym Mod4+q kill
 bindsym Mod4+Ctrl+l exec loginctl lock-session
 bindsym XF86ScreenSaver exec loginctl lock-session
 ";
-        let sheet = sheet(&parse(config), &Names::default());
+        let sheet = sheet(&parse(config), &Names::default(), false);
         let rows: Vec<&Row> = sheet.iter().flat_map(|(_, rows)| rows).collect();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].label, "Close the window");
@@ -1068,7 +962,7 @@ bindsym XF86ScreenSaver exec loginctl lock-session
         // A real store hash is 32 characters; `shorten` keys on that length so a
         // hyphenated package name never loses its first word.
         let config = "bindsym Mod4+j exec /nix/store/wf53rrki04h6dbmswygk9bsrjx3az69z-something-odd --flag\n";
-        let sheet = sheet(&parse(config), &Names::default());
+        let sheet = sheet(&parse(config), &Names::default(), false);
         let (section, rows) = &sheet[0];
         assert_eq!(*section, Section::Other);
         assert_eq!(rows[0].keys, ["⌘ j"]);
@@ -1087,7 +981,7 @@ bindsym XF86ScreenSaver exec loginctl lock-session
                 )
             })
             .collect();
-        let rows = &sheet(&parse(&config), &Names::default())[0].1;
+        let rows = &sheet(&parse(&config), &Names::default(), false)[0].1;
         let said: Vec<(&str, &str)> = rows
             .iter()
             .map(|r| (r.keys[0].as_str(), r.label.as_str()))
@@ -1113,29 +1007,20 @@ bindsym XF86ScreenSaver exec loginctl lock-session
             "mode \"resize\"",
             "floating toggle",
         ] {
-            assert_eq!(describe(command).0, Section::Windows, "{command}");
+            assert_eq!(describe(command, false).0, Section::Windows, "{command}");
         }
     }
 
     #[test]
-    fn the_foot_names_the_signs_in_use_and_the_key_that_closes() {
-        let config = "\
-bindsym Mod4+Shift+q kill
-bindsym --no-warn Mod4+F1 nop posture keybinds
-";
-        assert_eq!(
-            foot(&parse(config)),
-            "⌘ Super   ⇧ Shift   ⌘ F1 closes this sheet"
-        );
-        // Shown while a key is held: nothing to press.
-        let held = "bindsym Mod4+q kill\nbindsym Super_L exec posture keybinds show\n";
-        assert_eq!(foot(&parse(held)), "⌘ Super");
+    fn the_foot_names_the_signs_in_use() {
+        let config = "bindsym Mod4+Shift+q kill\nbindsym Print kill\n";
+        assert_eq!(foot(&parse(config)), "⌘ Super   ⇧ Shift   Esc closes");
     }
 
     #[test]
     fn a_workspace_row_has_the_bars_name() {
         let config = "bindsym Mod4+b workspace number 19:music\n";
-        let rows = &sheet(&parse(config), &Names::default())[0].1;
+        let rows = &sheet(&parse(config), &Names::default(), false)[0].1;
         assert_eq!(rows[0].label, "19:music");
     }
 }

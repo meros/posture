@@ -26,7 +26,8 @@ These go to the shell that is already running.
 | `posture toggle` | Open or close the launcher |
 | `posture launcher` | Open the [launcher](LAUNCHER.md) |
 | `posture page :bt` | Open a page of the panel or the settings by its [prefix](LAUNCHER.md#pages) |
-| `posture keybinds [show\|hide]` | The list of keys. Without a word, show or hide it |
+| `posture keybinds` | Open or close the list of keys. Type to search it, by key or by what it does |
+| `posture keybinds show`, `posture keybinds hide` | For a key that is held: the list opens after a second, and closes when you let go |
 | `posture screenshot [region\|window\|screen]` | Take a screenshot. `region` is the default |
 | `posture screenshot pick` | Pick a colour from the screen |
 | `posture screenshot record` | Record a region as video. The same command again stops it |

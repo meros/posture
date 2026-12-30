@@ -427,7 +427,6 @@ fn dispatch(
                 match action {
                     KeybindsAction::Show => keybinds.show(),
                     KeybindsAction::Hide => keybinds.hide(),
-                    KeybindsAction::Reload => keybinds.invalidate(),
                     KeybindsAction::Toggle => keybinds.toggle(),
                 }
             }

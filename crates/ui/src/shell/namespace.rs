@@ -37,7 +37,7 @@ pub enum Namespace {
     Report,
     /// The look-at-the-camera pill over the polkit card.
     FaceCue,
-    /// The held-Super keybinding sheet, one per output.
+    /// The sheet of keys (`posture keybinds`).
     Keybinds,
     /// The toast that names a workspace when you arrive, one per output (`label/`).
     Label,

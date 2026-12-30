@@ -196,7 +196,7 @@ step() {
     notify-replace) notify-send -r 4242 -t 2000 -a Soak -h "int:value:$((RANDOM % 100))" \
                       "copying" "$RANDOM files"; sleep 0.3 ;;
     osd) quiet osd --caps-lock; sleep 0.3 ;;
-    keybinds) quiet keybinds show; sleep 0.4; quiet keybinds hide; sleep 0.4 ;;
+    keybinds) quiet keybinds; sleep 0.4; quiet keybinds; sleep 0.4 ;;
     # The fake scan reshuffles every 0.5 s; one step is one reshuffle, with
     # the page on screen and then off it.
     bluetooth) sleep 0.5 ;;

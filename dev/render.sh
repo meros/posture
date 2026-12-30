@@ -11,7 +11,7 @@
 #   PSTR_SEED_CLIPBOARD=1 dev/render.sh --mode preview:clipboard   # rows to draw
 #   PSTR_SEED_CLIPBOARD=1 POSTURE_PANEL_QUERY=:clip dev/render.sh # the Helm's Clipboard page
 #   PSTR_SEED_CLIPBOARD=shot.png POSTURE_PANEL_QUERY=:clip dev/render.sh # and a copied picture
-#   dev/render.sh --mode keybinds --res 1600x1000                  # the held-Super sheet
+#   dev/render.sh --mode keybinds --res 1600x1000                  # the sheet of keys
 #   PSTR_PEEK=24 dev/render.sh --mode windows --res 1280x800       # the bar's peek at workspace 24
 #   PSTR_PIN=24 dev/render.sh --mode windows --res 1280x800        # workspace 24 pinned, from 1
 #   PSTR_PIN=24 PSTR_PINS_OPEN=1 dev/render.sh --mode windows ...  # and the bar's pins popover
@@ -533,7 +533,7 @@ case "$MODE" in
       [ -e "$RUNTIME/posture.pid" ] && break; sleep 0.1
     done
     sleep 1.5
-    "$BIN" keybinds show >>"$APP_LOG" 2>&1 || true
+    "$BIN" keybinds >>"$APP_LOG" 2>&1 || true
     ;;
   preview:*)
     # Previews on a layer surface with the real glass behind them, as the
