@@ -6303,6 +6303,10 @@ rec {
             packageId = "posture-ambient";
           }
           {
+            name = "posture-audio";
+            packageId = "posture-audio";
+          }
+          {
             name = "posture-base-core";
             packageId = "posture-base-core";
           }

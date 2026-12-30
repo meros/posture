@@ -361,7 +361,7 @@ pub fn merge(
         }) => {
             named_apps = apps;
             // A setting the query names goes above the page rows too:
-            // "sudo" means the sudo row before the Idle & Lock tab its
+            // "sudo" means the sudo row before the Lock & sleep tab its
             // prefix opens. Only the calculator's answer stays above it.
             let at = local.iter().take_while(|r| r.provider == CALC).count();
             local.splice(at..at, clear);
@@ -730,20 +730,20 @@ mod tests {
 
     #[test]
     fn a_setting_the_query_names_goes_under_the_calculator_only() {
-        let local = vec![named(CALC, "= 4"), named(PAGE, "Idle & Lock")];
+        let local = vec![named(CALC, "= 4"), named(PAGE, "Lock & sleep")];
         let settings = Settings {
             clear: vec![named(SETTING, "sudo")],
             other: vec![named(SETTING, "su")],
             apps: Vec::new(),
         };
         let pass = merge(local, Some(settings), Vec::new(), Query::Plain("su"));
-        assert_eq!(texts(&pass.local), ["= 4", "sudo", "Idle & Lock"]);
+        assert_eq!(texts(&pass.local), ["= 4", "sudo", "Lock & sleep"]);
         assert_eq!(texts(&pass.tail), ["su"]);
 
         // A host with no settings gets no settings rows and no tail.
-        let local = vec![named(PAGE, "Idle & Lock")];
+        let local = vec![named(PAGE, "Lock & sleep")];
         let pass = merge(local, None, Vec::new(), Query::Plain("su"));
-        assert_eq!(texts(&pass.local), ["Idle & Lock"]);
+        assert_eq!(texts(&pass.local), ["Lock & sleep"]);
         assert!(pass.tail.is_empty());
     }
 
@@ -818,11 +818,13 @@ mod tests {
             Tab {
                 name: "look",
                 title: "Appearance",
+                also: &[],
                 entries: LOOK,
             },
             Tab {
                 name: "displays",
                 title: "Displays",
+                also: &[],
                 entries: DISPLAYS,
             },
         ]);
@@ -875,6 +877,7 @@ mod tests {
         let index = Index::new(&[Tab {
             name: "look",
             title: "Appearance",
+            also: &[],
             entries: const { &[row("Terminal colours", "foot", "Its colours", &[])] },
         }]);
         let foot = |l: &Launcher| {

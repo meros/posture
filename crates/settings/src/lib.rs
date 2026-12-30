@@ -8,14 +8,14 @@
 //! namespace), so the Glass pane still changes the surface it is drawn on,
 //! live.
 //!
-//! Ten panes (`panes/`) in two groups. Settings: Appearance, Glass, Idle & Lock,
-//! Bar, Input, Alerts, Launcher and Displays edit `posture_model::store::Settings`, one
-//! file with one to three sections each (Glass keeps its own file,
-//! `panes/glass.rs`; Displays keeps its profiles in the `displays` section,
-//! `panes/displays.rs`). This machine: System shows the machine's
-//! facts (`panes/system.rs`), and Quality shows
-//! the reports and crashes on this computer (`panes/quality.rs`); they edit
-//! nothing, and say so by where they sit. Every settings pane applies live
+//! The panes (`panes/`) are in four groups, in the order people look for them
+//! (`table.rs`): Connections, Look, Desktop, This computer. Most edit
+//! `posture_model::store::Settings`, one file with one to three sections each
+//! (Glass keeps its own file, `panes/glass.rs`; Displays keeps its profiles
+//! in the `displays` section, `panes/displays.rs`). System shows the
+//! computer's facts (`panes/system.rs`), and Troubleshooting the reports and
+//! crashes on it (`panes/quality.rs`); they edit nothing. The page to open
+//! first is the one that was open last (`last.rs`). Every settings pane applies live
 //! and saves after the fact, and each has one Reset that puts the defaults
 //! back and removes its sections from the file, so there is always a way
 //! out of a setting that turned out to be wrong.
@@ -27,6 +27,7 @@
 
 #[cfg(test)]
 mod index_tests;
+mod last;
 mod marks;
 mod panes;
 mod reveal;
@@ -45,9 +46,9 @@ use gtk4::prelude::*;
 use panes::{Demo, View};
 
 use marks::Mark;
-use sidebar::{first_selectable, group_header, keep_gutter, nav_row, sidebar_scroller};
+use sidebar::{fill, first_selectable, keep_gutter, keep_selected_in_view, sidebar_scroller};
 use table::PANES;
-pub use table::{install_search, pane_prefixes, prefixes};
+pub use table::{Services, install_search, pane_prefixes, prefixes};
 
 /// What to open settings on.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,7 +92,8 @@ pub struct SettingsSection {
     legends: RefCell<Vec<(&'static str, gtk4::Label)>>,
     /// Itself, for the handlers a pane gets when it is built.
     me: std::rc::Weak<SettingsSection>,
-    // Each pane is built the first time it is shown: all ten at once were
+    services: Services,
+    // Each pane is built the first time it is shown: all of them at once were
     // about 4 000 widgets, kept for the life of the process, for a surface
     // that is open a few minutes a week and on one pane at a time.
     built: RefCell<Vec<(&'static str, Rc<dyn View>)>>,
@@ -99,11 +101,21 @@ pub struct SettingsSection {
     rest: posture_base_core::spawn::Timeout,
 }
 
+/// The pane settings open on before any other was open.
+const FIRST: &str = "look";
+
 /// How long the arrows rest on a page's name before it opens.
 const REST: std::time::Duration = std::time::Duration::from_millis(200);
 
 impl SettingsSection {
-    pub fn new() -> Rc<Self> {
+    /// Settings on Appearance, whose panes read `services`.
+    pub fn new(services: &Services) -> Rc<Self> {
+        Self::on(FIRST, services)
+    }
+
+    /// Settings on the pane `first`, or on Appearance when this computer has
+    /// no such pane.
+    fn on(first: &str, services: &Services) -> Rc<Self> {
         install_search();
 
         let stack = posture_ui::ui::page_stack(
@@ -122,19 +134,10 @@ impl SettingsSection {
 
         let nav = posture_ui::ui::list("Settings pages");
         nav.set_selection_mode(gtk4::SelectionMode::Single);
-        let mut rows = Vec::new();
-        let mut group = None;
         let host = posture_host::Host::here();
-        for pane in PANES.iter().filter(|p| p.is_on(host)) {
-            if group != Some(pane.group) {
-                group = Some(pane.group);
-                nav.append(&group_header(pane.group));
-            }
-            let row = nav_row(pane);
-            nav.append(&row);
-            rows.push((pane.name, row));
-        }
+        let rows = fill(&nav, PANES.iter().filter(|p| p.is_on(host)));
         let nav_scroller = sidebar_scroller(&nav);
+        keep_selected_in_view(&nav_scroller, &nav);
 
         let results = posture_ui::ui::list("Settings found");
         results.set_selection_mode(gtk4::SelectionMode::Browse);
@@ -193,12 +196,14 @@ impl SettingsSection {
             marks: RefCell::default(),
             legends: RefCell::default(),
             me: me.clone(),
+            services: services.clone(),
             built: RefCell::default(),
             rest: posture_base_core::spawn::Timeout::new(),
         });
         this.wire();
         this.install_marks();
-        this.show("look");
+        let first = this.rows.iter().find(|(name, _)| *name == first);
+        this.show(first.map_or(FIRST, |(name, _)| name));
         this
     }
 
@@ -211,7 +216,7 @@ impl SettingsSection {
         let Some(pane) = PANES.iter().find(|p| p.name == name) else {
             return false;
         };
-        let view = (pane.build)();
+        let view = (pane.build)(&self.services);
         self.stack.add_named(view.widget(), Some(name));
         self.built.borrow_mut().push((pane.name, view));
         self.mark_pane(name);
@@ -390,6 +395,13 @@ impl SettingsSection {
             self.open_selected();
         } else {
             log::warn!("settings: no pane named {name}");
+        }
+    }
+
+    /// Note the page on the screen as the one to open next time.
+    fn remember(&self) {
+        if let Some(name) = self.stack.visible_child_name() {
+            last::keep(&name);
         }
     }
 

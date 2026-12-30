@@ -1,4 +1,4 @@
-//! The xkb names the Input tab offers: every layout and variant, and the
+//! The xkb names the Keyboard & pointer page offers: every layout and variant, and the
 //! options for the layout switch, read from xkeyboard-config's
 //! `rules/evdev.lst`.
 //!
@@ -159,7 +159,7 @@ fn rules_path() -> Option<PathBuf> {
 }
 
 /// The catalogue, read once per process on first use (47 kB of text, a
-/// millisecond), and only when the Input tab is built.
+/// millisecond), and only when the Keyboard & pointer page is built.
 pub fn catalogue() -> &'static Catalogue {
     static CATALOGUE: OnceLock<Catalogue> = OnceLock::new();
     CATALOGUE.get_or_init(|| match rules_path() {

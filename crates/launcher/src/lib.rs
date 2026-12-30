@@ -1127,6 +1127,7 @@ mod tests {
             install(vec![Tab {
                 name: "look",
                 title: "Appearance",
+                also: &[],
                 entries: LOOK,
             }]);
             let view = LauncherView::new();

@@ -17,7 +17,7 @@
 //!       relaunches us.
 //!
 //! Auth: PAM password (worker thread, service `posture-lock`) concurrent
-//! with fprintd fingerprint (`fprint.rs`) and, when the Idle & Lock tab
+//! with fprintd fingerprint (`fprint.rs`) and, when the Lock & sleep tab
 //! allows it, face verification (`face.rs`). logind's Unlock for this
 //! session (`follow_unlock`, sent by `switch-user --resume` after the
 //! greeter authenticated) ends the lock too. Unlock only ever follows one of
@@ -716,7 +716,7 @@ pub fn run(args: impl Iterator<Item = String>) -> ! {
             // its pill: the UI has one biometric indicator and the finger owns
             // it, so a face match unlocks and everything else only logs.
             //
-            // Gated on the Idle & Lock tab's switch, read from the file at
+            // Gated on the Lock & sleep tab's switch, read from the file at
             // lock time: this is its own process, and a lock is the moment
             // the answer matters. Off only removes a way in.
             let face_unlock = posture_model::store::Settings::load().idle().face_unlock;

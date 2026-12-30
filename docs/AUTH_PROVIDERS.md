@@ -42,7 +42,7 @@ That writes `/etc/posture/auth-providers.json`:
 Log out and in after a change: each process reads the file once, when it starts.
 
 The switches for each user (`idle.face_unlock`, `elevate.face`, `elevate.terminal_card`) are in
-[Settings](SETTINGS.md#idle-and-lock). They can only turn off what the system has turned on.
+[Settings](SETTINGS.md#lock-and-sleep). They can only turn off what the system has turned on.
 
 ## Why it is not a setting
 

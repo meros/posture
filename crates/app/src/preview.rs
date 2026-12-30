@@ -413,11 +413,11 @@ pub fn run(component: &str) {
                 if c == "settings.input" {
                     posture_devices::input::follow();
                 }
-                let s = Box::leak(Box::new(posture_settings::SettingsSection::new()));
+                let s = Box::leak(Box::new(posture_settings::SettingsSection::new(&posture_settings::Services::default())));
                 if let Some(tab) = c.strip_prefix("settings.") {
                     s.show(tab);
                 }
-                // The Input tab reads the devices on refresh, as the panel
+                // The Keyboard & pointer page reads the devices on refresh, as the panel
                 // does when it opens.
                 if c == "settings.input" {
                     s.refresh();

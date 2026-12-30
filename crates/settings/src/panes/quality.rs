@@ -1,4 +1,4 @@
-//! The Quality tab: the problem reports and crashes on this computer
+//! The Troubleshooting page: the problem reports and crashes on this computer
 //! (`posture_quality::store`), each to open, to copy the path of
 //! (for an agent on this machine) or to delete.
 //!

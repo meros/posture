@@ -9,6 +9,7 @@ posture-base-core.workspace = true
 posture-tokens.workspace = true
 posture-model.workspace = true
 posture-ui.workspace = true
+posture-audio.workspace = true
 posture-system.workspace = true
 posture-modules.workspace = true
 posture-host.workspace = true

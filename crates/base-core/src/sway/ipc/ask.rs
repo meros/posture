@@ -11,7 +11,7 @@ use super::connect::{connect, socket_candidates};
 ///
 /// Blocking, for a worker thread. Raw JSON rather than swayipc's typed
 /// reply, which drops `accel_profile` and the keyboard's repeat settings,
-/// the values the Input tab shows beside its rows.
+/// the values the Keyboard & pointer page shows beside its rows.
 pub fn inputs_json() -> Result<serde_json::Value, String> {
     json(GET_INPUTS, "get_inputs")
 }

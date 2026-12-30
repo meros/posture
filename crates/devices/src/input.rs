@@ -292,7 +292,7 @@ fn wants_apply(event: &swayipc::Event) -> bool {
 
 // ── Devices ─────────────────────────────────────────────────────────────
 
-/// A connected device, as the Input tab lists it and reads its current
+/// A connected device, as the Keyboard & pointer page lists it and reads its current
 /// values from. Only what `get_inputs` reports; `None` where it does not.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Device {

@@ -56,7 +56,7 @@ const EDGE_MARGIN: i32 = posture_tokens::space(4);
 const WINDOW_WIDTH: i32 = CARD_WIDTH + 2 * EDGE_MARGIN;
 const WINDOW_HEIGHT: i32 = 720;
 // Cards shown at full size before older ones collapse behind the stack is
-// the Alerts tab's `stack`; behind them this many more peek out before the
+// the Notifications page's `stack`; behind them this many more peek out before the
 // oldest is evicted.
 const COLLAPSED_TAIL: usize = 2;
 // Vertical gap between fully visible cards — matches EDGE_MARGIN for a crisp grid
@@ -65,7 +65,7 @@ const GAP: f64 = posture_tokens::space(4) as f64;
 const PEEK: f64 = 10.0;
 const PEEK_SCALE_STEP: f64 = 0.06;
 
-/// The Alerts tab. A card keeps the corner it was born with, so a corner
+/// The Notifications page. A card keeps the corner it was born with, so a corner
 /// change lands on the next card rather than moving the ones on screen.
 /// The stack depth is read again on every reflow and eviction, so a new
 /// depth applies to the cards on screen at the next arrival or departure.
@@ -133,7 +133,7 @@ impl State {
 }
 
 /// Manages the popup notification stack at the top-right: newest on top,
-/// up to the Alerts tab's `stack` cards fully expanded, older ones collapsed behind
+/// up to the Notifications page's `stack` cards fully expanded, older ones collapsed behind
 /// the last full card with peeking edges.
 pub struct PopupManager {
     state: Rc<RefCell<State>>,

@@ -11,7 +11,7 @@
 //! and one set of rules decides what each event means (policy.rs, a reducer
 //! the run loop below feeds and whose effects it carries out).
 //!
-//! The durations are the defaults; the settings pane's Idle & Lock tab
+//! The durations are the defaults; the settings pane's Lock & sleep tab
 //! overrides them (`posture_model::store::Idle`):
 //!
 //!   240 s  dim to 10% brightness, restore on resume
@@ -29,7 +29,7 @@
 //! thread new timeouts to re-arm with. Zero on any tier is "never". The loop
 //! sleeps until the next event or its nearest deadline; nothing ticks.
 //!
-//! The night window (Idle & Lock tab, `Idle::resolve`) is a second, shorter
+//! The night window (Lock & sleep tab, `Idle::resolve`) is a second, shorter
 //! set of dim / lock / screen-off tiers for a time range, typically the
 //! evening. The same once-a-second check resolves it, so the window opening
 //! and an edit in the pane arrive by one path and re-arm by one comparison.

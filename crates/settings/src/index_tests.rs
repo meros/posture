@@ -32,22 +32,25 @@ fn synonyms_find_their_row() {
         ),
         (
             "screen timeout",
-            "Idle & Lock › Idle timers › Screen off after",
+            "Lock & sleep › Idle timers › Screen off after",
         ),
-        ("auto lock", "Idle & Lock › Idle timers › Lock after"),
-        ("sleep", "Idle & Lock › Idle timers › Suspend after"),
+        ("auto lock", "Lock & sleep › Idle timers › Lock after"),
+        ("sleep", "Lock & sleep › Idle timers › Suspend after"),
         ("blur", "Glass › Material › Frost"),
         ("transparency", "Glass › Material › Clarity"),
         ("resolution", "Displays › Display › Resolution"),
         ("scale", "Displays › Display › Scale"),
         ("hidpi", "Displays › Display › Scale"),
         ("hz", "Displays › Display › Refresh rate"),
-        ("do not disturb", "Alerts › Quiet hours › Quiet hours"),
-        ("screenshot folder", "Alerts › Capture › Folder"),
+        (
+            "do not disturb",
+            "Notifications › Quiet hours › Quiet hours",
+        ),
+        ("screenshot folder", "Notifications › Capture › Folder"),
         ("24h", "Bar › Clock › 24-hour clock"),
         (
             "sudo",
-            "Idle & Lock › Administrator access › Card for terminal sudo",
+            "Lock & sleep › Administrator access › Card for terminal sudo",
         ),
         ("wireless", "Panel › Wi-Fi"),
         ("headphones", "Panel › Audio output"),
@@ -56,15 +59,18 @@ fn synonyms_find_their_row() {
         // Words people type that named nothing before.
         ("font", "Displays › Display › Scale"),
         ("font size", "Displays › Display › Scale"),
-        ("fingerprint", "Idle & Lock › Lock › Face unlock"),
+        ("fingerprint", "Lock & sleep › Lock › Face unlock"),
         ("time zone", "Bar › Clock"),
-        ("scroll direction", "Input › Touchpad › Natural scrolling"),
-        ("screen saver", "Idle & Lock › Idle timers › Lock after"),
-        ("lid", "Idle & Lock › Idle timers"),
+        (
+            "scroll direction",
+            "Keyboard & pointer › Touchpad › Natural scrolling",
+        ),
+        ("screen saver", "Lock & sleep › Idle timers › Lock after"),
+        ("lid", "Lock & sleep › Idle timers"),
         ("second monitor", "Displays › Arrangement"),
         ("nightlight", "Appearance › Night light › Night light"),
         // Rankings that went to the wrong pane.
-        ("notifications", "Alerts › Notifications › Linger"),
+        ("notifications", "Notifications › Linger"),
         ("night", "Appearance › Night light › Night light"),
         ("clock", "Bar › Clock"),
         ("battery saver", "Battery › Battery saver › Battery saver"),
@@ -130,7 +136,7 @@ fn titles_and_subtitles_find_their_row_too() {
     assert!(
         search::find("backlight")
             .iter()
-            .any(|h| h.path == "Idle & Lock › Idle timers › Dim after")
+            .any(|h| h.path == "Lock & sleep › Idle timers › Dim after")
     );
 }
 
@@ -211,5 +217,33 @@ fn grading_queries_resolve_coherent_inline_control_pods() {
             pods.len()
         );
         assert_eq!(pods[0].label, expected_first, "{query:?}");
+    }
+}
+
+/// People who know a page by the name it had still find it: here, and by its
+/// prefix in the launcher.
+#[test]
+fn a_renamed_page_is_found_by_its_old_name() {
+    super::install_search();
+    for (old, title) in [
+        ("alerts", "Notifications"),
+        ("idle", "Lock & sleep"),
+        ("input", "Keyboard & pointer"),
+        ("quality", "Troubleshooting"),
+    ] {
+        for query in [old, &title.to_lowercase()] {
+            // As many as the window lists.
+            let hits = search::find(query);
+            let mut paths = hits.iter().take(30).map(|h| h.path.as_str());
+            assert!(
+                paths.any(|p| p.starts_with(title)),
+                "{query:?} does not find {title}"
+            );
+        }
+        let prefix = format!(":{old}");
+        let (_, page) = super::prefixes()
+            .find(|(all, _)| all.contains(&prefix.as_str()))
+            .unwrap();
+        assert_eq!(page, format!("Settings · {title}"));
     }
 }

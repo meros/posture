@@ -226,7 +226,11 @@ impl Surfaces {
     }
 
     fn build_settings(&self) -> Rc<SettingsWindow> {
-        let settings = SettingsWindow::new(&self.app);
+        let services = posture_settings::Services {
+            audio: Some(self.services.audio.clone()),
+            bluetooth: Some(self.services.bluetooth.clone()),
+        };
+        let settings = SettingsWindow::new(&self.app, &services);
         {
             // A Helm page among settings' search hits: the Helm, on it.
             let me = self.me.clone();
