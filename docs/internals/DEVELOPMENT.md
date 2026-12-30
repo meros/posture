@@ -89,6 +89,8 @@ draws on the GPU, and the tools that time frames or count GPU buffers do that by
 - `dev/video-wallpaper.sh` plays a video wallpaper with the real player, under a systemd user manager
   of its own, and checks what is on the screen through a restart, a crash and a time on battery.
 - `dev/readme-shots.sh` makes the pictures in the README, from invented data.
+- `dev/showcase/shoot.sh` makes those of sway and SwayFX, each a whole desktop in a sandbox, with the
+  configs of [OTHER_COMPOSITORS.md](../OTHER_COMPOSITORS.md). It downloads the paintings, books and music.
 
 **To measure something**
 

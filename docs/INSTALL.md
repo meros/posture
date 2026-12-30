@@ -20,8 +20,9 @@ session in the login screen until you trust the new one.
 | Intel graphics | The reference platform |
 | AMD and NVIDIA graphics | Unverified |
 | Poise | Everything, including glass and transitions |
-| sway | Supported, without glass, transitions or the `Super+Tab` switcher; cards are plain and opaque. Volume and brightness keys and screen sharing are unverified |
-| SwayFX and others with sway's IPC | Unverified. No glass; cards are plain and opaque |
+| sway | Supported, without glass, transitions or the `Super+Tab` switcher; cards are plain and opaque. Brightness keys and dimming are unverified |
+| SwayFX | As sway, with [frosted cards](OTHER_COMPOSITORS.md) |
+| Others with sway's IPC | Unverified. Cards are plain and opaque |
 | niri, Hyprland, GNOME, KDE | Not supported |
 | Login screens | greetd and SDDM are tested. Others are unverified |
 
@@ -106,7 +107,8 @@ enrolled with `fprintd-enroll`.
 ## With your own compositor config
 
 Sway's default config and Poise's built-in one work as they are. If you have your own
-`~/.config/sway/config`, two things need attention.
+`~/.config/sway/config`, two things need attention. There is also [a config to start
+from](OTHER_COMPOSITORS.md#a-config-for-sway), for sway and for SwayFX.
 
 **Include the system's snippets.** They start systemd's `graphical-session.target`, which starts
 Posture, and they bring Posture's keys. For sway, add this line unless it is there:
