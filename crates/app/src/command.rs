@@ -57,14 +57,12 @@ pub enum PinAction {
     Region((f64, f64, f64, f64)),
 }
 
-/// `keybinds …`. The overlay is driven by key press and release, so the
-/// client says which edge it saw rather than asking for a toggle it cannot
-/// reason about.
+/// `keybinds …`. `Show` and `Hide` are the two edges of a key that is held;
+/// a key that is pressed asks for `Toggle`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeybindsAction {
     Show,
     Hide,
-    Reload,
     Toggle,
 }
 
@@ -97,7 +95,6 @@ impl PanelCommand {
             "keybinds" => PanelCommand::Keybinds(match arg(1).unwrap_or("toggle") {
                 "show" => KeybindsAction::Show,
                 "hide" => KeybindsAction::Hide,
-                "reload" => KeybindsAction::Reload,
                 _ => KeybindsAction::Toggle,
             }),
             "osd" => {
@@ -160,10 +157,6 @@ mod tests {
         assert_eq!(
             parse("keybinds hide"),
             PanelCommand::Keybinds(KeybindsAction::Hide)
-        );
-        assert_eq!(
-            parse("keybinds reload"),
-            PanelCommand::Keybinds(KeybindsAction::Reload)
         );
         assert_eq!(parse("census"), PanelCommand::Census { windows: false });
         assert_eq!(
