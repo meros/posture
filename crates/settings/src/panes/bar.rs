@@ -1,6 +1,6 @@
 //! The Bar tab: what the bar does that is a matter of taste, where a volume
 //! or brightness press draws, and the pins and peeks the bar keeps. How far
-//! a press goes is on the Input tab (`crate::panes::input`), with the
+//! a press goes is on the Keyboard & pointer page (`crate::panes::input`), with the
 //! rest of the keys.
 //!
 //! Two sections, `bar` and `pins`, on one tab with one footer, the way
@@ -75,7 +75,7 @@ static SEGMENTS: [Toggle<Bar>; 7] = [
     },
     Toggle {
         label: "Presence",
-        hint: "Whether the presence sensor sees you. Shows while Lock when I walk away is on (Idle & Lock).",
+        hint: "Whether the presence sensor sees you. Shows while Lock when I walk away is on (Lock & sleep).",
         line: Some("Whether the sensor sees you"),
         get: |b| b.presence,
         set: |b, v| b.presence = v,

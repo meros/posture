@@ -215,6 +215,13 @@ Settings is a layer surface of its own (`crates/settings/src/window.rs`), shown 
 It wears the panel's layer namespace, and so the panel's glass: the Glass pane changes the material
 of the card it sits on.
 
+The list of panes in `table.rs` is in the order of the sidebar. A pane's stack name is in links and
+scripts and never changes; when its title does, the title it had goes in `also`, and the search finds
+it by both. A pane is built the first time it is shown, by its `build`, which gets the app's `Services`
+(sound, Bluetooth). A preview and a test have none, so a pane that reads one says what it does without.
+The pane on screen when settings close is kept in `~/.local/state/posture/settings-page`, and is the
+first to open.
+
 Every pane applies live, except Displays. Each ends with the same footer (`form::ResetButtons`): Reset
 drops the pane's sections, and Undo puts back exactly those sections until something else changes. A
 reset offers a way back instead of asking first. Displays does ask, because saved profiles go.
@@ -317,7 +324,8 @@ pane's source, and every row the pane builds must have an entry.
 
 **Matching.** Every word of the query must start a word of the entry. Title words weigh most, then
 keywords, then the pane and group, then the subtitle. A whole word beats a prefix, and a query that is
-the whole title or a keyword phrase gets a bonus. When every word of the query is a whole word of a
+the whole title or a keyword phrase gets a bonus. Between equals, the title that starts with
+the query is first: "lock" is Lock after, not Caps Lock. When every word of the query is a whole word of a
 title or keyword, the query names the setting: up to three such rows go above the apps, and up to
 four others below them. A setting whose name has an installed app's whole name in it goes below the apps
 when every word of the query starts a word of the app's name (`apps::namesake`). The table is prepared on the first query, so a closed launcher costs nothing.
@@ -328,7 +336,7 @@ when every word of the query starts a word of the app's name (`apps::namesake`).
 `POSTURE_PANEL_*` and `POSTURE_DEMO_*` variables work only inside it.
 
 ```sh
-# one pane: look, glass, idle, bar, input, alerts, launcher, displays, system, quality
+# one pane: displays, look, glass, bar, launcher, alerts, input, idle, battery, system, quality
 dev/render.sh --mode preview:settings.idle
 
 # settings opened by a prefix, as Enter does

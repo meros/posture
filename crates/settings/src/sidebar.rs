@@ -33,6 +33,57 @@ pub(super) fn nav_row(pane: &Pane) -> gtk4::ListBoxRow {
     row
 }
 
+/// Put `panes` in `list`, each group under its heading, and give each pane's
+/// row back with its stack name.
+pub(super) fn fill<'a>(
+    list: &gtk4::ListBox,
+    panes: impl Iterator<Item = &'a Pane>,
+) -> Vec<(&'static str, gtk4::ListBoxRow)> {
+    let mut rows = Vec::new();
+    let mut group = None;
+    for pane in panes {
+        if group != Some(pane.group) {
+            group = Some(pane.group);
+            list.append(&group_header(pane.group));
+        }
+        let row = nav_row(pane);
+        list.append(&row);
+        rows.push((pane.name, row));
+    }
+    rows
+}
+
+/// Keep the selected row of `list` in view on a screen too low for the whole
+/// list: when another is selected, and when the height changes. Selecting a
+/// row from code does not scroll to it, as an arrow key does.
+pub(super) fn keep_selected_in_view(scroller: &gtk4::ScrolledWindow, list: &gtk4::ListBox) {
+    let see = {
+        // Both held weakly, as in `keep_gutter`.
+        let (scroller, list) = (scroller.downgrade(), list.downgrade());
+        move || {
+            let (scroller, list) = (scroller.clone(), list.clone());
+            // After the layout that is under way: the row has its place then.
+            glib::idle_add_local_once(move || {
+                let (Some(scroller), Some(list)) = (scroller.upgrade(), list.upgrade()) else {
+                    return;
+                };
+                let Some(row) = list.selected_row() else {
+                    return;
+                };
+                if let Some(at) = row.compute_bounds(&list).filter(|b| b.height() > 0.0) {
+                    let top = f64::from(at.y());
+                    scroller
+                        .vadjustment()
+                        .clamp_page(top, top + f64::from(at.height()));
+                }
+            });
+        }
+    };
+    let on_change = see.clone();
+    scroller.vadjustment().connect_changed(move |_| on_change());
+    list.connect_row_selected(move |_, _| see());
+}
+
 pub(super) fn sidebar_scroller(list: &gtk4::ListBox) -> gtk4::ScrolledWindow {
     gtk4::ScrolledWindow::builder()
         .hscrollbar_policy(gtk4::PolicyType::Never)

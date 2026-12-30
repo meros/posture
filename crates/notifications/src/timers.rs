@@ -28,7 +28,7 @@ pub(super) fn cancel_timer(timer: &mut Timer) {
 }
 
 /// How long `notif`'s card stays, in ms, or `None` for until dismissed.
-/// `linger` is the Alerts tab's (base, per character) for a sender that
+/// `linger` is the Notifications page's (base, per character) for a sender that
 /// leaves the timeout to the server.
 fn timeout_for(notif: &Notification, linger: (u64, u64)) -> Option<u64> {
     // Critical notifications with no explicit timeout are persistent

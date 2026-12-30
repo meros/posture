@@ -121,7 +121,7 @@ let
       else if name == "posture-model" then
         opts ownOpts
         // {
-          # The xkb layout list the Input tab offers (crates/model/src/xkb.rs).
+          # The xkb layout list the Keyboard & pointer page offers (crates/model/src/xkb.rs).
           POSTURE_XKB_RULES = "${xkeyboard_config}/share/X11/xkb/rules/evdev.lst";
         }
       else if name == "posture-video" then

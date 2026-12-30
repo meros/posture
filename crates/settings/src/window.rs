@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use gtk4::prelude::*;
 
-use super::{Open, SettingsSection};
+use super::{Open, Services, SettingsSection};
 use posture_settings_kit::away::{self, Back, Go};
 use posture_ui::shell::{Namespace, Surface};
 
@@ -58,14 +58,16 @@ pub struct SettingsWindow {
 }
 
 impl SettingsWindow {
-    pub fn new(app: &gtk4::Application) -> Rc<SettingsWindow> {
+    /// Settings on the page that was open last, whose panes read `services`.
+    pub fn new(app: &gtk4::Application, services: &Services) -> Rc<SettingsWindow> {
         let surface = Surface::builder(app, Namespace::Panel)
             .fill()
             .keyboard(gtk4_layer_shell::KeyboardMode::Exclusive)
             .card(posture_ui::ui::Card::Floating)
             .slide(gtk4::Orientation::Vertical, posture_ui::anim::SLIDE_PX)
             .build();
-        let section = SettingsSection::new();
+        let section =
+            SettingsSection::on(super::last::page().as_deref().unwrap_or_default(), services);
 
         // The card fills the height between the margins; its width follows
         // the output (`fit`).
@@ -264,6 +266,7 @@ impl SettingsWindow {
 
     pub fn hide(&self) {
         if self.is_shown() {
+            self.section.remember();
             self.surface.hide();
         }
     }

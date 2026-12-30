@@ -1,4 +1,4 @@
-//! The Alerts tab: the popup stack, the hours and the contexts it keeps
+//! The Notifications page: the popup stack, the hours and the contexts it keeps
 //! quiet, and what a screenshot becomes.
 //!
 //! Two sections, `alerts` and `capture`, on one tab with one footer. The

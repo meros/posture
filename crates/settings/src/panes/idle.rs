@@ -1,4 +1,4 @@
-//! The Idle & Lock tab: the idle manager's timers, what locks and unlocks,
+//! The Lock & sleep tab: the idle manager's timers, what locks and unlocks,
 //! and what `sudo` and `pkexec` may ask for.
 //!
 //! The manager is another process (`posture idle`, `idle/mod.rs`) with no

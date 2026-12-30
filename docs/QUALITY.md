@@ -9,7 +9,7 @@ why nothing is sent for you: read a report before you share it.
 
 ## Report a problem
 
-Run `posture report`, or press "Report a problem" in Settings > Quality.
+Run `posture report`, or press "Report a problem" in Settings > Troubleshooting.
 
 1. Drag a region to take a picture of it. `Esc` continues without one.
 2. Describe what went wrong and what you expected.
@@ -37,7 +37,7 @@ If a report has no useful stack, the core dump may have been cut short. Raise `P
 
 ## Look at reports
 
-Settings > Quality lists the reports, most recent first, with when each happened, how many times, and
+Settings > Troubleshooting lists the reports, most recent first, with when each happened, how many times, and
 in which build of Posture. Open shows the folder in the file manager, Copy path copies its location,
 and Delete asks once and removes it.
 

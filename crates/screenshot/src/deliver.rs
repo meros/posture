@@ -23,7 +23,7 @@ use posture_notifyd::{ImageData, ImageSource, Notification, Urgency};
 
 use super::capture::Image;
 
-/// Where shots land: the Alerts tab's Capture folder, or
+/// Where shots land: the Notifications page's Capture folder, or
 /// `Screenshots` in the user's folder for pictures.
 fn directory() -> PathBuf {
     let folder = posture_model::store::current().capture().folder;

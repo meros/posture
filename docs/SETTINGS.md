@@ -7,10 +7,10 @@ press Apply.
 - [Open the settings](#open-the-settings)
 - [Undo and reset](#undo-and-reset)
 - [The settings, page by page](#the-settings-page-by-page):
-  [Appearance](#appearance), [Glass](#glass), [Idle and lock](#idle-and-lock),
-  [Battery](#battery), [Bar](#bar),
-  [Input](#input), [Alerts](#alerts), [Launcher](#launcher), [Displays](#displays),
-  [System and Quality](#system-and-quality)
+  [Displays](#displays), [Appearance](#appearance), [Glass](#glass), [Bar](#bar),
+  [Launcher](#launcher), [Notifications](#notifications),
+  [Keyboard and pointer](#keyboard-and-pointer), [Lock and sleep](#lock-and-sleep),
+  [Battery](#battery), [System](#system), [Troubleshooting](#troubleshooting)
 - [Apps that open at login](#apps-that-open-at-login)
 - [Names for workspaces and keys](#names-for-workspaces-and-keys)
 - [Names for devices](#names-for-devices)
@@ -41,6 +41,64 @@ adjustments. Resetting Displays asks first, because it deletes the profiles you 
 
 Each table lists the names used by [`posture settings`](#from-the-command-line) and by the
 [settings file](#the-settings-file). Times ending in `_s` are in seconds.
+
+The pages are in four groups: Connections, Look, Desktop, and This computer. The settings open on the
+page you had open last. A search finds a page by its earlier name too, such as "alerts" or "idle".
+
+### Displays
+
+Prefixes: `:monitor`, `:arrange`. Where your screens stand, their resolution, refresh rate, scale,
+rotation and adaptive sync, and saved layouts.
+
+Drag a screen to where it stands on your desk. It snaps to the edge of its neighbour, and screens
+never overlap or end up apart. The arrow keys move the selected one, in larger steps with `Shift`.
+
+Press Apply to try the layout. You have 15 seconds to press Keep. If you do nothing, or close the
+page, the layout from before comes back, so a mistake that turns off your only screen undoes itself.
+
+**Profiles.** "Save as profile" stores the layout on screen under a name. Posture applies a profile
+when the screens it names are connected:
+
+- A profile fits when its list of screens matches all that are connected, each a different one.
+- If several fit, the most specific wins: an exact serial number, then make and model, then the
+  connector. Between equals, the first in the list wins.
+- Profiles are matched again when a screen is plugged in or out, when the profiles change, and when
+  the compositor reloads its config. A layout you set by hand stays until then.
+- If the compositor refuses a profile, the screens stay as they were and a notification says so.
+- A change made by a command such as `swaymsg output` within five seconds of a config reload can be
+  undone once by the profile. The Displays page is not affected.
+
+A screen that no profile names, and that the compositor left at scale 1, gets a scale that fits its
+pixel density.
+
+In the settings file, `displays.profiles` is a list. Everything except `match` is optional:
+
+```json
+{
+  "displays": {
+    "profiles": [
+      {
+        "name": "Desk",
+        "outputs": [
+          { "match": { "name": "eDP-1" }, "enabled": false },
+          {
+            "match": { "make": "Dell*", "model": "U2720Q" },
+            "mode": [3840, 2160, 60000],
+            "position": [0, 0],
+            "scale": 1.5,
+            "transform": "normal",
+            "adaptive_sync": false
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+`match` takes `name`, `make`, `model` and `serial`, with `*` and `?` as wildcards. The last number in
+`mode` is the refresh rate in millihertz. `transform` is `normal`, `90`, `180`, `270`, `flipped`,
+`flipped-90`, `flipped-180` or `flipped-270`, written as text.
 
 ### Appearance
 
@@ -132,7 +190,129 @@ Glass needs [Poise](https://github.com/meros/poise). On other compositors cards 
 These settings have a file of their own, `~/.config/posture/glass.json`, and
 [an option of their own](#defaults-for-the-whole-computer) on NixOS.
 
-### Idle and lock
+### Bar
+
+Prefixes: `:bar`, `:clock`, `:osd`, `:pins`. What the bar shows, where the volume and brightness level
+appears, which other keys say what they did, and how large pinned workspaces are. The bar's place at the bottom of the screen and its
+height are fixed.
+
+| Name | Default | What it does |
+|---|---|---|
+| `bar.clock_24h` | `true` | 14:05 instead of 2:05 PM, also on the lock screen |
+| `bar.clock_date` | `false` | Show weekday and date beside the time |
+| `bar.media` | `true` | Show what is playing |
+| `bar.tray` | `true` | Show app tray icons |
+| `bar.messages` | `true` | Show [chat apps](#chat-apps) with unread counts |
+| `bar.scratchpad` | `true` | Show a mark for each window in the scratchpad |
+| `bar.battery` | `true` | Show the battery |
+| `bar.look_mode` | `true` | Show the light and dark switch |
+| `bar.osd_in_bar` | `false` | Show volume and brightness in the bar instead of on a card |
+| `bar.osd_messages` | `true` | Say on a card what a key did when you would not see it: the workspace's new layout, or a pin that went |
+| `modules.off` | `[]` | The [modules](MODULES.md) that are switched off, by id |
+| `pins.size` | `medium` | `small`, `medium`, `large` |
+| `pins.corner` | `bottom_right` | `bottom_right`, `bottom_left`, `top_right`, `top_left` |
+
+A few more `bar` settings exist for sensors and services that most computers do not have. They have no
+effect without them.
+
+#### Chat apps
+
+The bar knows Slack, Teams, Discord and Telegram. `messages.apps` adds another app, or changes one of
+those. It is a list, empty by default, and has no page of its own:
+
+```sh
+posture settings set messages.apps '[{
+  "id": "messenger",
+  "name": "Messenger",
+  "windows": ["chrome-www.messenger.com__-"],
+  "notifications": ["messenger"],
+  "desktop": ["messenger-pwa"]
+}]'
+```
+
+| Field | What it says |
+|---|---|
+| `id` | A short name. `slack`, `teams`, `discord` and `telegram` change the app the bar knows, and a field you leave out keeps its value |
+| `name` | The name in the tooltip |
+| `windows` | The app's windows, by Wayland `app_id` or X11 class. `swaymsg -t get_tree` shows them |
+| `tray` | What the id of its tray icon starts with |
+| `notifications` | Words in the name of the app that sends its notifications |
+| `desktop` | The `.desktop` files that start it, without the suffix. The first one installed is used, and gives the icon |
+
+In `windows` and `desktop`, a name that ends in `-` matches everything that starts with it. Chrome puts
+the browser profile last in the names of the web apps it installs, so `chrome-www.messenger.com__-`
+matches in any profile.
+
+### Launcher
+
+Prefix: `:launch`. A switch for each kind of result, and ranking by use.
+[LAUNCHER.md](LAUNCHER.md#where-the-results-come-from) says where each kind comes from.
+
+| On by default | Off by default |
+|---|---|
+| `launcher.apps`, `launcher.windows`, `launcher.calculator`, `launcher.commands`, `launcher.settings`, `launcher.clipboard`, `launcher.menus`, `launcher.web_search`, `launcher.frecency` (rank by use) | `launcher.files`, `launcher.bookmarks`, `launcher.symbols` |
+
+"Forget history" deletes what the launcher has learned. The history is not a setting, so a reset
+leaves it alone.
+
+### Notifications
+
+Prefixes: `:alerts`, `:capture`. How notifications appear, when they stay quiet, and what happens to a
+screenshot.
+
+| Name | Default | What it does |
+|---|---|---|
+| `alerts.linger` | `normal` | How long a notification stays: `short`, `normal`, `long`. Longer texts stay longer |
+| `alerts.corner` | `top_right` | `top_right`, `top_left`, `bottom_right`, `bottom_left` |
+| `alerts.stack` | `3` | Cards shown before older ones fold, `1` to `5` |
+| `alerts.quiet` | `false` | Turn on Do Not Disturb on a schedule |
+| `alerts.quiet_from_h`, `alerts.quiet_to_h` | `22`, `7` | Whole hours |
+| `alerts.context_quiet` | `true` | Hold notifications in the situations below |
+| `alerts.quiet_when_sharing` | `true` | While your screen is shared |
+| `alerts.quiet_when_mirrored` | `true` | While one display mirrors another |
+| `alerts.quiet_when_fullscreen` | `true` | While a window is full screen |
+| `alerts.quiet_in_calls` | `false` | While the camera or a call app runs |
+| `capture.folder` | `Screenshots` in your pictures folder | Where screenshots are saved. An empty value means the default |
+| `capture.after` | `both` | `both` (save and copy), `save`, `copy` |
+| `capture.annotate` | `false` | Open the editor on every screenshot |
+
+The schedule switches Do Not Disturb at the start and the end of the quiet hours. If you turn it off
+by hand in between, it stays off. When a held stretch ends, one card says what arrived.
+
+### Keyboard and pointer
+
+Prefixes: `:input`, `:keyboard`, `:touchpad`, `:mouse`. Keyboard layouts, key repeat, touchpad, mouse,
+and how far the volume and brightness keys go.
+
+An `input` setting you have not touched is `null`, and your compositor's own config decides. Posture
+sends only what you change. Putting one of them back reloads the compositor's config, since that is
+the only way to get its value back.
+
+| Name | Values |
+|---|---|
+| `input.layouts` | A list in order, such as `["se", "us(dvorak)"]` |
+| `input.layout_switch` | An xkb option, such as `grp:win_space_toggle` |
+| `input.caps` | An xkb option for Caps Lock, such as `caps:escape` |
+| `input.repeat_delay_ms` | `100` to `1000` milliseconds before a held key repeats |
+| `input.repeat_rate` | `1` to `100` repeats a second |
+| `input.touchpad_tap` | `true`: a tap is a click |
+| `input.touchpad_natural_scroll`, `input.mouse_natural_scroll` | `true`: content follows your fingers |
+| `input.touchpad_speed`, `input.mouse_speed` | `-1` to `1` |
+| `input.touchpad_accel_profile`, `input.mouse_accel_profile` | `adaptive`, `flat` |
+| `input.touchpad_dwt` | `true`: ignore the touchpad while you type |
+| `input.touchpad_click_method` | `button_areas`, `clickfinger`, `none` |
+| `input.touchpad_scroll_method` | `two_finger`, `edge`, `on_button_down`, `none` |
+
+`input.layout_switch` and `input.caps` share one line in the compositor. Setting either replaces an
+`xkb_options` line in your config completely.
+
+| Name | Default | What it does |
+|---|---|---|
+| `keys.volume_step` | `5` | Percent for each press, `1` to `25` |
+| `keys.brightness_step` | `5` | Percent for each press, `1` to `25` |
+| `keys.volume_boost` | `true` | Let the volume go past 100%, up to 150% |
+
+### Lock and sleep
 
 Prefixes: `:idle`, `:lock`, `:sudo`. When the screen dims, locks and turns off, and what may unlock
 it. Set a timer to `0` for "never", except `battery_blank_after_s`, where `0` means no separate
@@ -202,188 +382,15 @@ do the same.
 Dark mode and stopped animations reach other apps too while "Apps follow the shell's appearance" is
 on. A brightness or a power profile you choose yourself while it saves stays as you chose it.
 
-### Bar
+### System
 
-Prefixes: `:bar`, `:clock`, `:osd`, `:pins`. What the bar shows, where the volume and brightness level
-appears, which other keys say what they did, and how large pinned workspaces are. The bar's place at the bottom of the screen and its
-height are fixed.
+Prefix: `:host`. Facts about the computer: host name, system, kernel, uptime, disk space and memory.
+There is nothing to set here.
 
-| Name | Default | What it does |
-|---|---|---|
-| `bar.clock_24h` | `true` | 14:05 instead of 2:05 PM, also on the lock screen |
-| `bar.clock_date` | `false` | Show weekday and date beside the time |
-| `bar.media` | `true` | Show what is playing |
-| `bar.tray` | `true` | Show app tray icons |
-| `bar.messages` | `true` | Show [chat apps](#chat-apps) with unread counts |
-| `bar.scratchpad` | `true` | Show a mark for each window in the scratchpad |
-| `bar.battery` | `true` | Show the battery |
-| `bar.look_mode` | `true` | Show the light and dark switch |
-| `bar.osd_in_bar` | `false` | Show volume and brightness in the bar instead of on a card |
-| `bar.osd_messages` | `true` | Say on a card what a key did when you would not see it: the workspace's new layout, or a pin that went |
-| `modules.off` | `[]` | The [modules](MODULES.md) that are switched off, by id |
-| `pins.size` | `medium` | `small`, `medium`, `large` |
-| `pins.corner` | `bottom_right` | `bottom_right`, `bottom_left`, `top_right`, `top_left` |
+### Troubleshooting
 
-A few more `bar` settings exist for sensors and services that most computers do not have. They have no
-effect without them.
-
-#### Chat apps
-
-The bar knows Slack, Teams, Discord and Telegram. `messages.apps` adds another app, or changes one of
-those. It is a list, empty by default, and has no page of its own:
-
-```sh
-posture settings set messages.apps '[{
-  "id": "messenger",
-  "name": "Messenger",
-  "windows": ["chrome-www.messenger.com__-"],
-  "notifications": ["messenger"],
-  "desktop": ["messenger-pwa"]
-}]'
-```
-
-| Field | What it says |
-|---|---|
-| `id` | A short name. `slack`, `teams`, `discord` and `telegram` change the app the bar knows, and a field you leave out keeps its value |
-| `name` | The name in the tooltip |
-| `windows` | The app's windows, by Wayland `app_id` or X11 class. `swaymsg -t get_tree` shows them |
-| `tray` | What the id of its tray icon starts with |
-| `notifications` | Words in the name of the app that sends its notifications |
-| `desktop` | The `.desktop` files that start it, without the suffix. The first one installed is used, and gives the icon |
-
-In `windows` and `desktop`, a name that ends in `-` matches everything that starts with it. Chrome puts
-the browser profile last in the names of the web apps it installs, so `chrome-www.messenger.com__-`
-matches in any profile.
-
-### Input
-
-Prefixes: `:input`, `:keyboard`, `:touchpad`, `:mouse`. Keyboard layouts, key repeat, touchpad, mouse,
-and how far the volume and brightness keys go.
-
-An `input` setting you have not touched is `null`, and your compositor's own config decides. Posture
-sends only what you change. Putting one of them back reloads the compositor's config, since that is
-the only way to get its value back.
-
-| Name | Values |
-|---|---|
-| `input.layouts` | A list in order, such as `["se", "us(dvorak)"]` |
-| `input.layout_switch` | An xkb option, such as `grp:win_space_toggle` |
-| `input.caps` | An xkb option for Caps Lock, such as `caps:escape` |
-| `input.repeat_delay_ms` | `100` to `1000` milliseconds before a held key repeats |
-| `input.repeat_rate` | `1` to `100` repeats a second |
-| `input.touchpad_tap` | `true`: a tap is a click |
-| `input.touchpad_natural_scroll`, `input.mouse_natural_scroll` | `true`: content follows your fingers |
-| `input.touchpad_speed`, `input.mouse_speed` | `-1` to `1` |
-| `input.touchpad_accel_profile`, `input.mouse_accel_profile` | `adaptive`, `flat` |
-| `input.touchpad_dwt` | `true`: ignore the touchpad while you type |
-| `input.touchpad_click_method` | `button_areas`, `clickfinger`, `none` |
-| `input.touchpad_scroll_method` | `two_finger`, `edge`, `on_button_down`, `none` |
-
-`input.layout_switch` and `input.caps` share one line in the compositor. Setting either replaces an
-`xkb_options` line in your config completely.
-
-| Name | Default | What it does |
-|---|---|---|
-| `keys.volume_step` | `5` | Percent for each press, `1` to `25` |
-| `keys.brightness_step` | `5` | Percent for each press, `1` to `25` |
-| `keys.volume_boost` | `true` | Let the volume go past 100%, up to 150% |
-
-### Alerts
-
-Prefixes: `:alerts`, `:capture`. How notifications appear, when they stay quiet, and what happens to a
-screenshot.
-
-| Name | Default | What it does |
-|---|---|---|
-| `alerts.linger` | `normal` | How long a notification stays: `short`, `normal`, `long`. Longer texts stay longer |
-| `alerts.corner` | `top_right` | `top_right`, `top_left`, `bottom_right`, `bottom_left` |
-| `alerts.stack` | `3` | Cards shown before older ones fold, `1` to `5` |
-| `alerts.quiet` | `false` | Turn on Do Not Disturb on a schedule |
-| `alerts.quiet_from_h`, `alerts.quiet_to_h` | `22`, `7` | Whole hours |
-| `alerts.context_quiet` | `true` | Hold notifications in the situations below |
-| `alerts.quiet_when_sharing` | `true` | While your screen is shared |
-| `alerts.quiet_when_mirrored` | `true` | While one display mirrors another |
-| `alerts.quiet_when_fullscreen` | `true` | While a window is full screen |
-| `alerts.quiet_in_calls` | `false` | While the camera or a call app runs |
-| `capture.folder` | `Screenshots` in your pictures folder | Where screenshots are saved. An empty value means the default |
-| `capture.after` | `both` | `both` (save and copy), `save`, `copy` |
-| `capture.annotate` | `false` | Open the editor on every screenshot |
-
-The schedule switches Do Not Disturb at the start and the end of the quiet hours. If you turn it off
-by hand in between, it stays off. When a held stretch ends, one card says what arrived.
-
-### Launcher
-
-Prefix: `:launch`. A switch for each kind of result, and ranking by use.
-[LAUNCHER.md](LAUNCHER.md#where-the-results-come-from) says where each kind comes from.
-
-| On by default | Off by default |
-|---|---|
-| `launcher.apps`, `launcher.windows`, `launcher.calculator`, `launcher.commands`, `launcher.settings`, `launcher.clipboard`, `launcher.menus`, `launcher.web_search`, `launcher.frecency` (rank by use) | `launcher.files`, `launcher.bookmarks`, `launcher.symbols` |
-
-"Forget history" deletes what the launcher has learned. The history is not a setting, so a reset
-leaves it alone.
-
-### Displays
-
-Prefixes: `:monitor`, `:arrange`. Where your screens stand, their resolution, refresh rate, scale,
-rotation and adaptive sync, and saved layouts.
-
-Drag a screen to where it stands on your desk. It snaps to the edge of its neighbour, and screens
-never overlap or end up apart. The arrow keys move the selected one, in larger steps with `Shift`.
-
-Press Apply to try the layout. You have 15 seconds to press Keep. If you do nothing, or close the
-page, the layout from before comes back, so a mistake that turns off your only screen undoes itself.
-
-**Profiles.** "Save as profile" stores the layout on screen under a name. Posture applies a profile
-when the screens it names are connected:
-
-- A profile fits when its list of screens matches all that are connected, each a different one.
-- If several fit, the most specific wins: an exact serial number, then make and model, then the
-  connector. Between equals, the first in the list wins.
-- Profiles are matched again when a screen is plugged in or out, when the profiles change, and when
-  the compositor reloads its config. A layout you set by hand stays until then.
-- If the compositor refuses a profile, the screens stay as they were and a notification says so.
-- A change made by a command such as `swaymsg output` within five seconds of a config reload can be
-  undone once by the profile. The Displays page is not affected.
-
-A screen that no profile names, and that the compositor left at scale 1, gets a scale that fits its
-pixel density.
-
-In the settings file, `displays.profiles` is a list. Everything except `match` is optional:
-
-```json
-{
-  "displays": {
-    "profiles": [
-      {
-        "name": "Desk",
-        "outputs": [
-          { "match": { "name": "eDP-1" }, "enabled": false },
-          {
-            "match": { "make": "Dell*", "model": "U2720Q" },
-            "mode": [3840, 2160, 60000],
-            "position": [0, 0],
-            "scale": 1.5,
-            "transform": "normal",
-            "adaptive_sync": false
-          }
-        ]
-      }
-    ]
-  }
-}
-```
-
-`match` takes `name`, `make`, `model` and `serial`, with `*` and `?` as wildcards. The last number in
-`mode` is the refresh rate in millihertz. `transform` is `normal`, `90`, `180`, `270`, `flipped`,
-`flipped-90`, `flipped-180` or `flipped-270`, written as text.
-
-### System and Quality
-
-System (`:host`) shows facts about the computer: host name, system, kernel, uptime, disk space and
-memory. Quality (`:quality`) lists [problem and crash reports](QUALITY.md). Neither page has anything
-to set.
+Prefixes: `:quality`, `:report`, `:crash`. The [problem and crash reports](QUALITY.md) on this computer.
+There is nothing to set here.
 
 ## Apps that open at login
 

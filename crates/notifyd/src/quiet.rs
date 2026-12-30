@@ -3,7 +3,7 @@
 //! Edge-triggered, not level-triggered. Entering the window arms DND and
 //! leaving it disarms DND; inside the window the tile is the user's, so a
 //! manual toggle is not fought at every check. The schedule and the
-//! switch come from the Alerts tab (`posture_model::store::Alerts`), and a
+//! switch come from the Notifications page (`posture_model::store::Alerts`), and a
 //! change there re-evaluates at once: turning the switch on inside the
 //! window arms now, turning it off inside the window disarms now.
 

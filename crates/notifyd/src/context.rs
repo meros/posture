@@ -2,7 +2,7 @@
 //! mirrored, a window is fullscreen on the focused output, or (opt-in) a
 //! call is running.
 //!
-//! Four signals, OR-ed, each behind its own switch in the Alerts tab and
+//! Four signals, OR-ed, each behind its own switch in the Notifications page and
 //! all of them behind one master switch. The rules while quiet follow the
 //! interruption levels (ios-interruption-levels.md) mapped onto
 //! freedesktop urgency:
@@ -85,7 +85,7 @@ pub struct Signals {
     pub fullscreen: bool,
 }
 
-/// The switches from the Alerts tab.
+/// The switches from the Notifications page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Switches {
     pub master: bool,
@@ -243,7 +243,7 @@ impl Context {
         self.transition(|c| c.signals = signals)
     }
 
-    /// New switches, from the Alerts tab.
+    /// New switches, from the Notifications page.
     pub fn set_switches(&mut self, switches: Switches) -> Option<Summary> {
         self.transition(|c| c.switches = switches)
     }

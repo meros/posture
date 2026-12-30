@@ -1829,6 +1829,7 @@ dependencies = [
  "libc",
  "log",
  "posture-ambient",
+ "posture-audio",
  "posture-base-core",
  "posture-devices",
  "posture-displays",

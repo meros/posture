@@ -16,7 +16,7 @@
     padding: var(--space-4);
 }
 
-/* The sidebar: search over every pane's rows, then the panes in two groups.
+/* The sidebar: search over every pane's rows, then the panes in groups.
    A fixed width, so the pane beside it keeps its x as the panes change. */
 .settings-sidebar {
     min-width: 220px;
@@ -163,7 +163,7 @@ entry.ui-entry.settings-search {
     outline: none;
 }
 
-/* The Input tab's layout picker: search hits at the density of the rows
+/* The Keyboard & pointer page's layout picker: search hits at the density of the rows
    around them rather than a device list's height. */
 .settings-picker-box {
     margin-bottom: var(--space-3);

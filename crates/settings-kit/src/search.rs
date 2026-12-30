@@ -247,6 +247,8 @@ pub struct Tab {
     pub name: &'static str,
     /// The pane's title, the first step of a hit's path.
     pub title: &'static str,
+    /// Names the pane had before, which people still type.
+    pub also: &'static [&'static str],
     /// The pane's `SEARCH` table.
     pub entries: &'static [Entry],
 }
@@ -442,6 +444,7 @@ fn prepare(tabs: &[Tab]) -> Vec<Prepared> {
                 path.push_str(title);
             }
             let mut place = words(tab_title);
+            place.extend(tab.also.iter().flat_map(|name| words(name)));
             place.extend(words(e.group));
             out.push(Prepared {
                 target: Target::Row(tab.name, e.group, e.title),
@@ -567,6 +570,11 @@ impl Prepared {
             }
             clear &= title == 8 || keyword == 7;
             total += best;
+        }
+        // A name that starts with the query comes before one that ends with
+        // it: "lock" means Lock after, not Caps Lock.
+        if qwords.first() == self.title.first() {
+            total += 1;
         }
         // The whole query is the title or one of the keyword phrases.
         if self.phrases.iter().any(|p| p == phrase) {
@@ -912,6 +920,7 @@ mod tests {
     const FIXTURE: &[Tab] = &[Tab {
         name: "look",
         title: "Appearance",
+        also: &[],
         entries: &[
             row(
                 "Appearance",
@@ -991,6 +1000,7 @@ mod tests {
         const TABS: &[Tab] = &[Tab {
             name: "glass",
             title: "Glass",
+            also: &[],
             entries: &[
                 row("Presets", "", "Presets", &[]),
                 row("Material", "Clarity", "Body fill", &[]).glass_slider(TuningField::Clarity),

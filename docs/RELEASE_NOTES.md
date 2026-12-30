@@ -88,6 +88,10 @@ Tested together with Poise 0.10.0.
   says its value in words.
 - **Escape in the settings**: Closes the menu or the form that is open first, and only then the settings.
   "Browse…" for a wallpaper brings you back to the settings, also when you choose nothing.
+- **The settings pages**: In four groups, in the order people look for them. Alerts is now Notifications,
+  Input is Keyboard & pointer, Idle & Lock is Lock & sleep, and Quality is Troubleshooting. A search
+  finds them by the old names too, and the settings file, the prefixes and the `posture` commands are
+  as before. The settings open on the page you had open last.
 - **Reports**: Crash and problem reports stay on your computer. Their logs do not name your computer,
   your networks or who wrote to you.
 - **Copy as Nix**: Rounds your place to whole degrees, and says when the serial numbers of your screens

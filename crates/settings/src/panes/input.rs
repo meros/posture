@@ -1,4 +1,4 @@
-//! The Input tab: the keyboard, the touchpad and the mouse, and what the
+//! The Keyboard & pointer page: the keyboard, the touchpad and the mouse, and what the
 //! volume and brightness keys do.
 //!
 //! Two sections: `input`, which `posture_devices::input` sends to sway by device
