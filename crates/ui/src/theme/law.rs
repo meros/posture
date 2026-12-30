@@ -1,8 +1,9 @@
-//! One law for every look: however the session got to it, the compositor ends
-//! with what a fresh start in that look would give it.
+//! Two laws for every look. However the session got to it, the compositor ends
+//! with what a fresh start in that look would give it. And what the compositor
+//! draws from it can be read ([`text_that_the_compositor_draws_can_be_read`]).
 //!
 //! A command that is skipped, or lost because a newer one came, breaks it, and
-//! what breaks is text of one look on the ground of another. So this walks
+//! what breaks is text of one look on the ground of another. So the first walks
 //! from every look to every other one, with a model of the compositor that
 //! keeps what it is told.
 
@@ -10,7 +11,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use posture_base_core::sway::features::Features;
-use posture_tokens::{Contrast, Inputs, Mode, Palette, Tint};
+use posture_tokens::material::{BEHIND, Material, glass_body};
+use posture_tokens::{Accent, Contrast, Inputs, Mode, Neutral, Palette, Rgb, Tint, contrast};
 
 use super::{parts, still, sway};
 use crate::glass::{System, Tuning, for_mode};
@@ -265,4 +267,122 @@ fn titles_and_their_ground_are_of_one_look() {
             assert_eq!(title["fill"], fill, "{look:?}");
         }
     }
+}
+
+/// Every look with every accent and neutral, plain and with the colours of
+/// twelve wallpapers.
+fn colours() -> Vec<Inputs> {
+    let mut all = Vec::new();
+    for look in looks()
+        .into_iter()
+        .filter(|l| l.motion == 0 && l.tint == Tint::Off)
+    {
+        for accent in Accent::ALL {
+            for neutral in Neutral::ALL {
+                let tints = (0..12).map(|i| Tint::Full(Palette::single(i * 30)));
+                for tint in std::iter::once(Tint::Off).chain(tints) {
+                    all.push(Inputs {
+                        accent,
+                        neutral,
+                        tint,
+                        ..look
+                    });
+                }
+            }
+        }
+    }
+    all
+}
+
+/// `#rrggbb` or `#rrggbbaa`, over `ground`.
+fn painted(color: &str, ground: Rgb) -> Rgb {
+    let share = color.get(7..9).map_or(1.0, |a| {
+        f64::from(u8::from_str_radix(a, 16).unwrap()) / 255.0
+    });
+    Rgb::parse_css(&color[..7]).unwrap().over(share, ground)
+}
+
+/// Text on what it stands on, for all that Poise and sway draw with our
+/// colours: over a white, a grey and a black window, with the glass as the
+/// shader draws it (`material::glass_body`).
+#[test]
+fn text_that_the_compositor_draws_can_be_read() {
+    let mut worst = BTreeMap::<String, f64>::new();
+    for look in colours() {
+        let mut styles = Compositor::default();
+        styles.hear(&parts::part_styles(look));
+        let of = |part: &str, key: &str| styles.value(&format!("poise_style {part}"), key);
+        let state = format!("{:?} {:?} opaque {}", look.mode, look.contrast, look.solid);
+        let mut read = |what: &str, text: &str, ground: Rgb| {
+            let got = contrast::ratio(painted(text, ground), ground);
+            let held = worst.entry(format!("{state}: {what}")).or_insert(got);
+            *held = held.min(got);
+        };
+        let clear = posture_tokens::material(look);
+        for behind in BEHIND {
+            // Titles: the strip of tabs, and the bar of a floating window,
+            // which has the fill alone. Then the pill of the tab that shows,
+            // and the one under the pointer.
+            let fill = of("title", "fill");
+            let ink = Rgb::parse_css(of("title", "text")).unwrap();
+            let opaque = Rgb::parse_css(&fill[..7]).unwrap();
+            let strip = if look.solid {
+                opaque
+            } else {
+                let alpha = u8::from_str_radix(&fill[7..9], 16).unwrap();
+                let glass = Material {
+                    fill_color: opaque,
+                    fill_alpha: f64::from(alpha) / 255.0,
+                    ..clear
+                };
+                glass_body(behind, &glass)
+            };
+            for ground in [strip, opaque] {
+                read("a title", of("title", "text"), ground);
+                read("another title", of("title", "text_soft"), ground);
+                read("an urgent title", of("title", "danger"), ground);
+                let lit = painted(of("title.current", "fill"), ground);
+                read("the title that shows", of("title.current", "text"), lit);
+                let lit = painted(of("title.focused", "fill"), ground);
+                read("the title with the focus", of("title.focused", "text"), lit);
+                read("the title that shows, urgent", of("title", "danger"), lit);
+                let hover = ink.over(0.06, ground);
+                read("a title under the pointer", of("title", "text_soft"), hover);
+            }
+            // The labels of the overview and the switcher, and their keys.
+            let label = painted(of("label", "fill"), behind);
+            read("a label", of("*", "text"), label);
+            read("a label's other text", of("*", "text_soft"), label);
+            read(
+                "a key",
+                of("key", "text"),
+                painted(of("key", "fill"), label),
+            );
+            let current = painted(of("key.current", "fill"), label);
+            read("the key you came from", of("key.current", "text"), current);
+            // Pins and notices. On clear glass only the text that matters is
+            // held to this (`material::targets`, by choice).
+            let card = if look.solid {
+                painted(of("card", "fill"), behind)
+            } else {
+                glass_body(behind, &clear)
+            };
+            read("a card", of("*", "text"), card);
+            let button = painted(of("button.hover", "fill"), card);
+            if look.solid || look.contrast == Contrast::High {
+                for key in ["text_soft", "danger", "warning"] {
+                    read(&format!("a card's {key}"), of("*", key), card);
+                }
+                read("a button", of("button", "text"), button);
+            }
+        }
+        // The title bars of sway: border, background, text.
+        for line in sway::client_colors(look) {
+            let words: Vec<&str> = line.split(' ').collect();
+            let ground = Rgb::parse_css(words[2]).unwrap();
+            read(words[0], words[3], ground);
+        }
+    }
+    worst.retain(|_, got| *got < contrast::TEXT);
+    assert!(worst.is_empty(), "{worst:#?}");
 }

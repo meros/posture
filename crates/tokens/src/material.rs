@@ -115,7 +115,7 @@ pub fn material_at(inputs: Inputs, clarity: f64) -> Material {
 
 /// The backdrops the contrast targets are held over: a white page, a grey
 /// desktop, a black terminal.
-const BEHIND: [Rgb; 3] = [Rgb::WHITE, Rgb(0.5, 0.5, 0.5), Rgb::BLACK];
+pub const BEHIND: [Rgb; 3] = [Rgb::WHITE, Rgb(0.5, 0.5, 0.5), Rgb::BLACK];
 
 /// The §5 contrast targets, in APCA Lc, for text over the glass.
 #[derive(Clone, Copy, Debug)]
