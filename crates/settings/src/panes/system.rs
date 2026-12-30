@@ -80,7 +80,7 @@ impl SystemPane {
 
     fn on(host: Host) -> Self {
         let root = form::pane();
-        let machine = section_box("This machine", "Read from /proc and the filesystems.");
+        let machine = section_box("This machine", "");
         let system = if host.nixos { "NixOS" } else { "System" };
         let row = |label| value_row(&machine, label).1;
         let (name, version, shell) = (

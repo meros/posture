@@ -136,7 +136,7 @@ impl View for LookPane {
 /// to the tab gets a line here; the test there fails until it does.
 #[rustfmt::skip]
 pub const SEARCH: &[Entry] = &[
-    row("Wallpaper", "", "The image behind every output", &["wallpaper", "background", "background image", "desktop background", "bg", "picture", "photo"]),
+    row("Wallpaper", "", "The picture behind the windows, on every screen", &["wallpaper", "image", "output", "background", "background image", "desktop background", "bg", "picture", "photo"]),
     row("Wallpaper", "More pictures", "Every picture in the folder, or any picture or video", &["browse", "choose video", "any video", "choose image", "custom wallpaper", "file", "my picture", "show all"]),
     row("Wallpaper", "Scaling", "How the image meets the screen", &["fill", "fit", "stretch", "crop", "center", "centre", "tile"]),
     row("Wallpaper", "Video speed", "How fast the video wallpaper plays", &["video speed", "playback speed", "slow motion", "faster", "slower", "video wallpaper", "live wallpaper", "animated", "mpvpaper", "speed"]).keys(&["look.video_speed"]).slider("look.video_speed", 0.25, 2.0, 0.25, 2, "×"),

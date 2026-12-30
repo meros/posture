@@ -338,7 +338,7 @@ page, the layout from before comes back, so a mistake that turns off your only s
 **Profiles.** "Save as profile" stores the layout on screen under a name. Posture applies a profile
 when the screens it names are connected:
 
-- A profile fits when its outputs match all connected screens, each a different one.
+- A profile fits when its list of screens matches all that are connected, each a different one.
 - If several fit, the most specific wins: an exact serial number, then make and model, then the
   connector. Between equals, the first in the list wins.
 - Profiles are matched again when a screen is plugged in or out, when the profiles change, and when

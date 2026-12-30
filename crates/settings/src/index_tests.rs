@@ -21,6 +21,9 @@ fn synonyms_find_their_row() {
         ("light theme", "Appearance › Mode"),
         ("wallpaper", "Appearance › Wallpaper"),
         ("background image", "Appearance › Wallpaper"),
+        // Words that its texts had.
+        ("image", "Appearance › Wallpaper"),
+        ("helm", "Launcher › Results › Pages and settings"),
         ("night light", "Appearance › Night light › Night light"),
         ("blue light", "Appearance › Night light › Night light"),
         (
@@ -71,6 +74,12 @@ fn synonyms_find_their_row() {
     ] {
         assert_eq!(top(query), path, "{query:?}");
     }
+    // Sound has outputs too, and they come first.
+    assert!(
+        search::find("output")
+            .iter()
+            .any(|h| h.path == "Appearance › Wallpaper")
+    );
 }
 
 /// The four rows are only a program's name in the pane, where the group

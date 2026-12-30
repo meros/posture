@@ -23,6 +23,7 @@
 //! | `rust-ui-class`   | a `"ui-…"` string literal: a component class named outside its component | Rust |
 //! | `motion-bypass`   | a motion token's `.ms` read, or a `transition_duration` set, outside `anim::ms` / `ui::revealer` | Rust except crates/ui/src/anim.rs |
 //! | `layer-window`    | a layer-shell window made outside `crates/ui/src/shell/` (`create_layer_window*`, `init_layer_shell`; `make_layer_window` outside the greeter): build a `shell::Surface` | Rust |
+//! | `words`           | "Helm", "greeter", "/proc", or an "output" that is a screen, in a text people read (and the first three in `docs/*.md`) | Rust, docs |
 //! | `layer-namespace` | a layer-shell namespace spelled as a string (`namespace: "…"`, `set_namespace(Some("…"))`) outside `crates/ui/src/shell/namespace.rs`: use `shell::Namespace` | Rust |
 //!
 //! Every CSS rule reads the files in [`crate::theme::RULES`] with comments
@@ -45,7 +46,7 @@ mod scope;
 mod tests;
 
 use css::css_violations;
-use rust::rust_violations;
+use rust::{docs_violations, rust_violations};
 use scope::component_scope_violations;
 
 // ── Rules ───────────────────────────────────────────────────────────────
@@ -72,6 +73,7 @@ pub enum Rule {
     RustUiClass,
     LayerWindow,
     LayerNamespace,
+    Words,
 }
 
 use Rule::*;
@@ -90,6 +92,7 @@ impl Rule {
         RustUiClass,
         LayerWindow,
         LayerNamespace,
+        Words,
     ];
 
     fn id(self) -> &'static str {
@@ -114,6 +117,7 @@ impl Rule {
             RustUiClass => "rust-ui-class",
             LayerWindow => "layer-window",
             LayerNamespace => "layer-namespace",
+            Words => "words",
         }
     }
 
@@ -167,6 +171,9 @@ impl Rule {
             LayerNamespace => {
                 "name the namespace with `shell::Namespace`; a new surface adds a variant there, and a glass row in the session's sway config"
             }
+            Words => {
+                "say what it is to somebody new: the launcher, the login screen, a screen; and what a page shows, not where it was read"
+            }
             RustUiClass => {
                 "a component's classes are its own: call the component (`ui::set_weight`, `ui::set_busy`, `ui::entry::adopt` …), or give it the setter it lacks in crates/ui/src/ui/"
             }
@@ -197,6 +204,7 @@ fn all_violations() -> &'static [Violation] {
         let mut v = css_violations();
         v.extend(component_scope_violations());
         v.extend(rust_violations());
+        v.extend(docs_violations());
         v
     })
 }

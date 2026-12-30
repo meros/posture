@@ -29,7 +29,7 @@ impl NightGroup {
     pub(super) fn build() -> Self {
         let night_box = section_box(
             "Night light",
-            "Warms every screen at night, by the same day and night the automatic mode follows. The Helm's Displays page has the same switch.",
+            "Warms every screen at night, by the same day and night the automatic mode follows.",
         );
         let (night_row, night) = dropdown_row(
             "Night light",

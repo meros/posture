@@ -153,4 +153,17 @@ fn the_linter_catches_what_it_should() {
     assert_eq!(calls(&code, "create_layer_window(").len(), 0);
     assert_eq!(code.matches("namespace: \"").count(), 1);
     assert_eq!(string_literals(calls(&code, "set_namespace(")[0].1), ["x"]);
+    let code = rust_code(
+        "fn a() { say(\"The Helm's page\"); log::info!(\"built the Helm\"); // the Helm\n\
+         c == '\"'; css(\"helm-card\"); say(\"Read from /proc\"); say(\"On every output\"); }",
+    );
+    let found = |screens| -> Vec<&str> {
+        let texts = read_texts(&code);
+        texts
+            .iter()
+            .filter_map(|(_, t)| code_word(t, screens))
+            .collect()
+    };
+    assert_eq!(found(false), ["Helm", "/proc"]);
+    assert_eq!(found(true), ["Helm", "/proc", "output"]);
 }

@@ -134,7 +134,7 @@ impl DisplaysPane {
         ask.set_visible(false);
 
         let unavailable = form::caption(
-            "This compositor does not offer output management, so the displays cannot be arranged here.",
+            "This compositor does not let other programs arrange the displays, so there is nothing to set here.",
             Tone::Muted,
         );
         // In no group: the text line is that far from the groups' edge.
