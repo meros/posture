@@ -963,7 +963,7 @@ mod tests {
 
     #[test]
     fn every_window_has_a_place_and_so_has_the_next_one() {
-        use posture_ui::gtk_test::{run, wait_until};
+        use posture_ui::gtk_test::{run, wait_drawn};
         run("shelf places", || {
             let shelf = shelf(Vec::new());
             let (root, tray) = build_on(&shelf, Some("eDP-1".into()), (1920, 1080));
@@ -972,31 +972,23 @@ mod tests {
             root.set_halign(gtk4::Align::Start);
             bar.set_default_size(600, 38);
             bar.present();
-            let revealer: gtk4::Revealer = root.downcast().unwrap();
             let some = |ids: &[i64]| ids.iter().map(|id| window(*id, "notes")).collect();
-            let still = |ids: &[i64], count: usize| {
+            let still = |ids: &[i64]| {
                 put(&shelf, some(ids));
-                let last = std::cell::Cell::new(None);
-                wait_until("the marks stand still", || {
-                    std::thread::sleep(std::time::Duration::from_millis(60));
-                    let now = tray.marks(&bar);
-                    let same = now.is_some() && last.take() == now;
-                    last.set(now.clone());
-                    let done = revealer.is_child_revealed() != ids.is_empty();
-                    same && done && now.unwrap().windows.len() == count
-                });
-                tray.marks(&bar).unwrap()
+                wait_drawn(&bar);
+                let marks = tray.marks(&bar).unwrap();
+                assert_eq!(marks.windows.len(), ids.len());
+                marks
             };
-            wait_until("it is up", || bar.is_mapped() && bar.width() > 0);
             // The first mark comes where it was said to come.
-            let none = still(&[], 0);
-            let one = still(&[1], 1);
+            let none = still(&[]);
+            let one = still(&[1]);
             let near = |a: &Rect, b: &Rect| (a.x() - b.x()).abs() < 5.0;
             assert!(near(&none.next, &one.windows[0].1), "{none:?} {one:?}");
-            let two = still(&[1, 2], 2);
+            let two = still(&[1, 2]);
             assert!(near(&one.next, &two.windows[1].1), "{one:?} {two:?}");
             // Those without a mark of their own are behind the "+N".
-            let many = still(&[1, 2, 3, 4, 5, 6, 7, 8], 8);
+            let many = still(&[1, 2, 3, 4, 5, 6, 7, 8]);
             assert_eq!(many.windows[6].1, many.windows[7].1);
             assert_eq!(many.next, many.windows[7].1);
             assert!(many.windows[4].1.x() < many.next.x());
