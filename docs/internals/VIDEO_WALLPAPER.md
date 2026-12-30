@@ -60,6 +60,27 @@ start again and would cover it. SwayFX can have a command `lock_wallpaper <names
 
 All three use the same driver. FFmpeg does it in one thread, and has the way back to the processor.
 
+## Why it has no hardware plane of its own
+
+The screen could show the video on its lowest plane, with the desktop on a see-through plane above it.
+A new picture would then need no drawing. Poise does not do this. A test program tried it on the
+screen of a laptop with Intel Lunar Lake graphics (2880 x 1800, 60 Hz, kernel 7.3, on battery):
+
+- **It works.** The kernel took the decoder's NV12 pictures under a see-through desktop, scaled to the
+  screen, at 1080p and in 4K. At 1080p, 30/s, no picture was late.
+- **It can be seen.** On a board of squares, drawn and from the plane in turn, the squares showed. The two
+  pictures differ, so a change between plane and drawing would show too. The cause was not looked for;
+  the screen's scaling filter and colour conversion are the likely ones.
+- **The gain is small and not proven.** At 1080p, 30/s, the 3D engine went from 1.7 % (one pass) or 3.7 %
+  (two, near what Poise takes) to 0. Other programs were busy during most of the 45 slots of 3 seconds,
+  and over all of them the power shows nothing: 1.1 W less for the plane than for one pass, with a
+  standard error of 1.8 W. The 15 slots with less than 8 % processor load, picked afterwards, hint at
+  0.10 to 0.15 W less for the package without its cores, with a standard error of 0.05 W.
+
+It would help only where no window covers the video, and needs a large change to how Poise drives the
+screen. Not measured: 4K and 60/s, where drawing costs the most (the table below), and so the gain may be
+larger. Whoever takes this up again should repeat each slot in which other programs were busy.
+
 ## What it costs
 
 One laptop with Intel Lunar Lake graphics, 2026-12-29, videos made with FFmpeg's test sources. The
@@ -109,7 +130,8 @@ for no more pictures (1080p, 30/s):
 | one over all, with gaps or round corners | 5.7 % | 1.8 % | plays |
 | one over all of it | 5.8 % | 0 % | sleeps, decoder closed after 10 s |
 
-**Not measured:** the power it takes, other cards than Intel's, and several days without a stop.
+**Not measured:** the power the player and Poise take, other cards than Intel's, and several days without
+a stop.
 
 `dev/video-wallpaper.sh` checks the behaviour from end to end, and with `PSTR_GPU=1` that the player
 keeps to its targets: at most 1.5 wake-ups a picture, no picture lost at 30/s, 80 MB, and no wake-up at
