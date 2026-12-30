@@ -214,7 +214,15 @@ fn name_workspaces(settings: &Settings) {
 /// saves reload to what is already live, which `set_if_changed` drops. A
 /// file that cannot be read, such as one that is half written, changes
 /// nothing: the next edit would save the defaults over the user's choices.
+///
+/// A new account has no folder for the file, and `watch::files` cannot follow
+/// one that is missing, so it is made here.
 pub fn follow_file() {
+    if let Some(dir) = path().parent()
+        && let Err(e) = std::fs::create_dir_all(dir)
+    {
+        log::warn!("settings: cannot create {}: {e}", dir.display());
+    }
     let monitors =
         posture_base_core::watch::files(&[path()], || match read(&path(), Layer::User) {
             Ok(settings) => {
