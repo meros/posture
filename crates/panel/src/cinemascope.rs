@@ -19,6 +19,7 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use gtk4::prelude::*;
+use posture_base_core::sway::put_away;
 use posture_jump::jump::card::{self, Live, LivePicture};
 use posture_jump::jump::feed::{self, Feed};
 use posture_jump::jump::live::Want;
@@ -567,10 +568,11 @@ fn zoom_to_window(inner: &Rc<CinemaInner>, entry: WindowEntry, slot_idx: usize) 
 
 /// Build a safe Sway focus command for `con_id`, switching to `workspace`
 /// first when it contains no quote or escape characters (matching
-/// `posture_base_core::sway::tree::focus_command`).
+/// `posture_base_core::sway::tree::focus_command`). A window that is put away
+/// has no workspace to go to: the focus alone shows it on the one in use.
 fn focus_command(con_id: i64, workspace: Option<&str>) -> String {
     match workspace {
-        Some(ws) if !ws.is_empty() && !ws.contains(['"', '\\']) => {
+        Some(ws) if !ws.is_empty() && ws != put_away::WORKSPACE && !ws.contains(['"', '\\']) => {
             format!("workspace \"{ws}\"; [con_id={con_id}] focus")
         }
         _ => format!("[con_id={con_id}] focus"),
@@ -882,10 +884,13 @@ fn recompute_visible(s: &mut State) {
 // ── Pure helpers (unit-tested) ────────────────────────────────────────────────
 
 /// Format a Sway workspace name for compact Workspace Rail & card badges
-/// (`"1"` -> `"WS 1"`, `"3:dev"` -> `"WS 3:dev"`).
+/// (`"1"` -> `"WS 1"`, `"3:dev"` -> `"WS 3:dev"`), and the scratchpad's in
+/// words.
 pub fn format_ws_label(ws: &str) -> String {
     let trimmed = ws.trim();
-    if trimmed.is_empty() {
+    if trimmed == put_away::WORKSPACE {
+        "Put away".to_string()
+    } else if trimmed.is_empty() {
         "WS".to_string()
     } else {
         format!("WS {trimmed}")
@@ -926,7 +931,11 @@ fn window_matches_words(w: &WindowEntry, words: &[String]) -> bool {
     let title = w.title.to_lowercase();
     let app = w.app_id.to_lowercase();
     let name = w.app_name.to_lowercase();
-    let ws = w.workspace.to_lowercase();
+    let ws = if w.workspace == put_away::WORKSPACE {
+        "put away".to_string()
+    } else {
+        w.workspace.to_lowercase()
+    };
     words.iter().all(|q| {
         title.contains(q.as_str())
             || app.contains(q.as_str())
@@ -1084,6 +1093,22 @@ mod tests {
     }
 
     #[test]
+    fn a_window_that_is_put_away_says_so_and_is_found_by_it() {
+        assert_eq!(format_ws_label("3:dev"), "WS 3:dev");
+        assert_eq!(format_ws_label(put_away::WORKSPACE), "Put away");
+        let windows = [
+            win(10, "1", "foot", "logs"),
+            win(11, put_away::WORKSPACE, "foot", "notes"),
+        ];
+        let ids = |q: &str| -> Vec<i64> {
+            let found = filter_by_query(&windows, q);
+            found.iter().map(|w| w.con_id).collect()
+        };
+        assert_eq!(ids("put away"), [11]);
+        assert_eq!(ids("i3"), [0i64; 0]);
+    }
+
+    #[test]
     fn extra_filter_narrows_in_place_and_exits_when_query_replaced() {
         assert_eq!(extract_extra_filter("fire", "fire"), Some(String::new()));
         assert_eq!(
@@ -1136,6 +1161,10 @@ mod tests {
         );
         assert_eq!(focus_command(42, None), "[con_id=42] focus");
         assert_eq!(focus_command(42, Some("")), "[con_id=42] focus");
+        assert_eq!(
+            focus_command(42, Some(put_away::WORKSPACE)),
+            "[con_id=42] focus"
+        );
         assert_eq!(
             focus_command(42, Some("bad\"; exec x")),
             "[con_id=42] focus"

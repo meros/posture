@@ -273,6 +273,11 @@ case "$MODE" in
       done
       [ -n "${PSTR_SHELF_DO:-}" ] && { swaymsg "$PSTR_SHELF_DO" >/dev/null 2>&1 || true; }
       sleep 2.8
+      # With PSTR_LAUNCH_QUERY as well: the launcher's rows for them.
+      if [ -n "${PSTR_LAUNCH_QUERY:-}" ]; then
+        "$BIN" launcher >>"$APP_LOG" 2>&1 || true
+        sleep 2
+      fi
     # PSTR_LAUNCH_QUERY=<text> opens the panel's search with that query
     # typed (POSTURE_PANEL_QUERY on the main process), for its rows of
     # windows already open.

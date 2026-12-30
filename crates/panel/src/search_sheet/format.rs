@@ -172,7 +172,7 @@ pub fn format_open_windows_warning(counts: &[(String, usize)]) -> String {
 }
 
 /// Build a compact `"WS {ws} · {title}"` chip label from a `WINDOW_PROVIDER`
-/// `SearchResult`.
+/// `SearchResult`, or `"Put away · {title}"`.
 pub fn format_window_chip(result: &SearchResult) -> String {
     let title = result
         .text
@@ -187,6 +187,8 @@ pub fn format_window_chip(result: &SearchResult) -> String {
     };
     if let Some((_, ws)) = result.subtext.rsplit_once("workspace ") {
         format!("WS {} · {short_title}", ws.trim())
+    } else if result.subtext.ends_with("· put away") {
+        format!("Put away · {short_title}")
     } else {
         short_title
     }

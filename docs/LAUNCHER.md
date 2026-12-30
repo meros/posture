@@ -49,9 +49,12 @@ page.
 ### Windows
 
 Typing part of a window's title or its app's name lists the open windows that match. The window you
-are in is left out, since going there would do nothing. Press `Tab` on an app that is running to see
-all its windows as live cards: the left and right arrows step through them, and up and down go
-between workspaces.
+are in is left out, since going there would do nothing. A window that is put away in the scratchpad is
+found too, after the open ones: `Enter` brings it to the workspace you are on.
+
+Press `Tab` on an app that is running to see all its windows as live cards: the left and right arrows
+step through them, and up and down go between workspaces. The windows that are put away come last,
+under `Put away`.
 
 ### Commands
 
