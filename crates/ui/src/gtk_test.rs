@@ -114,6 +114,45 @@ pub fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
     }
 }
 
+/// Run the main loop until the work that widgets started is answered, `window`
+/// has drawn what was asked of it, and nothing in it slides or fades any more:
+/// before a test reads where widgets are. A change reaches a widget's place
+/// with the next frame alone, and on a busy machine that comes later than any
+/// [`settle`], or than two looks that found the same.
+///
+/// Two frames in a row, since a layout can ask for another: a scroller that
+/// finds it needs its bar gives the page another width.
+#[track_caller]
+pub fn wait_drawn(window: &impl gtk4::prelude::IsA<gtk4::Window>) {
+    use gtk4::prelude::*;
+    use std::{cell::Cell, rc::Rc};
+    fn moves(w: &gtk4::Widget) -> bool {
+        let here = w.is_mapped()
+            && ((w.downcast_ref::<gtk4::Revealer>())
+                .is_some_and(|r| r.reveals_child() != r.is_child_revealed())
+                || (w.downcast_ref::<gtk4::Stack>()).is_some_and(|s| s.is_transition_running()));
+        here || std::iter::successors(w.first_child(), |c| c.next_sibling()).any(|c| moves(&c))
+    }
+    let window: &gtk4::Widget = window.upcast_ref::<gtk4::Window>().upcast_ref();
+    wait_until("the window is up", || window.is_mapped());
+    let clock = window.frame_clock().expect("a mapped window has a clock");
+    let still = Rc::new(Cell::new(0));
+    let handler = clock.connect_after_paint({
+        let (still, window) = (still.clone(), window.downgrade());
+        move |clock| {
+            let busy = posture_base_core::spawn::work_running() > 0
+                || window.upgrade().is_none_or(|w| moves(&w));
+            still.set(if busy { 0 } else { still.get() + 1 });
+            if still.get() < 2 {
+                clock.request_phase(gtk4::gdk::FrameClockPhase::LAYOUT);
+            }
+        }
+    });
+    clock.request_phase(gtk4::gdk::FrameClockPhase::LAYOUT);
+    wait_until("the window is drawn and stands still", || still.get() >= 2);
+    clock.disconnect(handler);
+}
+
 /// Drop `root` and assert that it, and every widget under it, is freed:
 /// the check every widget built again and again (a row a list rebuilds, a
 /// card, a page) owes. Run inside [`run`]. Hand over the only handle: a

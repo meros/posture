@@ -449,10 +449,7 @@ fn what_stands_in_a_groups_corner_is_concentric_with_it() {
         for pane in PANES.iter().filter(|p| p.is_on(Host::here())) {
             section.show(pane.name);
             let page = section.stack.child_by_name(pane.name).unwrap();
-            posture_ui::gtk_test::wait_until("the pane is laid out", || {
-                page.is_mapped() && page.width() > 0
-            });
-            posture_ui::gtk_test::settle_work(300);
+            posture_ui::gtk_test::wait_drawn(&window);
             let shown = |w: &gtk4::Widget| w.is_mapped() && w.width() > 0;
             for group in reveal::descendants(&page)
                 .into_iter()
@@ -516,15 +513,12 @@ fn a_marked_row_stands_as_an_unmarked_one() {
         for pane in PANES.iter().filter(|p| p.is_on(Host::here())) {
             section.show(pane.name);
             let page = section.stack.child_by_name(pane.name).unwrap();
-            posture_ui::gtk_test::wait_until("the pane is laid out", || {
-                page.is_mapped() && page.width() > 0
-            });
             // What is seen in a row but the mark itself, which comes and
             // goes. Not the boxes between: one that takes a row's slack may
             // share it otherwise and move nothing.
             let places = |changed: bool| {
                 section.show_marks(|_| changed);
-                posture_ui::gtk_test::settle_work(150);
+                posture_ui::gtk_test::wait_drawn(&window);
                 let marks = section.marks.borrow();
                 reveal::descendants(&page)
                     .into_iter()
