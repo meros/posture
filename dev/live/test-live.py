@@ -64,7 +64,8 @@ case "$2" in
     case "$3" in posture-idle*) echo 11 ;; posture.*) echo 12 ;; *) echo 13 ;; esac ;;
 esac""",
     "busctl": 'echo PID=12',
-    "pgrep": 'case "$*" in "-P "*) echo 14 ;; *polkit-agent-he) [ -e "$T/helper" ] ;; *) [ -e "$T/records" ] ;; esac',
+    "pgrep": 'case "$*" in "-P "*) echo 14 ;; *polkit-agent-he) [ -e "$T/helper" ] ;; '
+             '*switch-to-conf*) [ -e "$T/switching" ] ;; *) [ -e "$T/records" ] ;; esac',
     "loginctl": """
 case "$*" in
   "show-user "*Display) echo 1 ;;
@@ -264,6 +265,7 @@ class Live(unittest.TestCase):
             "a password": with_lock(f"{asking}/1-0"),
             "a password in an older version": with_file("helper"),
             "a recording": with_file("records"),
+            "a system switch": with_file("switching"),
         }.items()):
             with self.subTest(what):
                 begin()
@@ -387,6 +389,14 @@ class Live(unittest.TestCase):
         self.switch()
         self.assertIn("LIVE", self.run_live("--auto"))
         self.assertEqual(self.log("switch", "restart", "generation"), ["switch", f"restart {new}"])
+
+    def test_systemctl_loses_its_connection_and_the_services_restart_all_the_same(self):
+        self.installed()
+        new = self.merge("new")
+        self.write("switch", 'rm "$T/switch"; posture-in-use | cut -d" " -f1 >"$T/runs"\n'
+                   'echo "restart $(basename "$(cat "$T/runs")")" >>"$T/log"; exit 1')
+        self.assertIn("LIVE", self.run_live("--auto"))
+        self.assertEqual(self.log("restart", "generation"), [f"restart {new}"])
 
     def test_a_system_switch_meanwhile_that_brings_a_newer_one_wins(self):
         self.installed()
