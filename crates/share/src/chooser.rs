@@ -143,7 +143,7 @@ async fn present(chooser: Rc<Chooser>, app: gtk4::Application, shown: Box<dyn Fn
                     &chooser.sources,
                     None,
                     &[],
-                    &posture_system::apps::Apps::new(),
+                    &posture_system::apps::Apps::default(),
                 )
             }
         }
@@ -940,10 +940,8 @@ fn row(f: &Facts) -> Row {
         f.note(),
     );
     if !f.screen {
-        let image = match gio::Icon::for_string(&f.icon) {
-            Ok(icon) if !f.icon.is_empty() && known(&icon) => gtk4::Image::from_gicon(&icon),
-            _ => gtk4::Image::from_icon_name("application-x-executable"),
-        };
+        let image = gtk4::Image::new();
+        ui::set_app_icon(&image, &f.icon);
         image.set_pixel_size(24);
         r.set_icon_image(&image);
     }
@@ -958,14 +956,6 @@ fn row(f: &Facts) -> Row {
     };
     row.say(f);
     row
-}
-
-/// Whether the theme has this icon; a file is taken at its word.
-fn known(icon: &gio::Icon) -> bool {
-    match gdk::Display::default() {
-        Some(d) => gtk4::IconTheme::for_display(&d).has_gicon(icon),
-        None => false,
-    }
 }
 
 #[cfg(test)]

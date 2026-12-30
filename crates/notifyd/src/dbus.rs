@@ -255,6 +255,25 @@ fn is_browser(app_name: &str, desktop_entry: Option<&str>) -> bool {
 
 // ── D-Bus interface struct (must be Send + Sync) ─────────────────────────
 
+/// The desktop entry to look up, for a sender that names one and leaves its
+/// icon or its name to it.
+fn asks_for_app(notif: &Notification, app_icon: &str) -> Option<String> {
+    let entry = notif.desktop_entry.as_deref()?;
+    let entry = entry.strip_suffix(".desktop").unwrap_or(entry);
+    let asks = app_icon.is_empty() || notif.app_name.is_empty();
+    (asks && !entry.is_empty()).then(|| entry.to_string())
+}
+
+/// Give `notif` the name and the icon of its app where the sender gave none.
+fn say_app(notif: &mut Notification, app_icon: &str, (name, icon): (String, String)) {
+    if app_icon.is_empty() && !icon.is_empty() {
+        notif.icon = Some(image_from_str(icon));
+    }
+    if notif.app_name.is_empty() {
+        notif.app_name = name;
+    }
+}
+
 /// One `Notify` call as a [`Notification`], before the store gives it an id.
 #[allow(clippy::too_many_arguments)]
 fn notification_from(
@@ -428,6 +447,23 @@ impl NotificationServer {
             &hints,
             expire_timeout,
         );
+
+        if let Some(entry) = asks_for_app(&notif, app_icon) {
+            // Known already, or read on another thread.
+            let known = posture_system::apps::kept().is_some_and(|a| a.find(&entry).is_some());
+            let read = move || {
+                let apps = posture_system::apps::for_windows(&[&entry]);
+                apps.find(&entry).map(|a| (a.name.clone(), a.icon.clone()))
+            };
+            let app = if known {
+                read()
+            } else {
+                tokio::task::spawn_blocking(read).await.ok().flatten()
+            };
+            if let Some(app) = app {
+                say_app(&mut notif, app_icon, app);
+            }
+        }
 
         notif.bus_name = header.sender().map(|name| name.to_string());
 
@@ -784,6 +820,24 @@ mod tests {
         assert_eq!(n.sync_tag.as_deref(), Some("volume"));
         let n = parse("/usr/share/icons/a.png", &[], []);
         assert!(matches!(n.icon, Some(ImageSource::Path(_))));
+    }
+
+    #[test]
+    fn a_sender_that_names_its_entry_has_that_app_s_name_and_icon() {
+        let hints: HashMap<String, Value> =
+            [("desktop-entry".to_string(), Value::from("a.b.desktop"))].into();
+        let app = || ("Notes".to_string(), "notes-icon".to_string());
+        let mut n = notification_from("", 0, "", "s", "b", &[], &hints, -1);
+        assert_eq!(asks_for_app(&n, "").as_deref(), Some("a.b"));
+        say_app(&mut n, "", app());
+        assert_eq!(n.app_name, "Notes");
+        assert!(matches!(n.icon, Some(ImageSource::Named(ref s)) if s == "notes-icon"));
+        // What the sender says itself stays.
+        let mut n = notification_from("Mine", 0, "my-icon", "s", "b", &[], &hints, -1);
+        assert_eq!(asks_for_app(&n, "my-icon"), None);
+        say_app(&mut n, "my-icon", app());
+        assert_eq!(n.app_name, "Mine");
+        assert!(matches!(n.icon, Some(ImageSource::Named(ref s)) if s == "my-icon"));
     }
 
     #[test]
