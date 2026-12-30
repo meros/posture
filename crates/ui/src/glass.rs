@@ -518,9 +518,28 @@ pub fn meet_compositor_again() {
 }
 
 fn settle() {
-    let bare = !configured()
-        && posture_base_core::sway::features::known().is_some_and(|f| !f.has("liquid_glass"));
+    let known = posture_base_core::sway::features::known().filter(|_| !configured());
+    let bare = known.as_ref().is_some_and(|f| !f.has("liquid_glass"));
     crate::theme::set_solid(bare);
+    crate::theme::set_frosted(bare && known.is_some_and(|f| f.blurs()));
+}
+
+/// Blur behind every surface that would have glass, or none of it, for a
+/// compositor that can do no more than that (SwayFX). How strong the blur is
+/// belongs to its config. `blur_ignore_transparent` is as needed as in
+/// [`System::setup`].
+fn frost_command(on: bool) -> String {
+    use crate::shell::Namespace;
+    let effects = if on {
+        "blur enable; blur_ignore_transparent enable"
+    } else {
+        "blur disable"
+    };
+    let glass = Namespace::ALL.into_iter().filter(|ns| ns.glass().is_some());
+    glass
+        .map(|ns| format!("layer_effects \"{ns}\" \"{effects}\""))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 impl System {
@@ -936,6 +955,10 @@ pub fn apply_saved_for(inputs: posture_tokens::Inputs) {
 
 /// `again`: something else may have turned the glass on or off since.
 fn replay(inputs: posture_tokens::Inputs, again: bool) {
+    if posture_base_core::sway::features::known().is_some_and(|f| f.blurs()) && !configured() {
+        posture_base_core::sway::ipc::run_command_then(&frost_command(inputs.shows_blur()), || {});
+        return;
+    }
     let Some(system) = System::load() else {
         return;
     };
@@ -1119,6 +1142,23 @@ mod tests {
             clarity: 0.0,
             frost_scale: 1.0,
             whole: false,
+        }
+    }
+
+    /// SwayFX knows the blur and not one word of the glass, and a word it
+    /// does not know costs a surface all of its effects.
+    #[test]
+    fn frost_is_said_in_words_that_swayfx_knows() {
+        for (on, words) in [
+            (true, "\"blur enable; blur_ignore_transparent enable\""),
+            (false, "\"blur disable\""),
+        ] {
+            let command = frost_command(on);
+            for name in System::builtin().surfaces.keys() {
+                let said = format!("layer_effects \"{name}\" {words}");
+                assert!(command.contains(&said), "{said} missing in {command}");
+            }
+            assert!(!command.contains("liquid_glass"));
         }
     }
 

@@ -48,7 +48,9 @@ pub fn reach(color: Rgb, others: &[Rgb]) -> Rgb {
 mod tests {
     use super::*;
     use crate::material::glass_body;
-    use crate::{Contrast, Inputs, ON_STATUS, every, levels, material, scales, status};
+    use crate::{
+        Contrast, Inputs, ON_STATUS, every, levels, material, scales, solid_grounds, status,
+    };
 
     #[test]
     fn the_ends_of_the_ratio() {
@@ -66,21 +68,25 @@ mod tests {
     }
 
     /// The law for the cards of the shell where their ground is known: opaque
-    /// ones, and the dense glass of high contrast over any window.
+    /// ones, frosted ones and the dense glass of high contrast over any window.
     #[test]
     fn text_reads_on_opaque_cards_and_at_high_contrast() {
         let mut failures = std::collections::BTreeSet::new();
         for glass in every::input() {
-            for solid in [false, true] {
+            for (solid, frosted) in [(false, false), (true, false), (true, true)] {
                 if !solid && glass.contrast == Contrast::Standard {
                     continue;
                 }
-                let inputs = Inputs { solid, ..glass };
+                let inputs = Inputs {
+                    solid,
+                    frosted,
+                    ..glass
+                };
                 let (s, st) = (scales(inputs), status(inputs));
                 let lv = levels(inputs.mode, inputs.contrast);
                 let fg = s.neutral[11];
                 let grounds = if solid {
-                    vec![s.neutral[3]]
+                    solid_grounds(inputs)
                 } else {
                     let m = material(inputs);
                     [Rgb::WHITE, Rgb(0.5, 0.5, 0.5), Rgb::BLACK]
@@ -104,7 +110,7 @@ mod tests {
                         };
                         if got < TEXT {
                             failures.insert(format!(
-                                "{:?} {:?} solid {solid}: {name}",
+                                "{:?} {:?} solid {solid} frosted {frosted}: {name}",
                                 inputs.mode, inputs.contrast
                             ));
                         }

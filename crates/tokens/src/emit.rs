@@ -4,7 +4,8 @@ use std::fmt::Write as _;
 
 use super::{
     COMPONENT, DURATION, Inputs, Mode, ON_STATUS, RADIUS, Rgb, SHADE_TEXT_SHADOW_ALPHA, SPACE,
-    SURFACE_KEY, TYPE, categorical, levels, motion, on_wallpaper, scales, scrim_for, status,
+    SURFACE_KEY, TYPE, categorical, levels, motion, on_wallpaper, scales, scrim_for, solid_paint,
+    status,
 };
 
 fn mixed(color: Rgb, share: f64) -> String {
@@ -40,9 +41,13 @@ pub fn css(inputs: Inputs) -> String {
 
     // Surfaces.
     // A glass card paints the key and has no edge of its own; a card with
-    // nothing behind it is the raised surface with a hairline.
+    // no glass has a hairline, and is opaque or lets a blur through.
     if inputs.solid {
-        put("surface-key", s.neutral[3].css());
+        let paint = match solid_paint(inputs) {
+            (card, 1.0) => card.css(),
+            (card, share) => mixed(card, share),
+        };
+        put("surface-key", paint);
         put("card-edge", mixed(fg, lv.border_strong));
     } else {
         put("surface-key", mixed(SURFACE_KEY.0, SURFACE_KEY.1));
@@ -271,6 +276,32 @@ mod tests {
             assert!(line(glass, "surface-key").contains("transparent"));
             assert!(!line(solid, "surface-key").contains("transparent"));
             assert_ne!(line(glass, "card-edge"), line(solid, "card-edge"));
+        }
+    }
+
+    /// The blur of a compositor without glass shows through a card that keeps
+    /// its edge. High contrast wants none of it.
+    #[test]
+    fn a_frosted_card_lets_the_blur_through() {
+        let key = |inputs| {
+            let css = css(inputs);
+            let line = css.lines().find(|l| l.contains("--surface-key:"));
+            line.unwrap().to_string()
+        };
+        for mode in [Mode::Dark, Mode::Light] {
+            let frosted = Inputs {
+                mode,
+                solid: true,
+                frosted: true,
+                ..Inputs::default()
+            };
+            assert!(key(frosted).contains("transparent"));
+            assert!(!css(frosted).contains("--card-edge: transparent"));
+            let high = Inputs {
+                contrast: crate::Contrast::High,
+                ..frosted
+            };
+            assert!(!key(high).contains("transparent"));
         }
     }
 }

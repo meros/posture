@@ -21,7 +21,7 @@ pub struct Status {
 pub fn status(inputs: Inputs) -> Status {
     let mut st = harmonized_status(inputs);
     let grounds = if inputs.solid {
-        vec![scales(inputs).neutral[3]]
+        solid_grounds(inputs)
     } else if inputs.contrast == Contrast::High {
         let m = material(inputs);
         BEHIND.map(|behind| glass_body(behind, &m)).to_vec()
@@ -32,6 +32,31 @@ pub fn status(inputs: Inputs) -> Status {
         *c = contrast::reach(*c, &grounds);
     }
     st
+}
+
+/// What a card without glass paints, and how much of what it stands on that
+/// covers. All of it, unless the compositor blurs what is behind the card:
+/// then the darkest neutral in dark mode and the lightest in light, which let
+/// the most through while text reads over a white window and over a black one
+/// (`contrast.rs`). High contrast has none of that.
+pub fn solid_paint(inputs: Inputs) -> (Rgb, f64) {
+    let neutral = scales(inputs).neutral;
+    match (inputs.frosted, inputs.contrast) {
+        (true, Contrast::Standard) => (neutral[0], FROSTED_SHARE),
+        _ => (neutral[3], 1.0),
+    }
+}
+
+const FROSTED_SHARE: f64 = 0.82;
+
+/// What text on a card without glass stands on: one colour, or those that
+/// white, grey and black make of it through the frost.
+pub fn solid_grounds(inputs: Inputs) -> Vec<Rgb> {
+    let (card, share) = solid_paint(inputs);
+    if share == 1.0 {
+        return vec![card];
+    }
+    BEHIND.map(|behind| card.over(share, behind)).to_vec()
 }
 
 fn harmonized_status(inputs: Inputs) -> Status {
