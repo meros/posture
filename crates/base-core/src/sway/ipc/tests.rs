@@ -361,6 +361,13 @@ fn the_socket_is_the_one_somebody_answers_on() {
     let path = |name: &str| dir.join(name);
     drop(std::os::unix::net::UnixListener::bind(path("dead")).unwrap());
     let _live = std::os::unix::net::UnixListener::bind(path("live")).unwrap();
+    // A process another test starts holds a copy of the listener until it runs
+    // its own program, and until then the dead socket still answers.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while std::os::unix::net::UnixStream::connect(path("dead")).is_ok() {
+        assert!(std::time::Instant::now() < until, "the dead socket answers");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
 
     let found = first_live(vec![path("gone"), path("dead"), path("live")]);
     let none = first_live(vec![path("gone"), path("dead")]);

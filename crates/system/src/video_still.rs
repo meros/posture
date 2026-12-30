@@ -179,7 +179,6 @@ fn write_first_picture(player: &Path, video: &Path, to: &Path) -> io::Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("pstr-still-{name}-{}", std::process::id()));
@@ -191,8 +190,7 @@ mod tests {
     /// A player that writes `says`, or fails.
     fn player(dir: &Path, says: &str) -> PathBuf {
         let path = dir.join("player");
-        fs::write(&path, format!("#!/bin/sh\n{says}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_script::write(&path, &format!("#!/bin/sh\n{says}\n"));
         path
     }
 
