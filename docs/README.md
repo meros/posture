@@ -8,6 +8,7 @@ New here? Start with the [README](../README.md) and the [tour](TOUR.md), then [I
 |---|---|
 | [Tour](TOUR.md) | What each part looks like |
 | [Install](INSTALL.md) | Installing on NixOS, keys, checking the lock, updating, and what to do when something is wrong |
+| [On sway and SwayFX](OTHER_COMPOSITORS.md) | What you get without Poise, and a config to start from |
 | [Launcher](LAUNCHER.md) | What you can type, and how results are ordered |
 | [Settings](SETTINGS.md) | The settings window, the file behind it, scripts and display profiles |
 | [Modules](MODULES.md) | Adding your own icon and page, from a file and a script |

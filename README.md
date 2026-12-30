@@ -14,7 +14,7 @@ A tiling desktop is often assembled from separate programs. Each has its own con
 colours, so going from dark to light means changing all of them. Posture has one settings store and one
 set of design tokens. Change the accent or go from dark to light, and every surface follows in the same fade.
 
-[Install](#install) · [Tour](docs/TOUR.md) · [How it compares](#how-it-compares) ·
+[Install](#install) · [Tour](docs/TOUR.md) · [On sway and SwayFX](#on-sway-and-swayfx) · [How it compares](#how-it-compares) ·
 [Documentation](docs/README.md) · [Roadmap](docs/ROADMAP.md)
 
 ## One field for everything
@@ -35,12 +35,33 @@ it should behave, and the compositor refracts the live desktop through it, video
 ![The Glass page of the settings over a playing video. The presets change from System to Crystal, Liquid and Frosted, and the video shows through differently in each](docs/screenshots/glass.webp)
 
 Poise also draws pinned workspaces and the bar's previews itself. Posture does not capture or redraw
-anything while a video plays in them. On sway, the
-cards are plain and opaque.
+anything while a video plays in them.
 
 Tests compute the contrast of text through the glass for every combination of mode, accent and contrast
 level. Light mode has a lower target at standard contrast, because light glass that shows the wallpaper
 cannot also hold dark text at full contrast. High contrast puts the text first in both.
+
+## On sway and SwayFX
+
+You do not need Poise. On sway you have the same bar, launcher, pages, previews and lock screen, on plain
+cards. On SwayFX the cards are frosted. Glass, transitions between workspaces, `Super+Tab` and private
+windows need Poise.
+
+![A dark desktop on SwayFX: an editor, a book and two notifications over a painted mountain lake](docs/screenshots/swayfx-dark.webp)
+
+| SwayFX, light | sway, dark |
+| --- | --- |
+| ![Notes, a book and a music player over a painting of a pale sky and green water](docs/screenshots/swayfx-light.webp) | ![An editor beside a painted meadow, and a live preview of workspace 2 above the bar](docs/screenshots/sway-dark.webp) |
+
+| Compositor | What you get |
+| --- | --- |
+| [Poise](https://github.com/meros/poise) | Everything |
+| SwayFX | As sway, with frosted cards, and rounded windows and shadows from its config |
+| sway | Everything but glass, transitions, `Super+Tab`, private windows and the wallpaper behind the lock screen |
+| Others with sway's IPC | [Unverified](docs/INSTALL.md#what-you-need) |
+| Hyprland, niri, GNOME, KDE | Not supported |
+
+[Posture on sway and SwayFX](docs/OTHER_COMPOSITORS.md) has the configs of these pictures to start from.
 
 ## A lock screen in its own process
 
@@ -112,13 +133,6 @@ rejects anything in the stylesheets that goes around them. The
 Posture is narrower than the other shells on purpose. It has no plugins, and it supports only compositors
 that speak sway's IPC. In return it can use what only Poise offers, such as glass and live previews that
 cost nothing.
-
-| Compositor | What you get |
-| --- | --- |
-| [Poise](https://github.com/meros/poise) | Everything |
-| sway | Everything but glass, compositor-drawn transitions, the `Super+Tab` switcher, private windows and the wallpaper behind the lock screen. Volume and brightness keys and screen sharing are [unverified](docs/INSTALL.md#what-you-need) |
-| SwayFX and others with sway's IPC | As sway, where the needed protocols exist. [Unverified](docs/INSTALL.md#what-you-need) |
-| Hyprland, niri, GNOME, KDE | Not supported |
 
 ## Install
 
