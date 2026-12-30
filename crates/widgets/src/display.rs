@@ -170,7 +170,10 @@ fn profile_row(name: &str, current: bool, fits: bool, first: bool, icon: bool) -
     );
     let n = name.to_string();
     // A saved layout cannot be put back: the first press asks.
-    ui::arm(&delete, "Delete?", move |_| displays::delete(&n));
+    ui::arm(&delete, "Delete?", move |b| {
+        ui::a11y::say(b, &format!("{n} deleted"));
+        displays::delete(&n);
+    });
     r.end.append(&delete);
     r.root
 }
@@ -220,6 +223,16 @@ fn populate_picks(group: &Box, list: &Box) {
 /// `icon`: the glyph at each row's start. The settings pane's rows have
 /// none, so they read in its label column.
 pub fn fill_profiles(list: &Box, icon: bool) -> bool {
+    let place = ui::place::Place::of(list);
+    let available = draw_profiles(list, icon);
+    if let Some(place) = place {
+        // The row to save one under, which is after the list.
+        place.back(list.next_sibling().as_ref());
+    }
+    available
+}
+
+fn draw_profiles(list: &Box, icon: bool) -> bool {
     ui::clear_children(&list);
     let view = displays::view();
     if view.profiles.is_empty() {

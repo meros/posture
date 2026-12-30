@@ -48,6 +48,7 @@ fn facts(entry: &Entry, now: i64) -> String {
 
 struct State {
     list: gtk4::Box,
+    new: gtk4::Button,
     status: gtk4::Label,
     /// What the list shows; `None` before the first read.
     shown: RefCell<Option<Vec<Saved>>>,
@@ -80,6 +81,7 @@ impl QualityPane {
 
         let state = Rc::new(State {
             list,
+            new: new.clone(),
             status,
             shown: RefCell::new(None),
             tick: posture_base_core::spawn::Timeout::new(),
@@ -141,16 +143,27 @@ fn read(state: &Rc<State>) {
 
 fn say(state: &State, text: &str, fine: bool) {
     state.status.set_text(text);
+    ui::a11y::say(&state.status, text);
     form::mark_source(&state.status, fine);
 }
 
 fn fill(state: &Rc<State>, reports: Vec<Saved>) {
+    let place = ui::place::Place::of(&state.list);
+    draw(state, reports);
+    if let Some(place) = place {
+        place.back(Some(state.new.upcast_ref()));
+    }
+}
+
+fn draw(state: &Rc<State>, reports: Vec<Saved>) {
     ui::clear_children(&state.list);
     let count = match reports.len() {
         1 => "1 report on this computer".to_string(),
         n => format!("{n} reports on this computer"),
     };
-    say(state, &count, true);
+    // Not aloud: nobody asked for it.
+    state.status.set_text(&count);
+    form::mark_source(&state.status, true);
     if reports.is_empty() {
         state.list.append(&caption(
             "No reports. Report a problem, and it shows here.",
@@ -240,6 +253,7 @@ fn row(state: &Rc<State>, saved: &Saved, now: i64) -> gtk4::Box {
             match deleted {
                 // From the loop: the list this button is in is built again.
                 Ok(()) => {
+                    ui::a11y::say(&state.status, "Report deleted");
                     glib::idle_add_local_once(move || read(&state));
                 }
                 Err(e) => {

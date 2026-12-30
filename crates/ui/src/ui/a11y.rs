@@ -104,6 +104,15 @@ pub fn in_words(value: &str) -> String {
     value.to_string()
 }
 
+/// Say `words` aloud: a change that is seen on the screen and that the focus
+/// does not show (copied, removed, joined, refused).
+pub fn say(near: &impl IsA<gtk4::Widget>, words: &str) {
+    if says_something(words) {
+        near.as_ref()
+            .announce(words, gtk4::AccessibleAnnouncementPriority::Medium);
+    }
+}
+
 /// What can have the focus in `root`'s tree, `root` included: a control
 /// that GTK makes of several widgets (an entry, a dropdown) once. A scroller
 /// takes the focus only to scroll, and is not a control.

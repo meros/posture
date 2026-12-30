@@ -95,7 +95,12 @@ pub struct SettingsSection {
     // about 4 000 widgets, kept for the life of the process, for a surface
     // that is open a few minutes a week and on one pane at a time.
     built: RefCell<Vec<(&'static str, Rc<dyn View>)>>,
+    /// Counts the rest of the arrows on a page's name.
+    rest: posture_base_core::spawn::Timeout,
 }
+
+/// How long the arrows rest on a page's name before it opens.
+const REST: std::time::Duration = std::time::Duration::from_millis(200);
 
 impl SettingsSection {
     pub fn new() -> Rc<Self> {
@@ -189,6 +194,7 @@ impl SettingsSection {
             legends: RefCell::default(),
             me: me.clone(),
             built: RefCell::default(),
+            rest: posture_base_core::spawn::Timeout::new(),
         });
         this.wire();
         this.install_marks();
@@ -214,24 +220,23 @@ impl SettingsSection {
 
     fn wire(self: &Rc<Self>) {
         {
+            // The arrows select each page they pass: it opens once they rest
+            // on it, so that what it starts (a search for devices) starts
+            // for the page that was meant. A click and Enter open it at once.
             let weak = Rc::downgrade(self);
-            self.nav.connect_row_selected(move |_, row| {
-                let (Some(this), Some(row)) = (weak.upgrade(), row) else {
-                    return;
-                };
-                if let Some((name, _)) = this.rows.iter().find(|(_, r)| r == row) {
-                    this.ensure_pane(name);
-                    // A pane opens at its top. The scroller is shared, so
-                    // the next pane opened where the last was left, its
-                    // first group out of view. A search hit scrolls to
-                    // its row after this, once the row is laid out.
-                    if this.stack.visible_child_name().as_deref() != Some(*name) {
-                        this.pane_scroller.vadjustment().set_value(0.0);
+            self.nav.connect_row_selected(move |_, _| {
+                let Some(this) = weak.upgrade() else { return };
+                let weak = weak.clone();
+                this.rest.arm(REST, move || {
+                    if let Some(this) = weak.upgrade() {
+                        this.open_selected();
                     }
-                    this.stack.set_visible_child_name(name);
-                    if let Some(pane) = PANES.iter().find(|p| p.name == *name) {
-                        this.title.set_label(pane.title);
-                    }
+                });
+            });
+            let weak = Rc::downgrade(self);
+            self.nav.connect_row_activated(move |_, _| {
+                if let Some(this) = weak.upgrade() {
+                    this.open_selected();
                 }
             });
         }
@@ -320,6 +325,28 @@ impl SettingsSection {
         }
     }
 
+    /// Open the page that is selected in the list.
+    fn open_selected(&self) {
+        self.rest.cancel();
+        let Some(row) = self.nav.selected_row() else {
+            return;
+        };
+        let Some((name, _)) = self.rows.iter().find(|(_, r)| *r == row) else {
+            return;
+        };
+        self.ensure_pane(name);
+        // A pane opens at its top. The scroller is shared, so the next pane
+        // opened where the last was left, its first group out of view. A
+        // search hit scrolls to its row after this, once the row is laid out.
+        if self.stack.visible_child_name().as_deref() != Some(*name) {
+            self.pane_scroller.vadjustment().set_value(0.0);
+        }
+        self.stack.set_visible_child_name(name);
+        if let Some(pane) = PANES.iter().find(|p| p.name == *name) {
+            self.title.set_label(pane.title);
+        }
+    }
+
     /// What a Helm page among the search hits opens (`:wifi` and the rest).
     pub fn set_on_page(&self, f: impl Fn(&str) + 'static) {
         *self.on_page.borrow_mut() = Some(Box::new(f));
@@ -331,6 +358,7 @@ impl SettingsSection {
 
     /// Put the keyboard on the first control of the pane on screen.
     fn focus_pane(&self) {
+        self.open_selected();
         if let Some(page) = self.stack.visible_child() {
             page.child_focus(gtk4::DirectionType::TabForward);
         }
@@ -356,9 +384,10 @@ impl SettingsSection {
     pub fn show(&self, name: &str) {
         if let Some((_, row)) = self.rows.iter().find(|(n, _)| *n == name) {
             self.ensure_pane(name);
-            // Selecting the row drives the stack through its handler, so the
-            // sidebar and the pane cannot disagree.
+            // The selection says which page is on the screen, so the sidebar
+            // and the pane cannot disagree.
             self.nav.select_row(Some(row));
+            self.open_selected();
         } else {
             log::warn!("settings: no pane named {name}");
         }

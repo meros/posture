@@ -233,18 +233,10 @@ pub fn arm_watched(
     };
 
     {
-        let keys = gtk4::EventControllerKey::new();
-        let disarm = disarm.clone();
-        keys.connect_key_pressed(move |c, key, _, _| {
-            if key != gtk4::gdk::Key::Escape {
-                return glib::Propagation::Proceed;
-            }
-            match c.widget().and_then(|w| w.downcast::<gtk4::Button>().ok()) {
-                Some(b) if disarm(&b, false) => glib::Propagation::Stop,
-                _ => glib::Propagation::Proceed,
-            }
+        let (disarm, b) = (disarm.clone(), button.downgrade());
+        super::escape::on(button, move || {
+            b.upgrade().is_some_and(|b| disarm(&b, false))
         });
-        button.add_controller(keys);
     }
 
     button.connect_clicked(move |b| {

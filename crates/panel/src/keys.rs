@@ -138,6 +138,10 @@ impl Keys {
         if cards.phase_ctrl.phase() == Phase::QuakeCurtain && cards.quake.close_list() {
             return;
         }
+        // A menu, a form or a fold first, as in the settings.
+        if posture_ui::ui::escape::close_innermost(cards.surface.window()) {
+            return;
+        }
         let sections = self.sections.upgrade();
         let pager = self.pager.upgrade();
         let entry = self.launcher.upgrade().map(|l| l.entry().clone());

@@ -62,26 +62,24 @@ pub fn button(
     }
     let on_commit = Rc::new(on_commit);
     {
-        let title = title.downgrade();
+        let (title, button) = (title.downgrade(), b.downgrade());
         entry.connect_activate(move |e| {
             editing(false, &title, e);
+            button.upgrade().map(|b| b.grab_focus());
             on_commit(e.text().trim().to_string());
         });
     }
-    let keys = gtk4::EventControllerKey::new();
     {
-        let title = title.downgrade();
-        keys.connect_key_pressed(move |keys, key, _, _| {
-            if key == gtk4::gdk::Key::Escape {
-                if let Some(entry) = keys.widget().and_downcast::<gtk4::Entry>() {
-                    editing(false, &title, &entry);
-                }
-                return gtk4::glib::Propagation::Stop;
-            }
-            gtk4::glib::Propagation::Proceed
+        let (title, button, e) = (title.downgrade(), b.downgrade(), entry.downgrade());
+        ui::escape::on(&entry, move || {
+            let Some(entry) = e.upgrade().filter(WidgetExt::is_visible) else {
+                return false;
+            };
+            editing(false, &title, &entry);
+            button.upgrade().map(|b| b.grab_focus());
+            true
         });
     }
-    entry.add_controller(keys);
     b
 }
 
