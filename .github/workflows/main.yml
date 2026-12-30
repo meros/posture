@@ -12,15 +12,39 @@ on:
 permissions:
   contents: read
 
-# Two at a time, by the last digit of the run's number: each more takes GitHub's computers from the
-# pull requests. In each lane only the newest commit waits, so after quick merges some have no answer.
+# One at a time. A run that has started goes on, so that one always ends, however quickly merges come.
+# Only the newest commit waits behind it: the ones in between have no answer, and dev/live goes by them.
 concurrency:
-  group: >-
-    main-${{ github.ref }}-${{ endsWith(github.run_number, '0') || endsWith(github.run_number, '2')
-    || endsWith(github.run_number, '4') || endsWith(github.run_number, '6') || endsWith(github.run_number, '8') }}
+  group: main-${{ github.ref }}
 
 jobs:
+  # A run that is skipped counts as passed: the commit builds the same as one that passed.
+  needed:
+    name: Is it more than documents?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # To read which runs have passed.
+      actions: read
+    outputs:
+      run: ${{ steps.needed.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 25
+      - id: needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=yes
+          if [[ "$GITHUB_EVENT_NAME" == push ]] && dev/ci-tested.sh before main.yml; then run=no; fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
   package:
+    needs: needed
+    if: needs.needed.outputs.run == 'yes'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -66,8 +90,20 @@ jobs:
           path: ~/crates
           key: crates-${{ hashFiles('flake.lock', 'Cargo.lock') }}-${{ github.sha }}
 
-  soak:
+  # The trials run their machine outside of Nix, to keep the pictures of
+  # a run that failed. The short ones are one job, with the flake's checks.
+  install:
+    name: ${{ matrix.name || matrix.tests }}
     needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tests: autostart-test
+          - tests: wifi-test
+          - tests: install-test pc-test
+            name: install-test, pc-test and the leak soak
+            flake: true
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -80,41 +116,36 @@ jobs:
           path: ~/package
       - &load
         run: dev/ci-store.sh load ~/package/store
-      # All of the flake's checks, so that a new one is never left out.
-      - run: nix flake check --print-build-logs
-
-  # The trials run their machine outside of Nix, to keep the pictures of
-  # a run that failed.
-  install:
-    needs: package
-    strategy:
-      fail-fast: false
-      matrix:
-        test: [install-test, pc-test, autostart-test, wifi-test]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - *checkout
-      - *nix
-      - *fetch
-      - *load
       - name: Install test
+        env:
+          TESTS: ${{ matrix.tests }}
         run: |
-          mkdir -p "$RUNNER_TEMP/trials"
-          driver="$(nix build --no-link --print-out-paths --print-build-logs .#${{ matrix.test }}.driver)"
-          "$driver/bin/nixos-test-driver" --output_directory "$RUNNER_TEMP/trials"
+          failed=0
+          read -ra tests <<<"$TESTS"
+          for test in "${tests[@]}"; do
+            mkdir -p "$RUNNER_TEMP/trials/$test"
+            { driver="$(nix build --no-link --print-out-paths --print-build-logs ".#$test.driver")" \
+              && "$driver/bin/nixos-test-driver" --output_directory "$RUNNER_TEMP/trials/$test"; } \
+              || { echo "::error::$test failed"; failed=1; }
+          done
+          exit "$failed"
+      # All of the flake's checks, so that a new one is never left out.
+      - if: ${{ !cancelled() && matrix.flake }}
+        run: nix flake check --print-build-logs
       - &pictures
         name: Pictures of each step
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: trials-${{ github.job }}${{ matrix.test && '-' }}${{ matrix.test }}
+          name: trials-${{ github.job }}${{ matrix.tests && '-' }}${{ matrix.tests }}
           path: ${{ runner.temp }}/trials
           if-no-files-found: ignore
           retention-days: 7
 
   # With the newest Poise, which is built beside our package.
   poise:
+    needs: needed
+    if: needs.needed.outputs.run == 'yes'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -183,7 +214,7 @@ jobs:
   caches:
     name: Old caches go
     needs: [package, poise]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    if: ${{ !cancelled() && needs.package.result != 'skipped' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The only job that may write anything. It builds nothing and runs nothing but the script.
