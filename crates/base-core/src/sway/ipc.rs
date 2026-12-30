@@ -19,6 +19,7 @@ use swayipc::Connection;
 
 use crate::clients::ClientWindow;
 use crate::service::{Changes, Observed};
+use crate::sway::put_away::{self, PutAway};
 
 mod ask;
 mod bindings;
@@ -111,6 +112,9 @@ pub struct SwayService {
     /// model, so a title that changes does not wake the observers of
     /// [`SwayState`], which deliberately ignore titles.
     clients: Rc<Observed<Vec<ClientWindow>>>,
+    /// The scratchpad's windows, each in the place it had. A model of its
+    /// own for the reason `clients` is one.
+    put_away: Rc<Observed<Vec<PutAway>>>,
     /// [`windows_signature`] of the last snapshot.
     windows: Cell<u64>,
     on_windows: Changes,
@@ -121,6 +125,7 @@ impl SwayService {
         let service = Rc::new(Self {
             state: Rc::new(Observed::new(SwayState::default())),
             clients: Rc::new(Observed::new(Vec::new())),
+            put_away: Rc::new(Observed::new(Vec::new())),
             windows: Cell::new(0),
             on_windows: Changes::new(),
         });
@@ -129,10 +134,13 @@ impl SwayService {
         crate::spawn::spawn_thread("sway-ipc", move || run(tx));
 
         let for_events = service.clone();
-        service
-            .state
-            .follow_with(rx, move |state, (snapshot, windows, clients)| {
+        service.state.follow_with(
+            rx,
+            move |state, (snapshot, windows, clients, scratchpad)| {
                 for_events.clients.set_if_changed(clients);
+                let next =
+                    (for_events.put_away).with(|before| put_away::in_order(before, scratchpad));
+                for_events.put_away.set_if_changed(next);
                 // Window events fire per keystroke in some terminals (title
                 // changes) without altering this model; dropping no-op
                 // snapshots keeps observers from re-rendering.
@@ -141,7 +149,8 @@ impl SwayService {
                 if changed || moved {
                     for_events.on_windows.fire();
                 }
-            });
+            },
+        );
         service
     }
 
@@ -151,9 +160,15 @@ impl SwayService {
         Rc::new(Self {
             state: Rc::new(Observed::new(state)),
             clients: Rc::new(Observed::new(Vec::new())),
+            put_away: Rc::new(Observed::new(Vec::new())),
             windows: Cell::new(0),
             on_windows: Changes::new(),
         })
+    }
+
+    /// Put `windows` in the scratchpad of a [`Self::fixture`].
+    pub fn set_put_away(&self, windows: Vec<PutAway>) {
+        self.put_away.set_if_changed(windows);
     }
 
     /// Changes to [`SwayState`].
@@ -170,6 +185,18 @@ impl SwayService {
     /// The messaging clients' windows, from the last snapshot.
     pub fn client_windows(&self) -> Vec<ClientWindow> {
         self.clients.with(Clone::clone)
+    }
+
+    /// Fires when a window comes into the scratchpad or leaves it, is shown
+    /// or hidden, asks for attention, or changes its title there.
+    pub fn put_away_changes(&self) -> &Changes {
+        self.put_away.changes()
+    }
+
+    /// The scratchpad's windows, from the last snapshot. One keeps its place
+    /// for as long as it is there.
+    pub fn put_away(&self) -> Vec<PutAway> {
+        self.put_away.with(Clone::clone)
     }
 
     /// Read the tree again although nothing in it moved, for a list of

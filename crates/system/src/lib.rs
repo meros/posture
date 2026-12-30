@@ -10,6 +10,7 @@
 //! IPC, workspace naming and tree searches live in
 //! `posture_base_core::sway`, because the services read it too.
 
+pub mod apps;
 pub mod autostart;
 pub mod battery;
 pub mod brightness;

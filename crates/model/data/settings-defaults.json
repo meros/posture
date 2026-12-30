@@ -42,6 +42,7 @@
     "media": true,
     "tray": true,
     "messages": true,
+    "scratchpad": true,
     "battery": true,
     "presence": true,
     "look_mode": true

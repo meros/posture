@@ -400,6 +400,7 @@ fn describe(command: &str) -> (Section, String, Option<&'static str>) {
         ["move", "scratchpad"] => (Section::Windows, "Move to scratchpad".into(), None),
 
         // ── Apps ──
+        ["posture-scratchpad", ..] => (Section::Windows, "Windows put away".into(), None),
         ["posture-label", ..] => (Section::Workspaces, "Name workspace".into(), None),
         ["posture-launcher", ..] => (Section::Apps, "Launcher".into(), None),
         ["poise_workspace_switcher", "next"] => {

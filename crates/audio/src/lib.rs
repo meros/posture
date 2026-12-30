@@ -168,6 +168,17 @@ pub struct Stream {
     pub recording: bool,
     /// `application.icon_name`, for the mixer row's icon.
     pub icon: Option<String>,
+    /// `application.process.id`.
+    pub pid: Option<i32>,
+    /// The application has it paused (corked): it is open and silent.
+    pub paused: bool,
+}
+
+impl Stream {
+    /// Whether something can be heard from it.
+    pub fn is_heard(&self) -> bool {
+        !(self.recording || self.paused || self.volume.muted)
+    }
 }
 
 /// Everything the panel and the bar read.

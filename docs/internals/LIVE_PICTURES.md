@@ -1,6 +1,6 @@
 # Live pictures
 
-Pins, the bar's peek, the Helm's window results, the Displays page and the share chooser show windows
+Pins, the bar's peek, the windows that are put away, the Helm's window results, the Displays page and the share chooser show windows
 and screens live. This page explains where the pictures come from and how they stay cheap. `Super+Tab` is
 not part of it: that is Poise's own switcher, which draws the real windows.
 
@@ -11,8 +11,8 @@ Everywhere else Posture captures it.
 
 A compositor with the `poise_window_view_v1` protocol draws the window itself, in the place the
 widget gives it (`posture_ui::window_view`). There is no capture, no scaling and no repaint: a pin
-that stands still sends nothing while its video plays. Pins, the bar's peek, the pins popover and the
-share menu use this for windows. `Live::draw_by_compositor` is the one switch between the two ways.
+that stands still sends nothing while its video plays. Pins, the bar's peeks, the pins popover, the
+card of put-away windows and the share menu use this for windows. `Live::draw_by_compositor` is the one switch between the two ways.
 
 Where Poise has the feature `pins`, it goes one step further and the
 [pins are its own](https://github.com/meros/poise/blob/main/docs/PINS.md). Posture then has no surface

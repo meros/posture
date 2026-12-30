@@ -462,7 +462,7 @@ API has three shapes:
 | `field` | `field(label, &input)`, `text_area`, `dropdown`, `auth_input` | `entry::adopt(&e, FieldSize)`, `dropdown::adopt`, `set_field_state` |
 | `menu`, `popover` | `menu`, `menu_item`, `popover(&child, position)` | |
 | `progress` | `progress(fraction)` | `progress::adopt`, `set_progress_status` |
-| `bar` | `segmented`, `bar_divider`, `dot`, `mark`, `rail` | `segment::adopt`, `hazard::adopt`, `mark::adopt`, `meter::adopt`, `set_category`, `set_selection` |
+| `bar` | `segmented`, `bar_divider`, `dot`, `mark`, `window_mark(&face)`, `window_tile`, `rail` | `segment::adopt`, `hazard::adopt`, `mark::adopt`, `meter::adopt`, `WindowMark::set(on_screen, Corner)`, `set_category`, `set_selection` |
 | `media` | `thumb`, `icon_well`, `pick_thumb`, `swatch` | `thumb::adopt`, `choice_grid::adopt`, `placeholder::adopt`, `lifted::adopt` |
 | `face`, `avatar` | `face_pill(size)`, `avatar(..)` | `set_face_state`, `set_avatar_active` |
 | `motion` | `revealer(transition, motion)`, `page_stack(transition, motion)` | `set_breathing`, `shake`, `highlight` |

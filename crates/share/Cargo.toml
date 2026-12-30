@@ -10,6 +10,7 @@ posture-devices.workspace = true
 posture-ui.workspace = true
 posture-jump.workspace = true
 posture-screenshot.workspace = true
+posture-system.workspace = true
 gtk4.workspace = true
 glib.workspace = true
 gio.workspace = true

@@ -6445,6 +6445,10 @@ rec {
             packageId = "posture-screenshot";
           }
           {
+            name = "posture-system";
+            packageId = "posture-system";
+          }
+          {
             name = "posture-ui";
             packageId = "posture-ui";
           }
@@ -6521,6 +6525,10 @@ rec {
             name = "futures-util";
             packageId = "futures-util";
             usesDefaultFeatures = false;
+          }
+          {
+            name = "gio";
+            packageId = "gio";
           }
           {
             name = "glib";

@@ -878,6 +878,8 @@ mod tests {
             },
             recording: false,
             icon: None,
+            pid: None,
+            paused: false,
         }
     }
 

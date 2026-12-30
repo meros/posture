@@ -128,6 +128,8 @@ pub(super) fn read(mainloop: &mut Mainloop, context: &Context) -> Result<AudioSt
                 },
                 recording: false,
                 icon: info.proplist.get_str("application.icon_name"),
+                pid: process(&info.proplist),
+                paused: info.corked,
             }),
             ListResult::End | ListResult::Error => flag.set(true),
         });
@@ -162,6 +164,8 @@ pub(super) fn read(mainloop: &mut Mainloop, context: &Context) -> Result<AudioSt
                     },
                     recording: true,
                     icon: info.proplist.get_str("application.icon_name"),
+                    pid: process(&info.proplist),
+                    paused: info.corked,
                 });
             }
             ListResult::End | ListResult::Error => flag.set(true),
@@ -268,4 +272,11 @@ pub(super) fn device(n: &NodeInfo, default: &str, input: bool) -> Device {
 pub(crate) fn to_level(volumes: &ChannelVolumes) -> f64 {
     let max = volumes.max().0;
     f64::from(max) / f64::from(Volume::NORMAL.0)
+}
+
+fn process(proplist: &pulse::proplist::Proplist) -> Option<i32> {
+    (proplist.get_str("application.process.id")?)
+        .trim()
+        .parse()
+        .ok()
 }

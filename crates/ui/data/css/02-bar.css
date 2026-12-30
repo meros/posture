@@ -32,6 +32,26 @@
     padding: 0 var(--space-3);
 }
 
+/* The windows that are put away (crates/bar/src/shelf.rs): no width while
+   there are none. The strip before it carries the gap. */
+.bar-shelf {
+    margin: var(--space-2) var(--space-2) var(--space-2) 0;
+}
+
+button.bar-shelf-sign {
+    padding: 0;
+    min-width: 24px;
+}
+
+.bar-shelf-more {
+    padding: 0 var(--space-2);
+}
+
+/* The heading stands over the tiles' content, not over their edge. */
+.bar-shelf-head {
+    padding: 0 var(--space-3);
+}
+
 /* ── Center: the decision slot (crates/bar/src/decision.rs) ── */
 .bar-decision {
     margin: var(--space-2);

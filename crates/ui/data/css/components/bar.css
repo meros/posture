@@ -3,9 +3,10 @@
 
    The bar's pieces: the categorical tones, geometric dots, the receded
    group, the meter, the segmented tray and its floating segments, inset
-   dividers, marks, hazard capsules and the rail.
+   dividers, marks, windows as marks and as tiles, hazard capsules and the
+   rail.
 
-   owns: ui-cat-1 ui-cat-2 ui-cat-3 ui-cat-4 ui-cat-5 ui-cat-6 ui-dot ui-bar-divider ui-hazard ui-receded ui-meter ui-segmented ui-segment ui-mark ui-rail
+   owns: ui-cat-1 ui-cat-2 ui-cat-3 ui-cat-4 ui-cat-5 ui-cat-6 ui-dot ui-bar-divider ui-hazard ui-receded ui-meter ui-segmented ui-segment ui-mark ui-window-mark ui-window-mark-face ui-window-mark-line ui-window-mark-corner ui-window-tile ui-window-tile-actions ui-rail
    ══════════════════════════════════════════════════════════════════════ */
 
 /* Categorical tones: identity only (§3.2), never state. */
@@ -279,6 +280,91 @@ button.ui-mark.danger:hover,
 button.ui-mark.danger:active {
     background-color: var(--danger-bg);
     color: var(--on-status);
+}
+
+/* ── Window mark: a window that comes and goes ──
+   Out of sight the icon steps back; on screen it is whole, with a line under
+   it. The line and the corner are shapes, so both states read without
+   colour. The step is smaller than .ui-receded: a dark icon still has to be
+   told from the glass it lies on. */
+
+button.ui-window-mark {
+    padding: 0;
+    min-width: 24px;
+}
+
+.ui-window-mark-face {
+    opacity: 0.74;
+    transition: opacity var(--motion-state);
+}
+
+.ui-window-mark.on-screen .ui-window-mark-face,
+.ui-window-mark.danger .ui-window-mark-face,
+.ui-window-mark:hover .ui-window-mark-face {
+    opacity: 1;
+}
+
+.ui-window-mark-line {
+    min-width: 0;
+    min-height: 2px;
+    border-radius: var(--radius-pill);
+    background-color: transparent;
+    transition: min-width var(--motion-state),
+                background-color var(--motion-state);
+}
+
+.ui-window-mark.on-screen .ui-window-mark-line {
+    min-width: 12px;
+    background-color: var(--fg);
+}
+
+.ui-window-mark.danger .ui-window-mark-line {
+    background-color: var(--on-status);
+}
+
+.ui-window-mark.danger:not(.on-screen) .ui-window-mark-line {
+    background-color: transparent;
+}
+
+.ui-window-mark-corner {
+    min-width: 11px;
+    min-height: 11px;
+    border-radius: var(--radius-pill);
+    background-color: var(--fg);
+    color: var(--surface-raised);
+}
+
+.ui-window-mark.danger .ui-window-mark-corner {
+    min-width: 7px;
+    min-height: 7px;
+    background-color: var(--on-status);
+    box-shadow: 0 0 0 1px var(--danger-bg);
+}
+
+/* ── Window tile: a window to pick out of several ── */
+
+.ui-window-tile {
+    padding: var(--space-3);
+    border-radius: var(--radius-tile);
+    background-color: transparent;
+    transition: background-color var(--motion-state);
+}
+
+.ui-window-tile.selected {
+    background-color: var(--fill-2);
+}
+
+.ui-window-tile:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
+.ui-window-tile-actions {
+    opacity: 0;
+}
+
+.ui-window-tile.selected .ui-window-tile-actions {
+    opacity: 1;
 }
 
 /* A sender's identity as a thin pill down a card's leading edge. Inset

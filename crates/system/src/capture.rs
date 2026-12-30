@@ -84,6 +84,15 @@ impl CaptureService {
         service
     }
 
+    /// A service that says `state` and asks nobody, for a test.
+    pub fn fixture(state: CaptureState) -> Rc<Self> {
+        Rc::new(Self {
+            state: Rc::new(Observed::new(state)),
+            gate: RefCell::new(None),
+            _locked: RefCell::new(None),
+        })
+    }
+
     /// Run the monitor exactly while the session is unlocked.
     fn follow_lock(&self) {
         let locked = posture_base_core::locked::is_locked();

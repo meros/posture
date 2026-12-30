@@ -311,6 +311,8 @@ fn the_microphone_indicator_follows_the_recorder_list() {
         volume: VolumeState::default(),
         recording: true,
         icon: None,
+        pid: None,
+        paused: false,
     });
     assert!(state.microphone_in_use());
     assert_eq!(state.recorder_names(), vec!["Google Chrome"]);
@@ -325,6 +327,8 @@ fn one_application_recording_twice_is_named_once() {
         volume: VolumeState::default(),
         recording: true,
         icon: None,
+        pid: None,
+        paused: false,
     };
     let state = AudioState {
         recorders: vec![stream("Chrome", 1), stream("Chrome", 2), stream("Zoom", 3)],

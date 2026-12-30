@@ -70,6 +70,9 @@ fn every_block_is_freed_with_its_last_handle() {
                 posture_tokens::motion::EXPAND,
             ),
         );
+        let WindowMark { button, .. } = window_mark(&gtk4::Image::new());
+        assert_freed("window_mark", button);
+        assert_freed("window_tile", window_tile());
         assert_freed("dropdown", dropdown(&["a", "b"]));
         assert_freed("switch", switch());
         assert_freed("reset_button", reset_button("Name", "Put it back"));

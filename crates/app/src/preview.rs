@@ -648,6 +648,8 @@ mod fixtures {
             volume: vol(volume, muted),
             recording: false,
             icon: Some(icon.into()),
+            pid: None,
+            paused: false,
         }
     }
 
