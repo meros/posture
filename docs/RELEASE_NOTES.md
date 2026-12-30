@@ -79,7 +79,8 @@ Tested together with Poise 0.10.0.
   the real one before it sends your password.
 - **Apps that open at login**: An app's own "open at login" switch works. Posture asks once, and
   [opens them from your next login](INSTALL.md#apps-that-open-at-login).
-- **On Poise**: Glass, transitions, and live pictures drawn by the compositor.
+- **On Poise**: Glass, transitions, and live pictures drawn by the compositor. The titles of tabs stay
+  readable when the battery saver turns a light desktop dark.
 - **Reports**: Crash and problem reports stay on your computer. Their logs do not name your computer,
   your networks or who wrote to you.
 - **Copy as Nix**: Rounds your place to whole degrees, and says when the serial numbers of your screens

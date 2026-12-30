@@ -16,7 +16,7 @@
 //! set. (An idle-priority completion on the main loop, the first design,
 //! starved for the whole fade while the frames kept the loop busy.)
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
@@ -30,56 +30,119 @@ use posture_tokens::{Rgb, tint};
 /// one `page`, on a theme switch only.
 const STEP: Duration = Duration::from_millis(8);
 
-/// A fade, as the thread plays it and the main thread remembers it.
+/// What the compositor is to come to, whole: the thread works out what to say
+/// for it, so a goal that replaces another one never loses a part of it.
 #[derive(Clone)]
-struct Walk {
+struct Goal {
     system: System,
+    /// There is glass behind Posture's cards. Without it they are opaque, and
+    /// what stands on glass that the compositor draws itself, the tab strip
+    /// first, still follows the look: its titles do.
+    cards: bool,
+    /// Something else may have turned the glass on or off (a config, a
+    /// process before this one): say it even if this one has not moved it.
+    again: bool,
     from: Tuning,
     to: Tuning,
     start: Instant,
     span: Duration,
+    /// When the glass behind cards goes, without `cards`: once they are
+    /// opaque. They fade to that over `page`, and see-through cards with
+    /// nothing behind them would show the windows under them.
+    off: Instant,
 }
 
-impl Walk {
-    fn progress(&self, now: Instant) -> f64 {
-        now.saturating_duration_since(self.start).as_secs_f64() / self.span.as_secs_f64()
+impl Goal {
+    /// The goal `to`, coming from where `before` has got to, over `span` when
+    /// there is something to fade from.
+    fn after(
+        before: Option<&Goal>,
+        system: &System,
+        to: Tuning,
+        cards: bool,
+        (now, span, page): (Instant, Duration, Duration),
+    ) -> Goal {
+        let from = before.map_or_else(|| to.clone(), |b| b.at(now));
+        let off = match before {
+            Some(b) if !b.cards => b.off,
+            _ => now + page,
+        };
+        Goal {
+            system: system.clone(),
+            cards,
+            again: false,
+            span: if from == to { Duration::ZERO } else { span },
+            from,
+            to,
+            start: now,
+            off,
+        }
+    }
+
+    fn walked(&self, now: Instant) -> bool {
+        now >= self.start + self.span
     }
 
     /// Where the glass is at `now`.
     fn at(&self, now: Instant) -> Tuning {
-        let t = self.progress(now);
-        if t >= 1.0 {
-            self.to.clone()
+        if self.walked(now) {
+            return self.to.clone();
+        }
+        let t = now.saturating_duration_since(self.start).as_secs_f64() / self.span.as_secs_f64();
+        between(&self.from, &self.to, crate::anim::standard(t))
+    }
+}
+
+/// The thread's side: what it last said about the switch.
+#[derive(Default)]
+struct Pusher {
+    cards: Option<bool>,
+}
+
+impl Pusher {
+    /// The message for `goal` at `now`, and how long until the next one.
+    fn step(&mut self, goal: &Goal, now: Instant) -> (String, Option<Duration>) {
+        let glass = goal.at(now);
+        let mut say = Vec::new();
+        let mut next = (!goal.walked(now)).then_some(STEP);
+        if goal.cards {
+            // In the message of the material, so the old one never shows.
+            if self.cards.replace(true) != Some(true) {
+                say.push(goal.system.switch_command(true));
+            }
+            say.push(goal.system.command(&glass));
         } else {
-            between(&self.from, &self.to, crate::anim::standard(t))
+            say.push(goal.system.drawn_by_compositor(&glass));
+            if now >= goal.off {
+                if self.cards.replace(false) != Some(false) {
+                    say.push(goal.system.switch_command(false));
+                }
+            } else {
+                next = next.or(Some(goal.off - now));
+            }
+        }
+        say.retain(|c| !c.is_empty());
+        (say.join("; "), next)
+    }
+
+    /// Before the first step of `goal`.
+    fn take(&mut self, goal: &Goal) {
+        if goal.again {
+            self.cards = None;
         }
     }
 }
 
-enum Msg {
-    /// The glass of Poise's own cards alone.
-    Part(Box<(System, Tuning)>),
-    /// Turn the glass on, then send the material.
-    On(Box<System>),
-    /// Turn it off after this long.
-    Off(Box<(System, Duration)>),
-    Now(Box<(System, Tuning)>),
-    Fade(Box<Walk>),
-}
-
 thread_local! {
     /// What the compositor has, or is walking to: the start of the next fade.
-    static LAST: RefCell<Option<Tuning>> = const { RefCell::new(None) };
-    static WALK: RefCell<Option<Walk>> = const { RefCell::new(None) };
-    /// The glass is off ([`off`]): a push is remembered and not sent.
-    static OFF: Cell<bool> = const { Cell::new(false) };
+    static GOAL: RefCell<Option<Goal>> = const { RefCell::new(None) };
 }
 
 /// The one thread that talks to sway about the material.
-fn worker() -> &'static Sender<Msg> {
-    static TX: OnceLock<Sender<Msg>> = OnceLock::new();
+fn worker() -> &'static Sender<Goal> {
+    static TX: OnceLock<Sender<Goal>> = OnceLock::new();
     TX.get_or_init(|| {
-        let (tx, rx) = channel::<Msg>();
+        let (tx, rx) = channel::<Goal>();
         if let Err(e) = std::thread::Builder::new()
             .name("glass-push".into())
             .spawn(move || serve(&rx))
@@ -88,10 +151,6 @@ fn worker() -> &'static Sender<Msg> {
         }
         tx
     })
-}
-
-fn run(system: &System, tuning: &Tuning) {
-    say(&system.command(tuning));
 }
 
 fn say(cmd: &str) {
@@ -103,120 +162,65 @@ fn say(cmd: &str) {
     }
 }
 
-/// The thread's loop: the newest message wins, a fade steps until it ends or
-/// a newer message replaces it.
-fn serve(rx: &Receiver<Msg>) {
+/// The thread's loop: the newest goal wins, and one steps until it is there
+/// or a newer one replaces it.
+fn serve(rx: &Receiver<Goal>) {
+    let mut pusher = Pusher::default();
     let mut next = rx.recv().ok();
-    while let Some(msg) = next.take() {
-        let mut msg = msg;
+    while let Some(mut goal) = next.take() {
         while let Ok(newer) = rx.try_recv() {
-            // The switch is not a material: a newer push does not replace it.
-            if let Msg::On(system) = &msg {
-                say(&system.switch_command(true));
-            }
-            msg = newer;
+            let again = goal.again;
+            goal = newer;
+            goal.again |= again;
         }
-        match msg {
-            Msg::On(system) => say(&system.switch_command(true)),
-            Msg::Off(off) => match rx.recv_timeout(off.1) {
-                Ok(newer) => next = Some(newer),
-                Err(RecvTimeoutError::Timeout) => say(&off.0.switch_command(false)),
+        pusher.take(&goal);
+        next = loop {
+            let now = Instant::now();
+            let (cmd, wait) = pusher.step(&goal, now);
+            say(&cmd);
+            let Some(wait) = wait else {
+                break rx.recv().ok();
+            };
+            match rx.recv_timeout(wait.saturating_sub(now.elapsed())) {
+                Ok(newer) => break Some(newer),
+                Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
-            },
-            Msg::Part(glass) => say(&glass.0.part(&glass.1).unwrap_or_default()),
-            Msg::Now(glass) => run(&glass.0, &glass.1),
-            Msg::Fade(walk) => loop {
-                let now = Instant::now();
-                run(&walk.system, &walk.at(now));
-                if walk.progress(now) >= 1.0 {
-                    break;
-                }
-                match rx.recv_timeout(STEP.saturating_sub(now.elapsed())) {
-                    Ok(newer) => {
-                        next = Some(newer);
-                        break;
-                    }
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => return,
-                }
-            },
-        }
-        if next.is_none() {
-            next = rx.recv().ok();
-        }
+            }
+        };
     }
 }
 
-/// The compositor already has `tuning` (the sway config put it there), so a
-/// later fade can start from it. Only the glass of the cards that Poise draws
-/// is sent: no config knows of it.
-pub fn assume(system: &System, tuning: Tuning) {
-    LAST.with(|l| *l.borrow_mut() = Some(tuning.clone()));
-    let _ = worker().send(Msg::Part(Box::new((system.clone(), tuning))));
+/// Bring the compositor to `to`, with glass behind the cards or without:
+/// over `page` with `fade`, unless motion is off or this is the first push
+/// of the process, and at once otherwise. `again`: see [`Goal::again`].
+pub fn show(system: &System, to: Tuning, cards: bool, fade: bool, again: bool) {
+    let page = Duration::from_secs_f64(crate::anim::ms(posture_tokens::motion::PAGE) / 1000.0);
+    let span = if fade { page } else { Duration::ZERO };
+    let goal = GOAL.with(|g| {
+        let mut g = g.borrow_mut();
+        let times = (Instant::now(), span, page);
+        let mut goal = Goal::after(g.as_ref(), system, to, cards, times);
+        *g = Some(goal.clone());
+        goal.again = again;
+        goal
+    });
+    let _ = worker().send(goal);
 }
 
-/// Turn the glass off, once the cards in front of it are opaque: they fade
-/// to that over `page`, and see-through cards with nothing behind them would
-/// show the windows under them. Sent every time, since a config reload turns
-/// the glass on again.
-pub fn off(system: &System) {
-    OFF.with(|o| o.set(true));
-    WALK.with(|w| w.borrow_mut().take());
-    let wait = Duration::from_secs_f64(crate::anim::ms(posture_tokens::motion::PAGE) / 1000.0);
-    let _ = worker().send(Msg::Off(Box::new((system.clone(), wait))));
-}
-
-/// Turn the glass on again if [`off`] turned it off. With `anyway` also if
-/// this process did not: an earlier one may have, and died before it could
-/// take it back.
-pub fn on(system: &System, anyway: bool) {
-    if OFF.with(|o| o.replace(false)) || anyway {
-        let _ = worker().send(Msg::On(Box::new(system.clone())));
-    }
+/// Whether there is glass behind the cards, as last asked for.
+fn cards() -> bool {
+    GOAL.with(|g| g.borrow().as_ref().is_none_or(|g| g.cards))
 }
 
 /// Push `tuning` now, stopping any fade: a live edit in the Glass pane, a
-/// reset, the startup replay.
+/// reset. Without glass behind the cards, only to what the compositor draws.
 pub fn direct(system: &System, tuning: &Tuning) {
-    WALK.with(|w| w.borrow_mut().take());
-    LAST.with(|l| *l.borrow_mut() = Some(tuning.clone()));
-    if OFF.with(Cell::get) {
-        return;
-    }
-    let _ = worker().send(Msg::Now(Box::new((system.clone(), tuning.clone()))));
+    show(system, tuning.clone(), cards(), false, false);
 }
 
-/// Fade from where the glass is to `to` over `page`, or push it at once
-/// when there is nothing to fade from or motion is off.
+/// Fade from where the glass is to `to`.
 pub fn send(system: &System, to: Tuning) {
-    if OFF.with(Cell::get) {
-        LAST.with(|l| *l.borrow_mut() = Some(to));
-        return;
-    }
-    let now = Instant::now();
-    // A fade still running starts the next one from where it has got to.
-    let from = WALK
-        .with(|w| w.borrow_mut().take())
-        .map(|w| w.at(now))
-        .or_else(|| LAST.with(|l| l.borrow().clone()));
-    let ms = crate::anim::ms(posture_tokens::motion::PAGE);
-    LAST.with(|l| *l.borrow_mut() = Some(to.clone()));
-    match from.filter(|f| *f != to && ms > 1.0) {
-        Some(from) => {
-            let walk = Walk {
-                system: system.clone(),
-                from,
-                to,
-                start: now,
-                span: Duration::from_secs_f64(ms / 1000.0),
-            };
-            WALK.with(|w| *w.borrow_mut() = Some(walk.clone()));
-            let _ = worker().send(Msg::Fade(Box::new(walk)));
-        }
-        None => {
-            let _ = worker().send(Msg::Now(Box::new((system.clone(), to))));
-        }
-    }
+    show(system, to, cards(), true, false);
 }
 
 /// The fill a material shows, sentinels resolved: `none` and a negative
@@ -322,6 +326,54 @@ fn between_materials(
     m.set_fill_rgb(Some((c.0, c.1, c.2)));
     m.fill_alpha = n(aa, ab);
     out
+}
+
+/// A process that shows one look after another, on a clock of its own, for
+/// the law in `theme::law`: the messages the thread would send.
+#[cfg(test)]
+pub(crate) struct Played {
+    goal: Option<Goal>,
+    pusher: Pusher,
+    now: Instant,
+}
+
+#[cfg(test)]
+impl Played {
+    pub(crate) fn new() -> Played {
+        Played {
+            goal: None,
+            pusher: Pusher::default(),
+            now: Instant::now(),
+        }
+    }
+
+    /// [`show`], and what it sends within `part` of `page`: all of it from 1.
+    pub(crate) fn show(
+        &mut self,
+        system: &System,
+        to: Tuning,
+        (cards, again): (bool, bool),
+        page: Duration,
+        part: f64,
+    ) -> Vec<String> {
+        let times = (self.now, page, page);
+        let mut goal = Goal::after(self.goal.as_ref(), system, to, cards, times);
+        self.goal = Some(goal.clone());
+        goal.again = again;
+        self.pusher.take(&goal);
+        let end = self.now + page.mul_f64(part);
+        let mut sent = Vec::new();
+        loop {
+            let (cmd, wait) = self.pusher.step(&goal, self.now);
+            sent.push(cmd);
+            if wait.is_none() || self.now >= end {
+                self.now = end;
+                return sent;
+            }
+            // One step on the way: what is between is `between`'s to test.
+            self.now = (self.now + page / 2).min(end);
+        }
+    }
 }
 
 #[cfg(test)]

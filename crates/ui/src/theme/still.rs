@@ -15,15 +15,15 @@ use posture_base_core::sway::ipc::OrderedQueue;
 use posture_tokens::Inputs;
 
 /// What Poise calls the promise to understand it.
-const FEATURE: &str = "reduced_motion";
+pub(super) const FEATURE: &str = "reduced_motion";
 
 /// What the compositor heard last.
 #[derive(Default)]
-struct Told(Cell<Option<bool>>);
+pub(super) struct Told(Cell<Option<bool>>);
 
 impl Told {
     /// What to send so that it knows whether the shell stands still, if it does not yet.
-    fn next(&self, features: &Features, still: bool) -> Option<&'static str> {
+    pub(super) fn next(&self, features: &Features, still: bool) -> Option<&'static str> {
         if !features.has(FEATURE) || self.0.replace(Some(still)) == Some(still) {
             return None;
         }
@@ -42,7 +42,7 @@ thread_local! {
 }
 
 /// Whether nothing moves with `inputs`, while GTK's own switch says `gtk`.
-fn stands_still(inputs: Inputs, gtk: bool) -> bool {
+pub(super) fn stands_still(inputs: Inputs, gtk: bool) -> bool {
     inputs.motion == 0 || !gtk
 }
 

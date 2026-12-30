@@ -134,7 +134,7 @@ continuous slide.
 `crates/ambient/src/saver.rs` decides from the section and the battery whether it saves now, and tells
 the parts. It writes no other setting. Dark mode, stopped animations and opaque cards are a layer in
 the theme's inputs (`theme::set_saver`), so every process gets them with the theme. Opaque cards also
-turn the compositor's glass off (`glass_fade::off`). The wallpaper service observes `saver::saving`.
+turn off the glass behind the cards (`glass_fade::show`); the tab strip follows the look all the same. The wallpaper service observes `saver::saving`.
 
 The brightness and the power profile belong to the computer, so `saver/levels.rs` keeps what they were
 in a file under `$XDG_STATE_HOME/posture` until it has put them back. It puts back only what it set, and
