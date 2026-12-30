@@ -3,7 +3,8 @@
 use posture_settings_kit::search::Choice;
 
 use super::format::{
-    format_open_windows_warning, format_store_badge, is_compact_segmented, parse_color, rgb_to_hsl,
+    format_open_windows_warning, format_store_badge, format_window_chip, is_compact_segmented,
+    parse_color, rgb_to_hsl,
 };
 use super::glide::moved_enough;
 
@@ -13,6 +14,23 @@ fn pointer_slop_blocks_resting_and_sub_2px_wobble() {
     assert!(!moved_enough((100.0, 200.0), (101.0, 201.0))); // sqrt(2) < 2.0
     assert!(!moved_enough((100.0, 200.0), (102.0, 200.0))); // == 2.0
     assert!(moved_enough((100.0, 200.0), (102.1, 200.0))); // > 2.0
+}
+
+#[test]
+fn a_window_chip_says_where_the_window_is() {
+    let chip = |place: &str| {
+        format_window_chip(&posture_launcher::elephant::SearchResult {
+            identifier: "7 t7".into(),
+            text: "Go to Notes".into(),
+            subtext: format!("Editor · {place}"),
+            icon: String::new(),
+            provider: posture_launcher::WINDOW_PROVIDER.into(),
+            score: 0,
+            actions: Vec::new(),
+        })
+    };
+    assert_eq!(chip("open on workspace 2"), "WS 2 · Notes");
+    assert_eq!(chip("put away"), "Put away · Notes");
 }
 
 #[test]

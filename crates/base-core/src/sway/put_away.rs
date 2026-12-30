@@ -17,6 +17,9 @@ use swayipc::{Node, NodeType, ScratchpadState};
 
 use super::ipc::WorkspaceInfo;
 
+/// The compositor's own name for the workspace that holds the hidden ones.
+pub const WORKSPACE: &str = "__i3_scratch";
+
 /// One window of the scratchpad, or one container of several that were put
 /// away together.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,7 +140,7 @@ pub(super) fn read(root: &Node, workspaces: &[WorkspaceInfo]) -> Vec<PutAway> {
                 continue;
             }
             let name = ws.name.as_deref().unwrap_or_default();
-            let hidden = name == "__i3_scratch";
+            let hidden = name == WORKSPACE;
             let shows = workspaces.iter().any(|w| w.visible && w.name == name);
             for (at, node) in ws.floating_nodes.iter().enumerate() {
                 let member = !matches!(node.scratchpad_state, None | Some(ScratchpadState::None));

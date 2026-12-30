@@ -24,6 +24,7 @@
 
 use std::ops::ControlFlow;
 
+use posture_base_core::sway::put_away;
 use swayipc::{Node, NodeLayout, NodeType};
 
 /// A workspace's visible windows, relative to the top-left of their bounding
@@ -170,10 +171,21 @@ pub fn window_at(tree: &Node, output: &str, rect: (f64, f64, f64, f64)) -> Optio
 /// holding it and its title. The scratchpad's are left out; they are not on
 /// a workspace anyone can see.
 pub fn all_windows(tree: &Node) -> Vec<(Window, String, String)> {
+    windows_where(tree, |ws| !ws.starts_with("__"))
+}
+
+/// The windows that are out of sight in the scratchpad, as [`all_windows`]
+/// gives the others. The workspace is [`put_away::WORKSPACE`]. One that is
+/// shown from the scratchpad is on a workspace, and in [`all_windows`].
+pub fn put_away_windows(tree: &Node) -> Vec<(Window, String, String)> {
+    windows_where(tree, |ws| ws == put_away::WORKSPACE)
+}
+
+fn windows_where(tree: &Node, wanted: impl Fn(&str) -> bool) -> Vec<(Window, String, String)> {
     let mut out = Vec::new();
     posture_base_core::sway::tree::for_each(tree, |node, ws| {
         if let Some(ws) = ws
-            && !ws.starts_with("__")
+            && wanted(ws)
             && is_view(node)
         {
             out.push((
@@ -249,6 +261,43 @@ pub fn window_targets(tree: &Node) -> Vec<WindowTarget> {
         }
     }
     out
+}
+
+/// The [`put_away_windows`], each with the place it comes to on the screen in
+/// use: where it was, or the middle when that is on no part of this screen.
+pub fn put_away_targets(tree: &Node) -> Vec<WindowTarget> {
+    let real = |o: &&Node| {
+        o.node_type == NodeType::Output && !o.name.as_deref().unwrap_or("__").starts_with("__")
+    };
+    let Some(output) = (tree.focus.iter())
+        .find_map(|id| tree.nodes.iter().filter(real).find(|o| o.id == *id))
+        .or_else(|| tree.nodes.iter().find(real))
+    else {
+        return Vec::new();
+    };
+    let at = &output.rect;
+    put_away_windows(tree)
+        .into_iter()
+        .map(|(window, workspace, title)| {
+            let (w, h) = (window.w, window.h);
+            let (x, y) = (window.x - at.x, window.y - at.y);
+            let here =
+                (0..at.width).contains(&(x + w / 2)) && (0..at.height).contains(&(y + h / 2));
+            let (x, y) = if here {
+                (x, y)
+            } else {
+                ((at.width - w) / 2, (at.height - h) / 2)
+            };
+            WindowTarget {
+                window,
+                workspace,
+                title,
+                output: output.name.clone().unwrap_or_default(),
+                local_rect: (x, y, w, h),
+                output_size: (at.width, at.height),
+            }
+        })
+        .collect()
 }
 
 /// All non-scratchpad workspace names in tree order (for CinemaScope's top
@@ -659,6 +708,35 @@ mod tests {
         assert_eq!(targets[0].local_rect, (0, 30, 720, 870));
         assert_eq!(targets[1].local_rect, (400, 230, 400, 300));
         assert_eq!(workspaces_in_order(&t), vec!["1"]);
+    }
+
+    #[test]
+    fn a_window_that_is_put_away_is_listed_apart_and_comes_to_the_screen_in_use() {
+        let away = |x: i32| {
+            let scratch = node(json!({
+                "id": 90, "type": "workspace", "name": "__i3_scratch",
+                "floating_nodes": [view(91, "away", "notes", r(x, 100, 400, 300))],
+            }));
+            let mut t = two_outputs();
+            let hidden = output(9, "__i3", vec![90], vec![scratch]);
+            t.nodes.insert(0, serde_json::from_value(hidden).unwrap());
+            t
+        };
+        // eDP-1 is at 1440..2880.
+        let t = away(1500);
+        assert!(all_windows(&t).iter().all(|(w, _, _)| w.con_id != 91));
+        assert_eq!(window_targets(&t).len(), 2);
+        let all = put_away_targets(&t);
+        let [w] = &all[..] else { panic!("{all:?}") };
+        assert_eq!((w.window.con_id, w.output.as_str()), (91, "eDP-1"));
+        assert_eq!(w.workspace, put_away::WORKSPACE);
+        assert_eq!(w.local_rect, (60, 100, 400, 300));
+        // It was on a screen that is not the one in use.
+        assert_eq!(
+            put_away_targets(&away(0))[0].local_rect,
+            (520, 300, 400, 300)
+        );
+        assert!(put_away_targets(&two_outputs()).is_empty());
     }
 
     #[test]
