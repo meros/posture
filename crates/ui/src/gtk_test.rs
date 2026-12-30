@@ -61,6 +61,11 @@ pub fn run(what: &str, body: impl FnOnce() + Send + 'static) {
         .send(job)
         .expect("the GTK test thread is gone");
     if let Err(panic) = result.recv().expect("the GTK test thread is gone") {
+        // What it said went to the output of whichever test made the thread:
+        // say it again where somebody looks for it.
+        let said = (panic.downcast_ref::<String>().map(String::as_str))
+            .or_else(|| panic.downcast_ref::<&str>().copied());
+        eprintln!("{what}: {}", said.unwrap_or("panicked"));
         std::panic::resume_unwind(panic);
     }
 }
