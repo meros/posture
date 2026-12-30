@@ -1,6 +1,7 @@
 # What a change must pass before it is merged. Answers in minutes; the Nix
 # package is in main.yml. The same commands run on your computer:
-# docs/internals/DEVELOPMENT.md.
+# docs/internals/DEVELOPMENT.md. On main they run only when no pull request has
+# passed them on exactly the same files.
 name: Checks
 
 on:
@@ -13,10 +14,10 @@ permissions:
   contents: read
 
 # A new push to a pull request ends the run of the one before.
-# On main a run that has started goes on, but only the newest commit waits
-# behind it: after quick merges some commits have no answer.
+# Each commit of main has an answer: dev/live installs one that passed both
+# this and main.yml, which skips commits.
 concurrency:
-  group: checks-${{ github.ref }}
+  group: checks-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -25,26 +26,44 @@ env:
   CARGO_BUILD_JOBS: 4
 
 jobs:
-  rules:
+  # Only on main. A pull request does not wait for it.
+  tested:
+    name: Tested on the pull request?
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # To read which runs have passed, and which caches there are.
+      actions: read
+    outputs:
+      run: ${{ steps.tested.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - name: Format, scripts and Cargo.nix
-        run: >-
-          nix shell --inputs-from . nixpkgs#cargo nixpkgs#rustfmt nixpkgs#shellcheck
-          -c dev/rules.sh
-      - name: The developer tool that installs main (dev/live)
-        run: nix shell --inputs-from . nixpkgs#python3 nixpkgs#jq -c dev/live/test-live.py
+          fetch-depth: 2
+      - id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only main writes the caches, whose names come from these files.
+          if dev/ci-tested.sh tree \
+              && git diff --quiet HEAD^1 HEAD -- '*Cargo.toml' Cargo.lock .cargo 'flake.*' 'rust-toolchain*' .github; then
+            caches="$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&per_page=100" \
+              --jq '.actions_caches[].key')"
+            run=no
+            for job in clippy tests soak; do
+              grep -q -- "-$job-Linux-" <<<"$caches" || { echo "no cache for $job"; run=yes; }
+            done
+            echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+          fi
 
-  # Beside each other, each with its own cache of compiled dependencies.
-  # Only main writes it, so a pull request can read it and not change it.
-  clippy:
+  rules:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.run != 'no' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,6 +81,46 @@ jobs:
           else
             printf '%s\n' tests soak trials
           fi | tee /dev/stderr | sed 's/$/=1/' >>"$GITHUB_OUTPUT"
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Format, scripts and Cargo.nix
+        run: >-
+          nix shell --inputs-from . nixpkgs#cargo nixpkgs#rustfmt nixpkgs#shellcheck
+          -c dev/rules.sh
+      - name: The developer tool that installs main (dev/live)
+        run: nix shell --inputs-from . nixpkgs#python3 nixpkgs#jq -c dev/live/test-live.py
+      - run: dev/test-ci-tested.sh
+      # Can the VM tests of main.yml start at all? No VM runs and nothing is compiled.
+      - name: Type check and lint of the VM tests' scripts
+        if: ${{ !cancelled() && steps.changed.outputs.trials }}
+        run: nix build --no-link --print-build-logs .#test-scripts
+      # For dev/ci-tested.sh: if this run passes, these files have passed.
+      - name: What this run tests
+        if: github.event_name == 'pull_request'
+        id: tree
+        run: |
+          name="$(dev/ci-tested.sh name)"
+          echo "$name" | tee tree
+          echo "name=$name" >>"$GITHUB_OUTPUT"
+      - if: github.event_name == 'pull_request'
+        # Without it main runs all of it once more.
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.tree.outputs.name }}
+          path: tree
+          retention-days: 7
+          overwrite: true
+
+  # Beside each other, each with its own cache of compiled dependencies.
+  # Only main writes it, so a pull request can read it and not change it.
+  clippy:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.run != 'no' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *changed
       - &nix
         if: steps.changed.outputs.tests
         uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
@@ -82,6 +141,8 @@ jobs:
         run: nix develop .#ci -c cargo clippy --workspace --all-targets -- -D warnings
 
   tests:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.run != 'no' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -96,6 +157,8 @@ jobs:
 
   # Does anything the panel builds again and again stay alive? (docs/internals/LEAKS.md)
   soak:
+    needs: tested
+    if: ${{ !cancelled() && needs.tested.outputs.run != 'no' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -118,18 +181,3 @@ jobs:
       - name: Leak soak
         if: steps.changed.outputs.soak
         run: nix develop .#ci -c dev/leak-soak.sh --bin target/debug/posture --reps 10 --split
-
-  # Can the VM tests of main.yml start at all? Their scripts are type-checked, no VM runs and
-  # nothing is compiled.
-  trials:
-    name: Scripts of the VM tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - *checkout
-      - *changed
-      - if: steps.changed.outputs.trials
-        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - name: Type check and lint
-        if: steps.changed.outputs.trials
-        run: nix build --no-link --print-build-logs .#test-scripts
