@@ -171,7 +171,7 @@ count /dev/null
 quiet() { "$BIN" "$@" >/dev/null 2>&1; }
 
 PAGES=(:wifi :bt :disp :audio :clip :notif :power :media
-       :headset :pair :ip :look :glass :idle :bar :input :alerts :launch :monitor :nixos :quality)
+       :headset :pair :ip :look :glass :idle :bar :input :alerts :launch :apps :monitor :nixos :quality)
 
 # One repetition of each scenario. Every one ends where it began.
 step() {
