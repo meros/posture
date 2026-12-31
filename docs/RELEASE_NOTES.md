@@ -83,7 +83,8 @@ Tested together with Poise 0.10.0.
   music, PDF, text and the terminal. Other lines in `mimeapps.list` stay as they are, and a reset takes
   back only what you chose there.
 - **Apps that open at login**: An app's own "open at login" switch works. Posture asks once, and
-  [opens them from your next login](INSTALL.md#apps-that-open-at-login).
+  [opens them from your next login](INSTALL.md#apps-that-open-at-login). Settings › Apps lists them with a
+  switch each, and adds others.
 - **On Poise**: Glass, transitions, and live pictures drawn by the compositor. The titles of tabs stay
   readable when the battery saver turns a light desktop dark. Tabs have the shape, the edge and the font
   of the popups on a Poise with `title_styles`, and no glass while the battery saver has it off.

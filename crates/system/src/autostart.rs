@@ -27,6 +27,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::systemd::{self, Unit, Verb};
 
+pub mod choice;
+
 /// The unit that keeps systemd's target wanted for the whole session. A
 /// computer without it (an older config, or one that writes its units itself)
 /// gets no question and no apps.
@@ -48,11 +50,15 @@ pub struct Entry {
     pub path: PathBuf,
     /// In the user's language.
     pub name: String,
+    /// A name in the icon theme, or a file; empty for none.
+    pub icon: String,
     /// In the user's own folder, not the system's.
     pub own: bool,
     /// A part of the system with no window of its own (`NoDisplay`).
     pub background: bool,
 }
+
+const GROUP: &str = "Desktop Entry";
 
 /// Where the entries are, and for which desktop.
 struct Places {
@@ -75,9 +81,13 @@ pub fn entries() -> Vec<Entry> {
     let Some(own) = own_folder() else {
         return Vec::new();
     };
+    entries_in(&places(own))
+}
+
+fn places(own: PathBuf) -> Places {
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let system = var("XDG_CONFIG_DIRS").unwrap_or_else(|| "/etc/xdg".into());
-    entries_in(&Places {
+    Places {
         own,
         system: std::env::split_paths(&system)
             .map(|d| d.join("autostart"))
@@ -85,13 +95,22 @@ pub fn entries() -> Vec<Entry> {
         desktops: var("XDG_CURRENT_DESKTOP")
             .map(|d| d.split(':').map(str::to_string).collect())
             .unwrap_or_default(),
-    })
+    }
 }
 
 fn entries_in(places: &Places) -> Vec<Entry> {
+    let all = listed_in(places).into_iter();
+    all.filter(|(_, on)| *on).map(|(entry, _)| entry).collect()
+}
+
+/// Every entry that would start, and every one that would but for a
+/// `Hidden=true` in the user's own folder: whether it is on.
+fn listed_in(places: &Places) -> Vec<(Entry, bool)> {
     // A file hides those of the same name in later folders, also when it is
     // itself hidden: that is how a user turns off an entry of the system.
     let mut seen = HashSet::new();
+    // The user's files that only turn off one of the system.
+    let mut masks = HashSet::new();
     let mut out = Vec::new();
     let folders =
         std::iter::once((&places.own, true)).chain(places.system.iter().map(|d| (d, false)));
@@ -100,30 +119,62 @@ fn entries_in(places: &Places) -> Vec<Entry> {
             continue;
         };
         for path in files.flatten().map(|f| f.path()) {
-            if !path.is_file() || !path.file_name().is_some_and(|n| seen.insert(n.to_owned())) {
+            let Some(file) = path.file_name().filter(|_| path.is_file()) else {
+                continue;
+            };
+            let file = file.to_owned();
+            let masked = !seen.insert(file.clone());
+            if masked && !masks.remove(&file) {
                 continue;
             }
-            out.extend(read(&path, own, &places.desktops));
+            match read(&path, own, &places.desktops) {
+                Read::Entry(entry, on) if on || own => out.push((entry, on && !masked)),
+                Read::Mask if own => {
+                    masks.insert(file);
+                }
+                // Not even what a later folder has.
+                _ => {}
+            }
         }
     }
-    out.sort_by_cached_key(|e| (e.name.to_lowercase(), e.path.clone()));
+    out.sort_by_cached_key(|(e, _)| (e.name.to_lowercase(), e.path.clone()));
     out
 }
 
-/// The entry in `path`, or `None` for one that systemd does not start.
-fn read(path: &Path, own: bool, desktops: &[String]) -> Option<Entry> {
-    const GROUP: &str = "Desktop Entry";
+/// What a file says to systemd.
+enum Read {
+    /// An entry that it could start here, and does unless it is hidden.
+    Entry(Entry, bool),
+    /// Only that nothing of this name starts.
+    Mask,
+    Nothing,
+}
+
+fn read(path: &Path, own: bool, desktops: &[String]) -> Read {
     let file = glib::KeyFile::new();
-    file.load_from_file(path, glib::KeyFileFlags::NONE)
-        .inspect_err(|e| log::debug!("autostart: {}: {e}", path.display()))
-        .ok()?;
+    if let Err(e) = file.load_from_file(path, glib::KeyFileFlags::NONE) {
+        log::debug!("autostart: {}: {e}", path.display());
+        return Read::Nothing;
+    }
+    let hidden = file
+        .string(GROUP, "Hidden")
+        .is_ok_and(|v| is_yes(v.as_str()));
+    match startable(&file, path, own, desktops) {
+        Some(entry) => Read::Entry(entry, !hidden),
+        None if hidden => Read::Mask,
+        None => Read::Nothing,
+    }
+}
+
+fn is_yes(value: &str) -> bool {
+    ["true", "yes", "on", "1"].contains(&value.trim().to_lowercase().as_str())
+}
+
+/// The entry in `file`, hidden or not, or `None` for one that systemd does
+/// not start.
+fn startable(file: &glib::KeyFile, path: &Path, own: bool, desktops: &[String]) -> Option<Entry> {
     let text = |key: &str| file.string(GROUP, key).ok().map(String::from);
-    let on = |key: &str| {
-        text(key).is_some_and(|v| {
-            let v = v.trim().to_lowercase();
-            ["true", "yes", "on", "1"].contains(&v.as_str())
-        })
-    };
+    let on = |key: &str| text(key).is_some_and(|v| is_yes(&v));
     // `None` without the key, or with an empty one.
     let names_us = |key: &str| {
         let list: Vec<String> = text(key)?
@@ -135,7 +186,6 @@ fn read(path: &Path, own: bool, desktops: &[String]) -> Option<Entry> {
     };
 
     if text("Type").as_deref() != Some("Application")
-        || on("Hidden")
         || on("X-systemd-skip")
         || names_us("OnlyShowIn") == Some(false)
         || names_us("NotShowIn") == Some(true)
@@ -159,6 +209,7 @@ fn read(path: &Path, own: bool, desktops: &[String]) -> Option<Entry> {
     Some(Entry {
         path: path.to_path_buf(),
         name,
+        icon: text("Icon").unwrap_or_default(),
         own,
         background: on("NoDisplay"),
     })
@@ -276,6 +327,10 @@ fn see() -> Option<Seen> {
             .ok()
     };
     let unit = ask(UNIT, &["LoadState"])?;
+    // A unit that is not there says so. Without a word systemd did not answer.
+    if unit.get("LoadState").is_empty() {
+        return None;
+    }
     let session = ask(
         SESSION,
         &[
@@ -363,6 +418,48 @@ fn monotonic() -> Option<Duration> {
     Some(Duration::new(now.tv_sec as u64, now.tv_nsec as u32))
 }
 
+/// Who starts the apps in this session.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Starts {
+    #[default]
+    Posture,
+    /// The session, by itself (Home Manager, uwsm).
+    Session,
+    /// Nobody: [`UNIT`] is not on this computer.
+    Nobody,
+}
+
+fn starts(seen: &Seen, note: Option<&Note>) -> Starts {
+    let ours = note.is_some_and(|n| {
+        n.opened
+            && seen
+                .login
+                .as_ref()
+                .is_some_and(|l| n.login.session == l.session)
+    });
+    if seen.wanted || (seen.running && !ours) {
+        Starts::Session
+    } else if seen.unit {
+        Starts::Posture
+    } else {
+        Starts::Nobody
+    }
+}
+
+/// [`Starts`] now. Blocks on `systemctl`.
+fn who_starts() -> Starts {
+    // The pictures' session has no systemd of its own.
+    if let Some(who) = posture_base_core::demo::var("POSTURE_DEMO_LOGIN_APPS") {
+        return match who.as_str() {
+            "session" => Starts::Session,
+            "nobody" => Starts::Nobody,
+            _ => Starts::Posture,
+        };
+    }
+    let note = note_path().and_then(|p| read_note(&p));
+    see().map(|s| starts(&s, note.as_ref())).unwrap_or_default()
+}
+
 fn note_path() -> Option<PathBuf> {
     Some(posture_base_core::paths::runtime_dir()?.join("posture/autostart.json"))
 }
@@ -393,6 +490,8 @@ pub fn first_look(answer: Option<bool>) -> Look {
     let (Some(seen), Some(path)) = (see(), note_path()) else {
         return Look::Nothing;
     };
+    // Before systemd reads them.
+    choice::refresh();
     let note = read_note(&path);
     let decision = decide(&seen, note.as_ref(), answer);
     // Before anything starts: without the note, the next shell would decide
@@ -738,6 +837,34 @@ mod tests {
                 assert_eq!(decide(&theirs, None, answer), NOTHING);
             }
         }
+    }
+
+    #[test]
+    fn the_page_knows_who_starts_them() {
+        let opened = Note {
+            opened: true,
+            ..note("one", false)
+        };
+        let up = Seen {
+            running: true,
+            ..login()
+        };
+        assert_eq!(starts(&login(), None), Starts::Posture);
+        // Up, because Posture started it.
+        assert_eq!(starts(&up, Some(&opened)), Starts::Posture);
+        assert_eq!(starts(&up, Some(&note("one", false))), Starts::Session);
+        assert_eq!(starts(&up, None), Starts::Session);
+        let wanted = Seen {
+            wanted: true,
+            unit: false,
+            ..login()
+        };
+        assert_eq!(starts(&wanted, Some(&opened)), Starts::Session);
+        let no_unit = Seen {
+            unit: false,
+            ..login()
+        };
+        assert_eq!(starts(&no_unit, None), Starts::Nobody);
     }
 
     #[test]

@@ -164,7 +164,8 @@ swayidle those are the events `lock` and `before-sleep`, and both can run `postu
 An app with a switch such as "open at login" writes a file to `~/.config/autostart`. Posture opens those
 apps when you log in, once you have said yes. It asks one time, in a notification that stays, when there is
 such a file: "3 apps want to open when you log in", with their names. Your answer counts from your next
-login. "Not now" is an answer too, and Posture does not ask again. To change it:
+login. "Not now" is an answer too, and Posture does not ask again. To change it, or to choose the apps one by
+one, open Settings › [Apps](SETTINGS.md#apps). In a terminal:
 
 ```sh
 posture settings set startup.apps true     # or false
@@ -178,7 +179,7 @@ posture settings set startup.apps true     # or false
   ask.
 - **The system's own entries open too**, those in `/etc/xdg/autostart` and the like, because systemd starts
   all or none. Some do what Posture does: a polkit agent, a notification service, `nm-applet`,
-  `blueman-applet`. To turn one off, put a file with the same name in your own folder:
+  `blueman-applet`. Turn one off in Settings › Apps, or put a file with the same name in your own folder:
 
   ```sh
   printf '[Desktop Entry]\nHidden=true\n' > ~/.config/autostart/blueman.desktop
