@@ -7,13 +7,14 @@
 //! on every change signal (`watch.rs`) instead of on a timer.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use zbus::blocking::Connection;
 use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
 
 use super::company::{Company, is_unchecked};
-use super::model::{Activation, Details, Metered, SavedNetwork, Snapshot, stage_text};
+use super::model::{Activation, Details, Metered, Missing, SavedNetwork, Snapshot, stage_text};
 use super::nm;
 use super::{ActiveConnection, NmResult, WifiNetwork, merge_and_rank};
 use posture_base_core::dbus;
@@ -23,8 +24,6 @@ pub(super) type Settings = HashMap<String, HashMap<String, OwnedValue>>;
 const IFACE_IP6: &str = "org.freedesktop.NetworkManager.IP6Config";
 /// `NM_DEVICE_TYPE_MODEM`.
 const DEVICE_TYPE_MODEM: u32 = 8;
-/// `NM_DEVICE_STATE_ACTIVATED`.
-const DEVICE_STATE_ACTIVATED: u32 = 100;
 
 /// A stored Wi-Fi connection with its object path and settings.
 pub(super) struct Stored {
@@ -74,8 +73,8 @@ pub(super) fn stored_wifi(conn: &Connection) -> Vec<Stored> {
                 .unwrap_or(0);
             let company = Company::of(&ssid, &settings);
             Some(Stored {
-                path,
                 saved: SavedNetwork {
+                    path: path.clone(),
                     id,
                     ssid,
                     autoconnect,
@@ -83,19 +82,43 @@ pub(super) fn stored_wifi(conn: &Connection) -> Vec<Stored> {
                     unchecked: is_unchecked(&settings),
                     company,
                 },
+                path,
                 settings,
             })
         })
         .collect()
 }
 
+/// Why NetworkManager does not answer. It is not one the bus can start, so
+/// the system has it when systemd has its unit.
+fn missing(root: &Path) -> Missing {
+    const UNITS: [&str; 4] = [
+        "etc/systemd/system",
+        "run/systemd/system",
+        "usr/lib/systemd/system",
+        "lib/systemd/system",
+    ];
+    let there = |dir: &str| root.join(dir).join("NetworkManager.service").exists();
+    if UNITS.iter().any(|dir| there(dir)) {
+        Missing::Answer
+    } else {
+        Missing::Service
+    }
+}
+
 /// Everything, as NetworkManager has it now.
 pub fn read() -> Snapshot {
     let Ok(conn) = dbus::system() else {
-        return Snapshot::default();
+        return Snapshot {
+            missing: Missing::Answer,
+            ..Default::default()
+        };
     };
     let Some(_) = nm::prop::<u32>(&conn, nm::MANAGER_PATH, nm::IFACE_MANAGER, "State") else {
-        return Snapshot::default();
+        return Snapshot {
+            missing: missing(Path::new("/")),
+            ..Default::default()
+        };
     };
     let manager = |name: &str| nm::prop::<bool>(&conn, nm::MANAGER_PATH, nm::IFACE_MANAGER, name);
 
@@ -134,11 +157,7 @@ pub fn read() -> Snapshot {
     };
 
     if let Some(dev) = wifi {
-        let (state, reason) =
-            nm::prop::<(u32, u32)>(&conn, &dev.path, nm::IFACE_DEVICE, "StateReason")
-                .unwrap_or((dev.state, 0));
-        s.wifi_state = state;
-        s.wifi_reason = reason;
+        let state = dev.state;
         s.last_scan =
             nm::prop::<i64>(&conn, &dev.path, nm::IFACE_WIRELESS, "LastScan").unwrap_or(-1);
 
@@ -154,7 +173,7 @@ pub fn read() -> Snapshot {
             found.push(WifiNetwork {
                 is_known: saved_ssids.contains(ssid.as_str()),
                 in_use: active_ap.as_deref() == Some(ap.as_str())
-                    && state == DEVICE_STATE_ACTIVATED,
+                    && state == nm::DEVICE_STATE_ACTIVATED,
                 signal: nm::prop::<u8>(&conn, &ap, nm::IFACE_AP, "Strength").unwrap_or(0),
                 security: nm::security_label(flags, wpa, rsn),
                 freq_mhz: nm::prop::<u32>(&conn, &ap, nm::IFACE_AP, "Frequency"),
@@ -178,7 +197,17 @@ pub fn read() -> Snapshot {
         }
     }
 
-    s.details = details(&conn, &s.active, &stored);
+    s.wifi_details = wifi
+        .filter(|d| d.state == nm::DEVICE_STATE_ACTIVATED)
+        .map(|d| details(&conn, d));
+    s.details = match &s.active {
+        ActiveConnection::Wifi { .. } => s.wifi_details.clone(),
+        ActiveConnection::Ethernet { device } => {
+            let on = s.interfaces.iter().find(|i| i.device == *device);
+            on.and_then(|i| i.details.clone())
+        }
+        ActiveConnection::Disconnected => None,
+    };
     s.saved = {
         let mut v: Vec<SavedNetwork> = stored.into_iter().map(|st| st.saved).collect();
         v.sort_by_key(|s| std::cmp::Reverse(s.last_used));
@@ -194,89 +223,89 @@ fn has_owner(conn: &Connection, name: &'static str) -> bool {
         .unwrap_or(false)
 }
 
-fn details(conn: &Connection, active: &ActiveConnection, stored: &[Stored]) -> Option<Details> {
-    let device = match active {
-        ActiveConnection::Wifi { device, .. } | ActiveConnection::Ethernet { device } => device,
-        ActiveConnection::Disconnected => return None,
-    };
-    let dev = nm::devices(conn)
-        .into_iter()
-        .find(|d| d.interface == *device)?;
+/// The connection that is up on `dev`.
+pub(super) fn details(conn: &Connection, dev: &nm::DeviceInfo) -> Details {
+    type Entries = Vec<HashMap<String, OwnedValue>>;
     let ip4 = nm::path_prop(conn, &dev.path, nm::IFACE_DEVICE, "Ip4Config");
     let ip6 = nm::path_prop(conn, &dev.path, nm::IFACE_DEVICE, "Ip6Config");
-    let first_address = |cfg: &Option<String>, iface: &str| -> Option<String> {
-        let data: Vec<HashMap<String, OwnedValue>> =
-            nm::prop(conn, cfg.as_deref()?, iface, "AddressData")?;
-        data.iter()
-            .filter_map(|e| e.get("address").and_then(dbus::as_string))
-            // A link-local IPv6 address says nothing a person needs.
-            .find(|a| !a.starts_with("fe80"))
-    };
-    let active_conn = nm::path_prop(conn, &dev.path, nm::IFACE_DEVICE, "ActiveConnection");
-    let connection_id = active_conn
-        .as_deref()
-        .and_then(|p| nm::prop::<String>(conn, p, nm::IFACE_ACTIVE, "Id"));
-    let (freq, security) = match active {
-        ActiveConnection::Wifi { .. } => {
-            let ap = nm::path_prop(conn, &dev.path, nm::IFACE_WIRELESS, "ActiveAccessPoint");
-            let sec = ap.as_deref().map(|ap| {
-                nm::security_label(
-                    nm::prop::<u32>(conn, ap, nm::IFACE_AP, "Flags").unwrap_or(0),
-                    nm::prop::<u32>(conn, ap, nm::IFACE_AP, "WpaFlags").unwrap_or(0),
-                    nm::prop::<u32>(conn, ap, nm::IFACE_AP, "RsnFlags").unwrap_or(0),
-                )
-            });
-            (
-                ap.as_deref()
-                    .and_then(|ap| nm::prop::<u32>(conn, ap, nm::IFACE_AP, "Frequency")),
-                sec.unwrap_or_default(),
-            )
-        }
-        _ => (None, String::new()),
-    };
-    let power_saving = connection_id
-        .as_deref()
-        .and_then(|id| stored.iter().find(|s| s.saved.id == id))
-        .and_then(|s| {
-            s.settings
-                .get("802-11-wireless")?
-                .get("powersave")
-                .and_then(nm::as_u32)
-        })
-        == Some(3);
-    Some(Details {
-        device: device.clone(),
-        hw_address: nm::prop::<String>(conn, &dev.path, nm::IFACE_DEVICE, "HwAddress"),
-        ip4: first_address(&ip4, nm::IFACE_IP4),
-        ip6: first_address(&ip6, IFACE_IP6),
-        gateway: ip4
-            .as_deref()
-            .and_then(|c| nm::prop::<String>(conn, c, nm::IFACE_IP4, "Gateway"))
-            .filter(|g| !g.is_empty()),
-        dns: ip4
-            .as_deref()
-            .and_then(|c| {
-                nm::prop::<Vec<HashMap<String, OwnedValue>>>(
-                    conn,
-                    c,
-                    nm::IFACE_IP4,
-                    "NameserverData",
-                )
-            })
+    let entries = |cfg: &Option<String>, iface: &str, name: &str| -> Vec<String> {
+        cfg.as_deref()
+            .and_then(|cfg| nm::prop::<Entries>(conn, cfg, iface, name))
             .unwrap_or_default()
             .iter()
             .filter_map(|e| e.get("address").and_then(dbus::as_string))
-            .collect(),
-        bitrate_mbps: nm::prop::<u32>(conn, &dev.path, nm::IFACE_WIRELESS, "Bitrate")
-            .map(|kbps| kbps / 1000),
-        freq_mhz: freq,
-        security,
+            .collect()
+    };
+    // A link-local IPv6 address says nothing a person needs.
+    let first_address = |cfg: &Option<String>, iface: &str| {
+        let mut all = entries(cfg, iface, "AddressData").into_iter();
+        all.find(|a| !a.starts_with("fe80"))
+    };
+    let gateway = |cfg: &Option<String>, iface: &str| {
+        nm::prop::<String>(conn, cfg.as_deref()?, iface, "Gateway").filter(|g| !g.is_empty())
+    };
+    let mut dns = entries(&ip4, nm::IFACE_IP4, "NameserverData");
+    dns.extend(
+        ip6.as_deref()
+            .and_then(|c| nm::prop::<Vec<Vec<u8>>>(conn, c, IFACE_IP6, "Nameservers"))
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|b| <[u8; 16]>::try_from(b).ok())
+            .map(|b| std::net::Ipv6Addr::from(b).to_string()),
+    );
+
+    let path = nm::path_prop(conn, &dev.path, nm::IFACE_DEVICE, "ActiveConnection")
+        .and_then(|p| nm::path_prop(conn, &p, nm::IFACE_ACTIVE, "Connection"));
+    let settings = path.as_deref().and_then(|p| settings_of(conn, p));
+    let setting = |section: &str, name: &str| settings.as_ref()?.get(section)?.get(name).cloned();
+    let connection = path.and_then(|path| {
+        let uuid = dbus::as_string(&setting("connection", "uuid")?)?;
+        Some(super::model::Connection { path, uuid })
+    });
+
+    let wifi = dev.device_type == nm::DEVICE_TYPE_WIFI;
+    let ap = wifi
+        .then(|| nm::path_prop(conn, &dev.path, nm::IFACE_WIRELESS, "ActiveAccessPoint"))
+        .flatten();
+    let ap = ap.as_deref();
+    let of_ap = |name: &str| nm::prop::<u32>(conn, ap?, nm::IFACE_AP, name);
+    let flags = |name: &str| of_ap(name).unwrap_or(0);
+    Details {
+        device: dev.interface.clone(),
+        hw_address: nm::prop::<String>(conn, &dev.path, nm::IFACE_DEVICE, "HwAddress"),
+        ip4: first_address(&ip4, nm::IFACE_IP4),
+        ip6: first_address(&ip6, IFACE_IP6),
+        fixed: setting("ipv4", "method")
+            .as_ref()
+            .and_then(dbus::as_string)
+            .as_deref()
+            == Some("manual"),
+        gateway: gateway(&ip4, nm::IFACE_IP4).or_else(|| gateway(&ip6, IFACE_IP6)),
+        dns,
+        bitrate_mbps: if wifi {
+            nm::prop::<u32>(conn, &dev.path, nm::IFACE_WIRELESS, "Bitrate").map(|kbps| kbps / 1000)
+        } else {
+            nm::prop::<u32>(conn, &dev.path, nm::IFACE_WIRED, "Speed")
+        },
+        freq_mhz: of_ap("Frequency"),
+        security: if ap.is_some() {
+            nm::security_label(flags("Flags"), flags("WpaFlags"), flags("RsnFlags"))
+        } else {
+            String::new()
+        },
         metered: Metered::from_nm(
             nm::prop::<u32>(conn, &dev.path, nm::IFACE_DEVICE, "Metered").unwrap_or(0),
         ),
-        connection_id,
-        power_saving,
-    })
+        autoconnect: connection.is_some()
+            && setting("connection", "autoconnect")
+                .and_then(|v| v.downcast_ref::<bool>().ok())
+                .unwrap_or(true),
+        connection,
+        power_saving: setting("802-11-wireless", "powersave")
+            .as_ref()
+            .and_then(nm::as_u32)
+            == Some(3),
+    }
 }
 
 /// Ask the Wi-Fi device to scan. Returns at once; the results arrive as
@@ -303,10 +332,6 @@ fn acting(f: impl FnOnce(&Connection) -> Result<(), String>) -> NmResult {
     }
 }
 
-fn find_stored(conn: &Connection, pred: impl Fn(&SavedNetwork) -> bool) -> Option<Stored> {
-    stored_wifi(conn).into_iter().find(|s| pred(&s.saved))
-}
-
 /// Replace a stored connection's settings (`Update` takes the whole set).
 pub(super) fn update(conn: &Connection, path: &str, settings: &Settings) -> Result<(), String> {
     nm::proxy(conn, path, nm::IFACE_CONNECTION)?
@@ -318,11 +343,13 @@ pub(super) fn owned(v: Value<'_>) -> Result<OwnedValue, String> {
     v.try_into().map_err(|e| format!("{e}"))
 }
 
-/// Bring up a saved network, until `stop` is set.
-pub fn connect_saved(id: &str, stop: &AtomicBool) -> NmResult {
+/// Bring up the saved network at `path`, until `stop` is set.
+pub fn connect_saved(path: &str, stop: &AtomicBool) -> NmResult {
     acting(|conn| {
-        let saved =
-            find_stored(conn, |s| s.id == id).ok_or_else(|| format!("no saved network {id}"))?;
+        let saved = stored_wifi(conn)
+            .into_iter()
+            .find(|s| s.path == path)
+            .ok_or("This network is not saved any more")?;
         let since = super::join::now();
         nm::activate(conn, &saved.path, stop).map_err(|e| match saved.saved.company {
             Some(company) => company.why(e, since),
@@ -331,50 +358,35 @@ pub fn connect_saved(id: &str, stop: &AtomicBool) -> NmResult {
     })
 }
 
-pub fn forget(id: &str) -> NmResult {
-    let id = id.to_string();
-    acting(move |conn| {
-        let st =
-            find_stored(conn, |s| s.id == id).ok_or_else(|| format!("no saved network {id}"))?;
-        nm::proxy(conn, &st.path, nm::IFACE_CONNECTION)?
+pub fn forget(path: &str) -> NmResult {
+    acting(|conn| {
+        nm::proxy(conn, path, nm::IFACE_CONNECTION)?
             .call::<_, _, ()>("Delete", &())
             .map_err(|e| nm::dbus_message(&e))
     })
 }
 
-fn edit_connection(
-    id: &str,
-    edit: impl FnOnce(&mut Settings) -> Result<(), String> + Send + 'static,
-) -> NmResult {
-    let id = id.to_string();
-    acting(move |conn| {
-        let mut st =
-            find_stored(conn, |s| s.id == id).ok_or_else(|| format!("no saved network {id}"))?;
-        edit(&mut st.settings)?;
-        update(conn, &st.path, &st.settings)
+/// Edit one section of the stored connection at `path`.
+fn edit(path: &str, section: &str, key: &str, value: Value<'_>) -> NmResult {
+    acting(|conn| {
+        let mut settings = settings_of(conn, path).ok_or("The connection is gone")?;
+        settings
+            .entry(section.into())
+            .or_default()
+            .insert(key.into(), owned(value)?);
+        update(conn, path, &settings)
     })
 }
 
-pub fn set_autoconnect(id: &str, on: bool) -> NmResult {
-    edit_connection(id, move |s| {
-        s.entry("connection".into())
-            .or_default()
-            .insert("autoconnect".into(), owned(Value::from(on))?);
-        Ok(())
-    })
+pub fn set_autoconnect(path: &str, on: bool) -> NmResult {
+    edit(path, "connection", "autoconnect", Value::from(on))
 }
 
 /// Mark the connection metered or not, and reapply it on its device so the
 /// flag counts now, not from the next join.
-pub fn set_metered(id: &str, device: &str, metered: bool) -> NmResult {
-    let device = device.to_string();
-    let edited = edit_connection(id, move |s| {
-        s.entry("connection".into()).or_default().insert(
-            "metered".into(),
-            owned(Value::from(if metered { 1i32 } else { 2i32 }))?,
-        );
-        Ok(())
-    });
+pub fn set_metered(path: &str, device: &str, metered: bool) -> NmResult {
+    let value = if metered { 1i32 } else { 2i32 };
+    let edited = edit(path, "connection", "metered", Value::from(value));
     if matches!(edited, NmResult::Failure(_)) {
         return edited;
     }
@@ -391,8 +403,11 @@ pub fn set_metered(id: &str, device: &str, metered: bool) -> NmResult {
     })
 }
 
-pub fn set_power_saving(id: &str, on: bool) -> NmResult {
-    super::set_wifi_power_saving(id, on)
+/// NetworkManager's `powersave`: 3 is on, 2 is off. It counts from the next
+/// join.
+pub fn set_power_saving(path: &str, on: bool) -> NmResult {
+    let value = if on { 3u32 } else { 2u32 };
+    edit(path, "802-11-wireless", "powersave", Value::from(value))
 }
 
 /// Airplane mode: every radio off, or every radio back on.
@@ -423,5 +438,21 @@ pub fn vpn(name: &str, up: bool) -> NmResult {
         super::vpn_up(name)
     } else {
         super::vpn_down(name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stopped_service_is_not_a_missing_one() {
+        let root = std::env::temp_dir().join(format!("posture-nm-{}", std::process::id()));
+        let units = root.join("etc/systemd/system");
+        std::fs::create_dir_all(&units).expect("a folder");
+        assert_eq!(missing(&root), Missing::Service);
+        std::fs::write(units.join("NetworkManager.service"), "").expect("a unit");
+        assert_eq!(missing(&root), Missing::Answer);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

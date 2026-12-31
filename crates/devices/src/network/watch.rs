@@ -10,9 +10,9 @@
 //! adapter's (airplane mode covers both). Signals come in bursts during a
 //! scan or a join; the reader on the GTK side coalesces them.
 //!
-//! Runs only while someone holds the [`Watch`]: the section starts one when
-//! it is mapped and drops it when it is not, so a closed panel costs
-//! nothing, not even a subscription.
+//! Runs only while someone holds the [`Watch`]: `service.rs` keeps one for as
+//! long as a page or a tile wants the state, so a closed panel costs nothing,
+//! not even a subscription.
 
 use futures_util::StreamExt;
 
@@ -51,10 +51,17 @@ async fn follow(
         .path("/org/bluez/hci0")?
         .build();
     let mut bt = zbus::MessageStream::for_match_rule(bt, &conn, Some(16)).await?;
+    // NetworkManager that starts or ends: it says nothing itself when it is
+    // killed.
+    let bus = zbus::fdo::DBusProxy::new(&conn).await?;
+    let mut owners = bus
+        .receive_name_owner_changed_with_args(&[(0, "org.freedesktop.NetworkManager")])
+        .await?;
     loop {
         tokio::select! {
             Some(_) = nm.next() => {}
             Some(_) = bt.next() => {}
+            Some(_) = owners.next() => {}
             // The holder dropped the Watch: the sender is gone.
             _ = stop.recv() => return Ok(()),
             else => return Ok(()),

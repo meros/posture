@@ -96,6 +96,9 @@ Tested together with Poise 0.10.0.
   Bluetooth headset is in the list also while the headset plays music, and one press changes it to calls.
 - **Bluetooth in the settings**: A page to pair, rename and forget devices, and to say which ones connect by
   themselves. When Bluetooth cannot be used it says why, with a button for what can be done.
+- **Network in the settings**: Saved networks, cables and adapters moved there from the launcher's Wi-Fi
+  page, beside each connection's addresses and DNS servers to copy. The page follows NetworkManager when
+  it stops and starts, and the Wi-Fi in use stays in view beside a cable.
 - **Reports**: Crash and problem reports stay on your computer. Their logs do not name your computer,
   your networks or who wrote to you.
 - **Copy as Nix**: Rounds your place to whole degrees, and says when the serial numbers of your screens

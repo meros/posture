@@ -13,7 +13,7 @@ fn services() -> Services {
         audio: Some(posture_audio::AudioService::fixture(
             posture_audio::made_up(),
         )),
-        bluetooth: None,
+        ..Default::default()
     }
 }
 
@@ -169,6 +169,7 @@ fn the_pages_are_in_the_order_people_look_for_them() {
         "Connections / Displays (displays)",
         "Connections / Sound (audio)",
         "Connections / Bluetooth (bluetooth)",
+        "Connections / Network (network)",
         "Look / Appearance (look)",
         "Look / Glass (glass)",
         "Desktop / Bar (bar)",
@@ -294,7 +295,7 @@ fn a_page_is_given_the_services() {
         let audio = posture_audio::AudioService::fixture(Default::default());
         let services = Services {
             audio: Some(audio.clone()),
-            bluetooth: None,
+            ..Default::default()
         };
         let section = SettingsSection::new(&services);
         let held = section.services.audio.as_ref().unwrap();

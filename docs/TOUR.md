@@ -59,15 +59,18 @@ on the page Sound.
 
 ## Wi-Fi
 
-`:wifi` lists the networks in range, VPNs and saved networks. A network that does not show its name is
-under "Join a hidden network…".
+`:wifi` lists the networks in range and your VPNs. A network that does not show its name is under "Join a
+hidden network…".
 
 Press a company or university network (802.1X) to sign in. It asks for your user name, your password
 and the server name, which your company can tell you, for example `wifi.example.org`. Posture sends
 the password only to a server with that name and a certificate that your system trusts. If the
 company has a certificate of its own, choose "A file…". The sign-in is saved for you only; the choice
 to share it, and other methods, are under "Other ways to sign in". To change your password later,
-open "Saved networks" and press Change.
+open "Network settings…" and press Change under "Saved networks".
+
+The settings have the same networks on the page Network, with cables, saved networks, and each
+connection's address, router and DNS servers to copy.
 
 ## Bluetooth
 

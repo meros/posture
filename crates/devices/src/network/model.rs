@@ -8,10 +8,12 @@ use super::{ActiveConnection, ConnectivityState, NetworkInterface, VpnConnection
 
 /// Everything the section shows at one moment. Read whole (`snapshot.rs`)
 /// whenever NetworkManager says something moved, never polled.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snapshot {
     /// NetworkManager is on the bus.
     pub available: bool,
+    /// Why it is not, when it is not.
+    pub missing: Missing,
     pub has_wifi: bool,
     pub wifi_enabled: bool,
     /// The radio is off at a hardware switch (NetworkManager's
@@ -23,6 +25,8 @@ pub struct Snapshot {
     pub bluetooth_powered: Option<bool>,
     pub active: ActiveConnection,
     pub details: Option<Details>,
+    /// The Wi-Fi in use, also while a cable carries the traffic.
+    pub wifi_details: Option<Details>,
     pub connectivity: ConnectivityState,
     /// Where NetworkManager checks for a captive portal; opening it in a
     /// browser is what gets redirected to the login page.
@@ -36,14 +40,21 @@ pub struct Snapshot {
     pub interfaces: Vec<NetworkInterface>,
     /// A Wi-Fi connection on its way up, and how far it got.
     pub activating: Option<Activation>,
-    /// The Wi-Fi device's `NMDeviceState` and the reason it got there. A
-    /// failed join shows as a disconnected device with a failure reason;
-    /// the section knows which network it was joining and names it.
-    pub wifi_state: u32,
-    pub wifi_reason: u32,
     /// When the Wi-Fi device last finished a scan (NetworkManager's
     /// `LastScan`, ms on the boot clock); moves when fresh results land.
     pub last_scan: i64,
+}
+
+/// Why nothing answers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Missing {
+    /// Nobody has been asked yet.
+    #[default]
+    Unread,
+    /// The system comes without NetworkManager.
+    Service,
+    /// It is there and does not run, or does not answer.
+    Answer,
 }
 
 /// The connected network, in more detail than its row.
@@ -55,14 +66,27 @@ pub struct Details {
     pub ip6: Option<String>,
     pub gateway: Option<String>,
     pub dns: Vec<String>,
-    /// Link speed in Mb/s (`Device.Wireless.Bitrate` is kb/s).
+    /// The address was given by hand, not by the router.
+    pub fixed: bool,
+    /// Link speed in Mb/s.
     pub bitrate_mbps: Option<u32>,
     pub freq_mhz: Option<u32>,
     pub security: String,
     pub metered: Metered,
     /// The stored connection behind it, for the switches that edit it.
-    pub connection_id: Option<String>,
+    pub connection: Option<Connection>,
+    /// It joins by itself.
+    pub autoconnect: bool,
     pub power_saving: bool,
+}
+
+/// A stored connection. Two may have one name, so what edits one goes by the
+/// path.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Connection {
+    pub path: String,
+    /// What `nm-connection-editor` calls it.
+    pub uuid: String,
 }
 
 /// `NMMetered`, as the device reports it.
@@ -96,6 +120,8 @@ impl Metered {
 /// A stored Wi-Fi connection.
 #[derive(Clone, PartialEq)]
 pub struct SavedNetwork {
+    /// What NetworkManager keeps it at: names can be the same.
+    pub path: String,
     /// The connection's name, which is not always its SSID.
     pub id: String,
     pub ssid: String,
@@ -187,12 +213,6 @@ pub fn failure_text(reason: u32) -> String {
     }
 }
 
-/// Whether a failure is one a password fixes, so the row opens its
-/// password field instead of only saying so.
-pub fn wants_password(reason: u32) -> bool {
-    matches!(reason, 7..=10 | 54)
-}
-
 /// The order to draw `fresh` in, given the order the rows had (`prev`, by
 /// SSID). The connected network leads and saved networks come before
 /// strangers; inside those groups a network already on screen keeps its
@@ -226,6 +246,9 @@ pub fn settle(prev: &[String], mut fresh: Vec<WifiNetwork>) -> Vec<WifiNetwork> 
 /// A row's second line: security, band, and "Saved".
 pub fn row_subtitle(n: &WifiNetwork) -> String {
     let mut parts: Vec<String> = Vec::new();
+    if n.in_use {
+        parts.push("Connected".to_string());
+    }
     parts.push(if n.security.is_empty() {
         "Open".to_string()
     } else if is_company(&n.security) {
@@ -359,11 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn password_failures_open_the_field() {
-        for r in [7, 8, 9, 10, 54] {
-            assert!(wants_password(r), "{r}");
-        }
-        assert!(!wants_password(53));
+    fn a_failure_is_said_in_words() {
         assert_eq!(failure_text(8), "Wrong password");
         assert_eq!(failure_text(7), "Password needed");
         assert_eq!(failure_text(999), "Failed (reason 999)");

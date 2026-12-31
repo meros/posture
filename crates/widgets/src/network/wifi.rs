@@ -14,7 +14,8 @@ use gtk4::prelude::*;
 use gtk4::{ListBoxRow, PasswordEntry, Revealer, RevealerTransitionType, Spinner};
 
 use posture_base_core::asking::Asking;
-use posture_devices::network::company::{Company, is_beyond, is_company};
+use posture_devices::network::company::{is_beyond, is_company};
+use posture_devices::network::service::Ask;
 use posture_devices::network::{WifiNetwork, signal_icon};
 use posture_devices::network::{
     model,
@@ -24,28 +25,6 @@ use posture_ui::ui;
 
 use super::company::{BEYOND, CompanyForm, IN_IWD, anyone_line};
 use super::{set_signal_glyph, signal_tone};
-
-/// What a row, or the hidden network's form, asks the section to do.
-/// Without `Debug`: it holds a password.
-#[derive(PartialEq)]
-pub enum Ask {
-    /// Bring up the saved connection with this id.
-    Saved(String),
-    /// Join a network.
-    Join {
-        ssid: String,
-        /// Empty for an open one.
-        password: String,
-        /// The access point's label.
-        security: String,
-        /// It does not broadcast its name.
-        hidden: bool,
-    },
-    /// Sign in to a company network.
-    Company(Box<Company>),
-    /// Give up the join in progress.
-    Stop,
-}
 
 /// A field for a network's password.
 pub fn password_entry() -> PasswordEntry {
@@ -253,16 +232,16 @@ impl WifiRow {
                 if n.in_use {
                     return;
                 }
-                let saved_id = model::saved_for(&saved_c.borrow(), &n).map(|s| s.id.clone());
+                let saved_path = model::saved_for(&saved_c.borrow(), &n).map(|s| s.path.clone());
                 if is_company(&n.security)
                     && let Some(form) = company(false).filter(|f| f.is_open())
                 {
                     form.close();
                     return;
                 }
-                if let Some(id) = saved_id {
+                if let Some(path) = saved_path {
                     tried.set(true);
-                    ask(Ask::Saved(id));
+                    ask(Ask::Saved(path));
                 } else if is_company(&n.security) {
                     if !iwd.get()
                         && !is_beyond(&n.security)

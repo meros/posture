@@ -229,6 +229,7 @@ impl Surfaces {
         let services = posture_settings::Services {
             audio: Some(self.services.audio.clone()),
             bluetooth: Some(self.services.bluetooth.clone()),
+            network: Some(self.services.network.clone()),
         };
         let settings = SettingsWindow::new(&self.app, &services);
         {

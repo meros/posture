@@ -3,13 +3,18 @@
 //! The render harness talks to the machine's real NetworkManager, and the
 //! states worth a picture ("connecting", "wrong password", "sign-in
 //! required", airplane mode) are ones nobody should cause on a real
-//! machine to take one. `POSTURE_NET_FIXTURE=<name>` makes the section
-//! draw one of these instead, with every action turned into a no-op.
+//! machine to take one. `POSTURE_NET_FIXTURE=<name>` makes the pages draw
+//! one of these instead, with every action turned into a no-op.
 
 use super::company::{Authority, Company};
-use super::model::{Activation, Details, Metered, SavedNetwork, Snapshot};
+use super::model::{
+    Activation, Connection, Details, Failure, Metered, Missing, SavedNetwork, Snapshot,
+};
+use super::service::NetState;
 use super::tailscale::{Peer, Status};
-use super::{ActiveConnection, ConnectivityState, NetworkInterface, VpnConnection, WifiNetwork};
+use super::{
+    ActiveConnection, ConnectivityState, Link, NetworkInterface, VpnConnection, WifiNetwork, model,
+};
 
 /// The fixture the environment asks for, if any.
 pub fn requested() -> Option<String> {
@@ -31,6 +36,41 @@ fn wifi(
         in_use,
         is_known: known,
         freq_mhz: Some(freq),
+    }
+}
+
+/// The connection numbered `n`.
+fn stored(n: u32) -> Connection {
+    Connection {
+        path: format!("/org/freedesktop/NetworkManager/Settings/{n}"),
+        uuid: format!("00000000-0000-4000-8000-{n:012}"),
+    }
+}
+
+fn saved(n: u32, ssid: &str, autoconnect: bool, last_used: u64) -> SavedNetwork {
+    SavedNetwork {
+        path: stored(n).path,
+        id: ssid.into(),
+        ssid: ssid.into(),
+        autoconnect,
+        last_used,
+        company: None,
+        unchecked: false,
+    }
+}
+
+/// A cable in the computer's own port.
+fn cable() -> Details {
+    Details {
+        device: "enp0s31f6".into(),
+        hw_address: Some("02:00:00:00:00:02".into()),
+        ip4: Some("192.168.1.50".into()),
+        gateway: Some("192.168.1.1".into()),
+        dns: vec!["192.168.1.1".into()],
+        bitrate_mbps: Some(1000),
+        connection: Some(stored(9)),
+        autoconnect: true,
+        ..Default::default()
     }
 }
 
@@ -59,9 +99,12 @@ fn base() -> Snapshot {
             freq_mhz: Some(5180),
             security: "WPA3".into(),
             metered: Metered::No,
-            connection_id: Some("Example 5G".into()),
+            connection: Some(stored(1)),
+            autoconnect: true,
             power_saving: false,
+            fixed: false,
         }),
+        wifi_details: None,
         connectivity: ConnectivityState::Full,
         portal_uri: Some("http://nmcheck.gnome.org/check_network_status.txt".into()),
         iwd: false,
@@ -74,30 +117,9 @@ fn base() -> Snapshot {
             wifi("Guest network", 28, "WPA2", 2462, false, false),
         ],
         saved: vec![
-            SavedNetwork {
-                id: "Example 5G".into(),
-                ssid: "Example 5G".into(),
-                autoconnect: true,
-                last_used: 1_790_400_000,
-                company: None,
-                unchecked: false,
-            },
-            SavedNetwork {
-                id: "Example".into(),
-                ssid: "Example".into(),
-                autoconnect: true,
-                last_used: 1_790_300_000,
-                company: None,
-                unchecked: false,
-            },
-            SavedNetwork {
-                id: "SJ Resenär".into(),
-                ssid: "SJ Resenär".into(),
-                autoconnect: false,
-                last_used: 1_780_000_000,
-                company: None,
-                unchecked: false,
-            },
+            saved(1, "Example 5G", true, 1_790_400_000),
+            saved(2, "Example", true, 1_790_300_000),
+            saved(3, "SJ Resenär", false, 1_780_000_000),
         ],
         vpns: vec![
             VpnConnection {
@@ -118,17 +140,40 @@ fn base() -> Snapshot {
             banned: false,
             label: "Ethernet (built-in)".into(),
             chipset: Some("Intel I219-LM".into()),
-            mac: None,
+            mac: Some("02:00:00:00:00:02".into()),
+            link: Link::NoCable,
+            details: None,
         }],
         activating: None,
-        wifi_state: 100,
-        wifi_reason: 0,
+        missing: Missing::Unread,
         last_scan: 1,
     }
 }
 
 /// The snapshot for `name`; unknown names get the connected state.
 pub fn snapshot(name: &str) -> Snapshot {
+    let mut s = state_of(name);
+    if s.has_wifi && s.active != ActiveConnection::Disconnected {
+        s.wifi_details = s.details.clone();
+    }
+    if name == "both" {
+        plug_in(&mut s);
+    }
+    s
+}
+
+/// A cable carries the traffic.
+fn plug_in(s: &mut Snapshot) {
+    s.details = Some(cable());
+    s.active = ActiveConnection::Ethernet {
+        device: "enp0s31f6".into(),
+    };
+    s.interfaces[0].enabled = true;
+    s.interfaces[0].link = Link::Up;
+    s.interfaces[0].details = Some(cable());
+}
+
+fn state_of(name: &str) -> Snapshot {
     let mut s = base();
     match name {
         "connecting" => {
@@ -136,7 +181,6 @@ pub fn snapshot(name: &str) -> Snapshot {
             s.details = None;
             s.connectivity = ConnectivityState::None;
             s.networks[0].in_use = false;
-            s.wifi_state = 70;
             s.activating = Some(Activation {
                 ssid: "Example 5G".into(),
                 stage: "Getting an address…",
@@ -147,8 +191,6 @@ pub fn snapshot(name: &str) -> Snapshot {
             s.details = None;
             s.connectivity = ConnectivityState::None;
             s.networks[0].in_use = false;
-            s.wifi_state = 30;
-            s.wifi_reason = 8;
         }
         // A company's networks: one new, one saved that nobody checks.
         "company" | "company-iwd" => {
@@ -159,10 +201,6 @@ pub fn snapshot(name: &str) -> Snapshot {
             s.saved.insert(
                 1,
                 SavedNetwork {
-                    id: "Example Guests".into(),
-                    ssid: "Example Guests".into(),
-                    autoconnect: true,
-                    last_used: 1_790_350_000,
                     company: Some(Company {
                         ssid: "Example Guests".into(),
                         user: "user".into(),
@@ -170,6 +208,7 @@ pub fn snapshot(name: &str) -> Snapshot {
                         ..Default::default()
                     }),
                     unchecked: true,
+                    ..saved(4, "Example Guests", true, 1_790_350_000)
                 },
             );
         }
@@ -184,7 +223,7 @@ pub fn snapshot(name: &str) -> Snapshot {
                 d.freq_mhz = Some(2412);
                 d.bitrate_mbps = Some(72);
                 d.security = String::new();
-                d.connection_id = Some("Demo Café".into());
+                d.connection = Some(stored(5));
                 d.metered = Metered::GuessYes;
             }
             s.connectivity = ConnectivityState::Portal;
@@ -203,7 +242,17 @@ pub fn snapshot(name: &str) -> Snapshot {
         }
         // NetworkManager is not on the bus.
         "service-down" => {
-            s = Snapshot::default();
+            s = Snapshot {
+                missing: Missing::Answer,
+                ..Default::default()
+            };
+        }
+        // The system comes without NetworkManager.
+        "no-service" => {
+            s = Snapshot {
+                missing: Missing::Service,
+                ..Default::default()
+            };
         }
         // The radio is off at a hardware switch.
         "blocked" => {
@@ -218,24 +267,32 @@ pub fn snapshot(name: &str) -> Snapshot {
         "no-wifi" => {
             s.has_wifi = false;
             s.wifi_enabled = false;
+            s.bluetooth_powered = None;
             s.networks.clear();
-            s.details = None;
-            s.active = ActiveConnection::Ethernet {
-                device: "enp0s31f6".into(),
-            };
+            s.saved.clear();
+            plug_in(&mut s);
         }
         _ => {}
     }
     s
 }
 
-/// The joining network a fixture failure belongs to.
-pub fn pending(name: &str) -> Option<String> {
-    (name == "wrong-password").then(|| "Example 5G".to_string())
+/// Everything the pages draw for `name`.
+pub fn state(name: &str) -> NetState {
+    NetState {
+        snap: snapshot(name),
+        tailscale: tailscale(name),
+        failure: (name == "wrong-password").then(|| Failure {
+            ssid: "Example 5G".into(),
+            text: model::failure_text(8),
+            needs_password: true,
+        }),
+        ..Default::default()
+    }
 }
 
 pub fn tailscale(name: &str) -> Option<Status> {
-    (name != "airplane").then(|| Status {
+    (!matches!(name, "airplane" | "no-service")).then(|| Status {
         state: "Running".into(),
         tailnet: Some("example.github".into()),
         self_ip: Some("100.64.0.1".into()),

@@ -6,7 +6,6 @@ use std::rc::{Rc, Weak};
 
 use posture_launcher::route::Route;
 use posture_launcher::{LauncherView, SearchSnapshot, WINDOW_PROVIDER};
-use posture_widgets::network::NetworkSection;
 
 use crate::cards::Cards;
 use crate::geometry::StageGeometry;
@@ -17,7 +16,6 @@ use crate::phase::{self, Phase, QuerySignals};
 pub(super) struct Results {
     pub(super) cards: Cards,
     pub(super) pager: Weak<Pager>,
-    pub(super) network: NetworkSection,
     pub(super) geometry: Rc<Cell<StageGeometry>>,
 }
 
@@ -90,9 +88,6 @@ impl Results {
                 true
             }
             Route::Deck(page) => {
-                if page == "wifi" && pager.page().as_deref() != Some("wifi") {
-                    self.network.trigger_scan();
-                }
                 pager.show_typed(page);
                 true
             }

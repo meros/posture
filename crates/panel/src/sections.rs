@@ -136,7 +136,7 @@ impl Sections {
         let sections = Self {
             audio: AudioSection::new(services.audio.clone()),
             brightness: BrightnessSection::new(),
-            network: NetworkSection::new(),
+            network: NetworkSection::new(services.network.clone()),
             bluetooth: BluetoothSection::new(services.bluetooth.clone()),
             display: DisplaySection::new(),
             media: MediaSection::new(services.mpris.clone()),

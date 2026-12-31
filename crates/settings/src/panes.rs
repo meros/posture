@@ -13,6 +13,7 @@ pub mod idle;
 pub mod input;
 pub mod launcher;
 pub mod look;
+pub mod network;
 pub mod quality;
 pub mod system;
 #[cfg(test)]

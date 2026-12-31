@@ -8,6 +8,7 @@ fn fixture_services() -> HelmServices {
     HelmServices {
         audio: posture_audio::AudioService::fixture(Default::default()),
         bluetooth: posture_devices::bluetooth::BluetoothService::fixture(Default::default()),
+        network: posture_devices::network::service::NetworkService::fixture(Default::default()),
         mpris: posture_system::mpris::MprisService::fixture(None),
         modules: posture_modules::Modules::start(&[]),
     }
@@ -92,6 +93,7 @@ fn a_dropped_helm_is_freed() {
                 ("audio", s.audio.changes().len()),
                 ("audio level", s.audio.level_changes().len()),
                 ("bluetooth", s.bluetooth.changes().len()),
+                ("network", s.network.changes().len()),
                 ("mpris", s.mpris.changes().len()),
                 ("notifications", store.borrow().change_slots()),
             ]

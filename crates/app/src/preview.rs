@@ -457,7 +457,7 @@ pub fn run(component: &str) {
                 host.append(&components::page(page));
             }
             "network" => {
-                let s = Box::leak(Box::new(NetworkSection::new()));
+                let s = Box::leak(Box::new(NetworkSection::new(posture_devices::network::service::NetworkService::start())));
                 // The panel opens this as a subsheet page (`posture_panel`), which
                 // is the only state it is ever seen in. Without this the
                 // harness rendered the collapsed summary row on an empty
@@ -616,6 +616,8 @@ pub fn run(component: &str) {
 /// Made-up states for the previews: every row state at once.
 pub(crate) mod fixtures {
     use posture_devices::bluetooth::{self, BtState};
+    use posture_devices::network::fixture;
+    use posture_devices::network::service::NetworkService;
 
     /// What settings show, with nothing of this computer's in it.
     pub fn services() -> posture_settings::Services {
@@ -624,7 +626,12 @@ pub(crate) mod fixtures {
                 posture_audio::made_up(),
             )),
             bluetooth: Some(bluetooth::BluetoothService::fixture(self::bluetooth())),
+            network: Some(network()),
         }
+    }
+
+    pub fn network() -> std::rc::Rc<NetworkService> {
+        NetworkService::fixture(fixture::state(&fixture::requested().unwrap_or_default()))
     }
 
     pub fn bluetooth() -> BtState {

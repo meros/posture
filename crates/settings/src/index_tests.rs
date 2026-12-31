@@ -63,6 +63,12 @@ fn synonyms_find_their_row() {
         ("pair", "Bluetooth › Nearby"),
         ("bluetooth", "Bluetooth"),
         ("bluetooth not working", "Bluetooth"),
+        ("saved networks", "Network › Saved networks"),
+        ("forget wifi", "Network › Saved networks"),
+        ("ip address", "Network › Wi-Fi"),
+        ("dns", "Network › Wi-Fi"),
+        ("ethernet", "Network › Wired"),
+        ("vpn", "Network › VPN"),
         ("accent colour", "Appearance › Accent"),
         // Words people type that named nothing before.
         ("font", "Displays › Display › Scale"),

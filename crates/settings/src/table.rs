@@ -13,6 +13,7 @@ use crate::panes::{self, View};
 pub struct Services {
     pub audio: Option<Rc<posture_audio::AudioService>>,
     pub bluetooth: Option<Rc<posture_devices::bluetooth::BluetoothService>>,
+    pub network: Option<Rc<posture_devices::network::service::NetworkService>>,
 }
 
 /// Which sidebar group a pane sits in, in the sidebar's order.
@@ -56,7 +57,7 @@ pub(super) struct Pane {
     pub(super) build: fn(&Services) -> Rc<dyn View>,
 }
 
-pub(super) static PANES: [Pane; 13] = [
+pub(super) static PANES: [Pane; 14] = [
     Pane {
         name: "displays",
         title: "Displays",
@@ -86,6 +87,16 @@ pub(super) static PANES: [Pane; 13] = [
         prefixes: &[":pair"],
         search: panes::bluetooth::SEARCH,
         build: |s| Rc::new(panes::bluetooth::BluetoothPane::new(s.bluetooth.clone())),
+    },
+    Pane {
+        name: "network",
+        title: "Network",
+        also: &["Internet"],
+        glyph: posture_devices::network::ICON_NETWORK,
+        group: Group::Connections,
+        prefixes: &[":ip", ":dns", ":ethernet", ":saved"],
+        search: panes::network::SEARCH,
+        build: |s| Rc::new(panes::network::NetworkPane::new(s.network.clone())),
     },
     Pane {
         name: "look",

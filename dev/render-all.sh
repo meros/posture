@@ -80,6 +80,7 @@ settings-glass|preview:settings.glass|1400x1400|
 settings-displays|preview:settings.displays|1400x1400|
 settings-sound|preview:settings.audio|1400x1400|
 settings-bluetooth|preview:settings.bluetooth|1400x1400|
+settings-network|preview:settings.network|1400x1600|
 users|preview:users|700x600|
 '
 

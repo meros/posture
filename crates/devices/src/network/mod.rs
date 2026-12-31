@@ -18,6 +18,7 @@ pub mod join;
 pub mod model;
 pub mod naming;
 mod nm;
+pub mod service;
 pub mod snapshot;
 pub mod tailscale;
 pub mod watch;
@@ -31,6 +32,7 @@ pub const ICON_SIGNAL_EXCELLENT: &str = "󰤨";
 pub const ICON_ETHERNET: &str = "󰈀";
 pub const ICON_DISCONNECTED: &str = "󰤭";
 pub const ICON_VPN: &str = "󰦝";
+pub const ICON_NETWORK: &str = "󰛳";
 
 // ── NetworkManager connection type identifiers ────────────────────────────────
 const NM_TYPE_WIFI: &str = "802-11-wireless";
@@ -78,7 +80,7 @@ pub fn signal_icon(strength: u8) -> &'static str {
 
 // ── Data types ────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WifiNetwork {
     pub ssid: String,
     pub signal: u8,
@@ -103,14 +105,14 @@ pub enum ActiveConnection {
     Disconnected,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct VpnConnection {
     pub name: String,
     pub active: bool,
     pub vpn_type: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NetworkInterface {
     pub device: String,
     pub iface_type: String,
@@ -124,6 +126,31 @@ pub struct NetworkInterface {
     pub chipset: Option<String>,
     /// The key a name the person gave it is stored under.
     pub mac: Option<String>,
+    pub link: Link,
+    /// Addresses and the rest, while it is connected.
+    pub details: Option<model::Details>,
+}
+
+/// How far an adapter is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Link {
+    Up,
+    Coming,
+    /// Nothing is plugged into it.
+    NoCable,
+    #[default]
+    Down,
+}
+
+impl Link {
+    fn of(device_state: u32) -> Link {
+        match device_state {
+            nm::DEVICE_STATE_ACTIVATED => Link::Up,
+            nm::DEVICE_STATE_UNAVAILABLE => Link::NoCable,
+            40..nm::DEVICE_STATE_ACTIVATED => Link::Coming,
+            _ => Link::Down,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -347,6 +374,9 @@ pub fn get_network_interfaces() -> Vec<NetworkInterface> {
                     .unwrap_or_else(|| device.interface.clone()),
                 chipset: naming::chipset(root, &device.interface),
                 mac: nm::permanent_mac(&conn, &device.path, device.device_type),
+                link: Link::of(device.state),
+                details: (device.state == nm::DEVICE_STATE_ACTIVATED)
+                    .then(|| snapshot::details(&conn, &device)),
                 device: device.interface,
                 iface_type: iface_type.to_string(),
                 banned,
@@ -550,7 +580,7 @@ pub fn iface_type_icon(iface_type: &str) -> &'static str {
         "wifi" => ICON_SIGNAL_EXCELLENT,
         "ethernet" => ICON_ETHERNET,
         NM_TYPE_WIREGUARD | NM_TYPE_VPN => ICON_VPN,
-        _ => "󰛳",
+        _ => ICON_NETWORK,
     }
 }
 
@@ -573,56 +603,6 @@ pub fn check_connectivity() -> ConnectivityState {
         Some(4) => ConnectivityState::Full,
         _ => ConnectivityState::Unknown,
     }
-}
-
-// ── WiFi power saving ─────────────────────────────────────────────────────────
-
-/// `802-11-wireless.powersave`: 0 default, 1 ignore, 2 disable, 3 enable.
-const POWERSAVE_DISABLE: u32 = 2;
-const POWERSAVE_ENABLE: u32 = 3;
-
-pub fn set_wifi_power_saving(conn_name: &str, enable: bool) -> NmResult {
-    let conn_name = conn_name.to_string();
-    acting(move |conn| {
-        let path = wifi_connection_path(conn, &conn_name)
-            .ok_or_else(|| format!("no saved network named {conn_name}"))?;
-        let proxy = nm::proxy(conn, &path, nm::IFACE_CONNECTION)?;
-
-        // Read-modify-write: `Update` replaces the whole connection, so
-        // anything not carried over here would be silently dropped.
-        let mut settings: std::collections::HashMap<
-            String,
-            std::collections::HashMap<String, zbus::zvariant::OwnedValue>,
-        > = proxy
-            .call("GetSettings", &())
-            .map_err(|e| nm::dbus_message(&e))?;
-
-        let value = if enable {
-            POWERSAVE_ENABLE
-        } else {
-            POWERSAVE_DISABLE
-        };
-        settings
-            .entry(NM_TYPE_WIFI.to_string())
-            .or_default()
-            .insert(
-                "powersave".to_string(),
-                zbus::zvariant::Value::from(value)
-                    .try_into()
-                    .map_err(|e| format!("powersave: {e}"))?,
-            );
-
-        proxy
-            .call::<_, _, ()>("Update", &(settings,))
-            .map_err(|e| nm::dbus_message(&e))
-    })
-}
-
-fn wifi_connection_path(conn: &zbus::blocking::Connection, name: &str) -> Option<String> {
-    nm::stored_connections(conn)
-        .into_iter()
-        .find(|(_, id, kind)| id == name && kind == NM_TYPE_WIFI)
-        .map(|(path, _, _)| path)
 }
 
 #[cfg(test)]
@@ -812,10 +792,7 @@ mod live {
             s.active, s.connectivity, s.portal_uri
         );
         println!("details {:?}", s.details);
-        println!(
-            "state {} reason {} activating {:?} last_scan {}",
-            s.wifi_state, s.wifi_reason, s.activating, s.last_scan
-        );
+        println!("activating {:?} last_scan {}", s.activating, s.last_scan);
         for n in s.networks.iter().take(12) {
             println!(
                 "  {:>3}% {:<10} {:<24} known={} in_use={}",
