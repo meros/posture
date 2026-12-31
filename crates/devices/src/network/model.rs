@@ -8,10 +8,12 @@ use super::{ActiveConnection, ConnectivityState, NetworkInterface, VpnConnection
 
 /// Everything the section shows at one moment. Read whole (`snapshot.rs`)
 /// whenever NetworkManager says something moved, never polled.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snapshot {
     /// NetworkManager is on the bus.
     pub available: bool,
+    /// Why it is not, when it is not.
+    pub missing: Missing,
     pub has_wifi: bool,
     pub wifi_enabled: bool,
     /// The radio is off at a hardware switch (NetworkManager's
@@ -46,6 +48,18 @@ pub struct Snapshot {
     pub last_scan: i64,
 }
 
+/// Why nothing answers.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Missing {
+    /// Nobody has been asked yet.
+    #[default]
+    Unread,
+    /// The system comes without NetworkManager.
+    Service,
+    /// It is there and does not run, or does not answer.
+    Answer,
+}
+
 /// The connected network, in more detail than its row.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Details {
@@ -55,14 +69,27 @@ pub struct Details {
     pub ip6: Option<String>,
     pub gateway: Option<String>,
     pub dns: Vec<String>,
-    /// Link speed in Mb/s (`Device.Wireless.Bitrate` is kb/s).
+    /// The address was given by hand, not by the router.
+    pub fixed: bool,
+    /// Link speed in Mb/s.
     pub bitrate_mbps: Option<u32>,
     pub freq_mhz: Option<u32>,
     pub security: String,
     pub metered: Metered,
     /// The stored connection behind it, for the switches that edit it.
-    pub connection_id: Option<String>,
+    pub connection: Option<Connection>,
+    /// It joins by itself.
+    pub autoconnect: bool,
     pub power_saving: bool,
+}
+
+/// A stored connection. Two may have one name, so what edits one goes by the
+/// path.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Connection {
+    pub path: String,
+    /// What `nm-connection-editor` calls it.
+    pub uuid: String,
 }
 
 /// `NMMetered`, as the device reports it.
@@ -96,6 +123,8 @@ impl Metered {
 /// A stored Wi-Fi connection.
 #[derive(Clone, PartialEq)]
 pub struct SavedNetwork {
+    /// What NetworkManager keeps it at: names can be the same.
+    pub path: String,
     /// The connection's name, which is not always its SSID.
     pub id: String,
     pub ssid: String,

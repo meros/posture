@@ -48,6 +48,12 @@ pub const DEVICE_TYPE_ETHERNET: u32 = 1;
 /// `NM_DEVICE_STATE_UNMANAGED`. Devices not managed by NetworkManager.
 pub const DEVICE_STATE_UNMANAGED: u32 = 10;
 
+/// `NM_DEVICE_STATE_UNAVAILABLE`: for a wired adapter, no cable.
+pub const DEVICE_STATE_UNAVAILABLE: u32 = 20;
+
+/// `NM_DEVICE_STATE_ACTIVATED`.
+pub const DEVICE_STATE_ACTIVATED: u32 = 100;
+
 /// `NM_DEVICE_STATE_DISCONNECTED`. Anything at or below this is a device
 /// that cannot carry traffic without something else happening first.
 pub const DEVICE_STATE_DISCONNECTED: u32 = 30;
