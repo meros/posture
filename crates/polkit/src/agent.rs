@@ -14,6 +14,7 @@ use futures_util::StreamExt;
 use posture_base_core::logind;
 use tokio::sync::oneshot;
 use zbus::interface;
+use zbus::names::OwnedUniqueName;
 use zbus::zvariant::OwnedValue;
 
 use super::session;
@@ -213,10 +214,11 @@ async fn run(sender: async_channel::Sender<AgentEvent>) -> zbus::Result<()> {
 /// What can make a registration stale. polkit announces neither to the agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Change {
-    /// polkitd restarted (a `nixos-rebuild switch` that touches it) and
-    /// dropped every agent: the fingerprint prompt still appears, but every
-    /// authentication ends in "No session for cookie".
-    PolkitRestarted,
+    /// polkitd started. After a restart (a `nixos-rebuild switch` that
+    /// touches it) it has dropped every agent: the fingerprint prompt still
+    /// appears, but every authentication ends in "No session for cookie".
+    /// It can also be the start that our own registration caused.
+    PolkitStarted,
     /// A session came or went. When the user logged in again (the greeter
     /// after the lock, a new compositor), the display session polkitd routes
     /// this user's requests to is a new one with no agent: pkexec falls back
@@ -231,7 +233,10 @@ trait Bus {
     async fn next_change(&mut self) -> Option<Change>;
     /// The session polkitd sees this process in, right now.
     async fn current_session(&mut self) -> zbus::Result<String>;
-    async fn register(&mut self, session_id: &str) -> zbus::Result<()>;
+    /// Register, and return the bus name of the polkitd that accepted it.
+    async fn register(&mut self, session_id: &str) -> zbus::Result<Option<OwnedUniqueName>>;
+    /// The bus name of the polkitd that runs now, `None` when none does.
+    async fn polkitd(&mut self) -> Option<OwnedUniqueName>;
     async fn unregister(&mut self, session_id: &str) -> zbus::Result<()>;
     fn now(&self) -> Instant;
     async fn sleep(&mut self, wait: Duration);
@@ -241,6 +246,7 @@ trait Bus {
 
 struct SystemBus {
     conn: zbus::Connection,
+    dbus: zbus::fdo::DBusProxy<'static>,
     owner_changes: zbus::fdo::NameOwnerChangedStream,
     sessions_new: logind::SessionNewStream,
     sessions_removed: logind::SessionRemovedStream,
@@ -257,6 +263,7 @@ impl SystemBus {
         let sessions_removed = manager.receive_session_removed().await?;
         Ok(Self {
             conn,
+            dbus,
             owner_changes,
             sessions_new,
             sessions_removed,
@@ -273,7 +280,7 @@ impl Bus for SystemBus {
                     // re-registration belongs to the signal that announces
                     // its replacement.
                     Ok(args) if args.new_owner().is_none() => {}
-                    Ok(_) => return Some(Change::PolkitRestarted),
+                    Ok(_) => return Some(Change::PolkitStarted),
                     Err(e) => log::warn!("polkit agent: malformed NameOwnerChanged: {e}"),
                 },
                 new = self.sessions_new.next() => return new.map(|_| Change::Sessions),
@@ -286,8 +293,13 @@ impl Bus for SystemBus {
         session::current_session_id(&self.conn).await
     }
 
-    async fn register(&mut self, session_id: &str) -> zbus::Result<()> {
+    async fn register(&mut self, session_id: &str) -> zbus::Result<Option<OwnedUniqueName>> {
         register(&self.conn, session_id).await
+    }
+
+    async fn polkitd(&mut self) -> Option<OwnedUniqueName> {
+        let name = zbus::names::BusName::from_static_str(POLKIT_BUS_NAME).ok()?;
+        self.dbus.get_name_owner(name).await.ok()
     }
 
     async fn unregister(&mut self, session_id: &str) -> zbus::Result<()> {
@@ -318,6 +330,13 @@ impl Bus for SystemBus {
     }
 }
 
+/// A registration that polkitd accepted.
+struct Registered {
+    session: String,
+    /// The polkitd that has it. Another one knows nothing of it.
+    polkitd: Option<OwnedUniqueName>,
+}
+
 /// Register, then keep the registration on the user's display session.
 /// Returns only when the agent can no longer serve: an error when a
 /// registration failed for good, `Ok` when a watch ended. Either way
@@ -326,7 +345,15 @@ async fn follow(mut bus: impl Bus) -> zbus::Result<()> {
     let mut registered = register_current(&mut bus, None).await?;
 
     while let Some(change) = bus.next_change().await {
-        if change == Change::PolkitRestarted {
+        if change == Change::PolkitStarted {
+            // The signal may be older than the registration: registering
+            // starts a polkitd that does not run yet, and a retry can reach
+            // the new one before its signal is read. A second registration
+            // would be refused because of our own.
+            if registered.polkitd.is_some() && bus.polkitd().await == registered.polkitd {
+                log::debug!("polkit agent: registered with this {POLKIT_BUS_NAME} already");
+                continue;
+            }
             log::info!("polkit agent: {POLKIT_BUS_NAME} restarted, re-registering");
             registered = register_current(&mut bus, None).await?;
             continue;
@@ -337,12 +364,13 @@ async fn follow(mut bus: impl Bus) -> zbus::Result<()> {
         // up) the user may have no display session at all; nothing can be
         // registered for then, and the login's SessionNew brings us back.
         match bus.current_session().await {
-            Ok(id) if id == registered => {}
+            Ok(id) if id == registered.session => {}
             Ok(id) => {
                 log::info!(
-                    "polkit agent: display session moved {registered} -> {id}, re-registering"
+                    "polkit agent: display session moved {} -> {id}, re-registering",
+                    registered.session
                 );
-                registered = register_current(&mut bus, Some(&registered)).await?;
+                registered = register_current(&mut bus, Some(&registered.session)).await?;
             }
             Err(e) => {
                 log::info!("polkit agent: no display session right now ({e}); waiting for one");
@@ -353,8 +381,8 @@ async fn follow(mut bus: impl Bus) -> zbus::Result<()> {
 }
 
 /// Register for the session polkitd sees this process in, resolving it
-/// again on every attempt, and return that session's id. `previous`, the
-/// session registered before, is released first.
+/// again on every attempt. `previous`, the session registered before, is
+/// released first.
 ///
 /// Retried: after a re-exec (lib.rs, `reexec`) polkitd may not have noticed
 /// the old image's connection close yet, and refuses a second agent for the
@@ -362,7 +390,7 @@ async fn follow(mut bus: impl Bus) -> zbus::Result<()> {
 /// still be moving. An error here ends the process (see [`start`]), except
 /// that a session with another agent is no failure to restart for: say it
 /// once and wait for the place.
-async fn register_current(bus: &mut impl Bus, previous: Option<&str>) -> zbus::Result<String> {
+async fn register_current(bus: &mut impl Bus, previous: Option<&str>) -> zbus::Result<Registered> {
     if let Some(old) = previous {
         // Best effort: polkitd may refuse it now that the caller is no
         // longer in that session, and drops the entry with the session
@@ -376,13 +404,19 @@ async fn register_current(bus: &mut impl Bus, previous: Option<&str>) -> zbus::R
     let mut said = false;
     loop {
         let attempt = match bus.current_session().await {
-            Ok(id) => bus.register(&id).await.map(|()| id),
+            Ok(id) => bus.register(&id).await.map(|polkitd| Registered {
+                session: id,
+                polkitd,
+            }),
             Err(e) => Err(e),
         };
         match attempt {
-            Ok(id) => {
-                log::info!("polkit agent registered for session {id} at {AGENT_OBJECT_PATH}");
-                return Ok(id);
+            Ok(registered) => {
+                log::info!(
+                    "polkit agent registered for session {} at {AGENT_OBJECT_PATH}",
+                    registered.session
+                );
+                return Ok(registered);
             }
             Err(e) if bus.now() < deadline => {
                 log::info!("polkit agent: registration refused ({e}); retrying in {wait:?}");
@@ -428,20 +462,25 @@ async fn unregister(conn: &zbus::Connection, session_id: &str) -> zbus::Result<(
         .await
 }
 
-/// Hand this agent to the polkit Authority as the one serving `session_id`.
-async fn register(conn: &zbus::Connection, session_id: &str) -> zbus::Result<()> {
+/// Hand this agent to the polkit Authority as the one serving `session_id`,
+/// and return the bus name the answer came from.
+async fn register(
+    conn: &zbus::Connection,
+    session_id: &str,
+) -> zbus::Result<Option<OwnedUniqueName>> {
     let subject = (
         "unix-session".to_string(),
         session::subject_details(session_id)?,
     );
     let locale = std::env::var("LANG").unwrap_or_else(|_| "en_US.UTF-8".into());
-    authority(conn)
+    let answer = authority(conn)
         .await?
-        .call::<_, _, ()>(
+        .call_method(
             "RegisterAuthenticationAgent",
             &(&subject, locale.as_str(), AGENT_OBJECT_PATH),
         )
-        .await
+        .await?;
+    Ok(answer.header().sender().map(|s| s.to_owned().into()))
 }
 
 #[cfg(test)]
@@ -471,10 +510,19 @@ mod tests {
     /// session logind reports from then on (`None`: the greeter is up).
     type Step = (Change, Option<&'static str>);
 
+    const TAKEN: &str = "An authentication agent already exists for the given subject";
+
     /// polkitd and logind as the agent sees them. polkitd accepts only the
-    /// display session, as the real one does, unless told to refuse. The
-    /// clock moves only when the agent sleeps.
+    /// display session, and one agent for it, as the real one does, unless
+    /// told to refuse. The clock moves only when the agent sleeps.
     struct Fake {
+        /// Which polkitd runs: a restart counts it up.
+        polkitd: usize,
+        /// The session this polkitd has an agent for.
+        has_agent: Option<String>,
+        /// Starts of polkitd that happened before the first registration
+        /// and are read after it.
+        old_starts: usize,
         display: Option<&'static str>,
         steps: VecDeque<Step>,
         /// Registrations refused before polkitd starts accepting.
@@ -493,6 +541,9 @@ mod tests {
     impl Fake {
         fn new(display: Option<&'static str>, steps: &[Step]) -> Self {
             Self {
+                polkitd: 1,
+                has_agent: None,
+                old_starts: 0,
                 display,
                 steps: steps.iter().copied().collect(),
                 refuse: 0,
@@ -521,10 +572,22 @@ mod tests {
         zbus::Error::Failure(why.into())
     }
 
+    fn owner(polkitd: usize) -> OwnedUniqueName {
+        format!(":1.{polkitd}").try_into().expect("a unique name")
+    }
+
     impl Bus for Fake {
         async fn next_change(&mut self) -> Option<Change> {
             let (change, display) = self.steps.pop_front()?;
             self.display = display;
+            if change == Change::PolkitStarted {
+                if self.old_starts > 0 {
+                    self.old_starts -= 1;
+                } else {
+                    self.polkitd += 1;
+                    self.has_agent = None;
+                }
+            }
             Some(change)
         }
 
@@ -534,7 +597,11 @@ mod tests {
                 .ok_or_else(|| refused("no display session"))
         }
 
-        async fn register(&mut self, session_id: &str) -> zbus::Result<()> {
+        async fn polkitd(&mut self) -> Option<OwnedUniqueName> {
+            Some(owner(self.polkitd))
+        }
+
+        async fn register(&mut self, session_id: &str) -> zbus::Result<Option<OwnedUniqueName>> {
             self.calls.borrow_mut().push(reg(session_id));
             if self.refuse > 0 {
                 self.refuse -= 1;
@@ -543,7 +610,11 @@ mod tests {
             if self.display != Some(session_id) {
                 return Err(refused("Passed session and the caller's differ"));
             }
-            Ok(())
+            if self.has_agent.as_deref() == Some(session_id) {
+                return Err(refused(TAKEN));
+            }
+            self.has_agent = Some(session_id.into());
+            Ok(Some(owner(self.polkitd)))
         }
 
         async fn unregister(&mut self, session_id: &str) -> zbus::Result<()> {
@@ -561,6 +632,9 @@ mod tests {
         async fn sleep(&mut self, wait: Duration) {
             self.clock += wait;
             self.slept.borrow_mut().push(wait);
+            // No real time passes here, so an agent that waits for ever would
+            // fill the memory.
+            assert!(self.slept.borrow().len() < 100, "still not registered");
             if let Some(id) = self.moves_while_waiting.pop_front() {
                 self.display = Some(id);
             }
@@ -616,10 +690,24 @@ mod tests {
 
     #[test]
     fn a_polkitd_restart_registers_the_same_session_again() {
-        let steps = [(Change::PolkitRestarted, Some("26"))];
+        let steps = [(Change::PolkitStarted, Some("26"))];
         let (result, calls, _) = Fake::new(Some("26"), &steps).run();
         assert!(result.is_ok());
         assert_eq!(calls, [reg("26"), reg("26")]);
+    }
+
+    /// Our own registration starts a polkitd that did not run, and the news of
+    /// that start is read after the answer. A restart after that still counts.
+    #[test]
+    fn the_start_that_registering_caused_is_no_restart() {
+        let mut bus = Fake::new(Some("26"), &[(Change::PolkitStarted, Some("26")); 2]);
+        bus.old_starts = 1;
+        let said = bus.said.clone();
+        let (result, calls, slept) = bus.run();
+        assert!(result.is_ok());
+        assert_eq!(calls, [reg("26"), reg("26")]);
+        assert!(slept.is_empty());
+        assert_eq!(*said.borrow(), 0);
     }
 
     /// The session is resolved on each attempt, so one that moves during a
@@ -654,7 +742,7 @@ mod tests {
     #[test]
     fn waits_for_the_place_of_another_agent() {
         let mut bus = Fake::new(Some("26"), &[]);
-        bus.why = "An authentication agent already exists for the given subject";
+        bus.why = TAKEN;
         bus.refuse = 20;
         let said = bus.said.clone();
         let (result, calls, slept) = bus.run();
