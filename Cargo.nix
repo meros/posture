@@ -6109,6 +6109,10 @@ rec {
             packageId = "posture-base-core";
           }
           {
+            name = "posture-devices";
+            packageId = "posture-devices";
+          }
+          {
             name = "posture-model";
             packageId = "posture-model";
           }

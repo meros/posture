@@ -144,6 +144,7 @@ fn the_helper_decides_a_pkexec_password() {
             active: None,
             queue: VecDeque::new(),
             sessions: 0,
+            network: Default::default(),
         }));
         let (told, runs) = (at.join("told"), at.join("runs"));
 

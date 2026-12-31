@@ -26,6 +26,9 @@ struct Asked {
     saved: Vec<Settings>,
     /// A join neither comes up nor fails.
     hangs: bool,
+    /// What the panel's own agent says to a wrong password for "Attic", and
+    /// for another network.
+    agent: Vec<String>,
 }
 
 type Shared = Arc<Mutex<Asked>>;
@@ -34,11 +37,46 @@ fn path(p: &str) -> OwnedObjectPath {
     OwnedObjectPath::try_from(p).unwrap()
 }
 
+struct Agents(Shared);
+
+#[zbus::interface(name = "org.freedesktop.NetworkManager.AgentManager")]
+impl Agents {
+    fn register_with_capabilities(&self, id: String, _capabilities: u32) {
+        self.0.lock().unwrap().calls.push(format!("agent {id}"));
+    }
+    fn unregister(&self) {
+        self.0.lock().unwrap().calls.push("no agent".into());
+    }
+}
+
 struct Manager(Shared);
 
 impl Manager {
     async fn ends(&self, emitter: &SignalEmitter<'_>) {
-        let fails = self.0.lock().unwrap().fails;
+        let (fails, agent) = {
+            let asked = self.0.lock().unwrap();
+            let last = asked.calls.iter().rfind(|c| c.contains("agent"));
+            (asked.fails, last.is_some_and(|c| c != "no agent"))
+        };
+        for name in ["Attic", "Cellar"].into_iter().filter(|_| agent) {
+            let settings = new_connection(name, "wrong-one", "WPA2", false).unwrap();
+            let hints: Vec<&str> = Vec::new();
+            let said = emitter
+                .connection()
+                .call_method(
+                    None::<&str>,
+                    "/org/freedesktop/NetworkManager/SecretAgent",
+                    Some("org.freedesktop.NetworkManager.SecretAgent"),
+                    "GetSecrets",
+                    &(settings, path(NEW), SECURITY, hints, 3u32),
+                )
+                .await;
+            let said = match said {
+                Err(zbus::Error::MethodError(name, _, _)) => name.to_string(),
+                other => format!("{other:?}"),
+            };
+            self.0.lock().unwrap().agent.push(said);
+        }
         if let Some(reason) = fails {
             let device = SignalEmitter::new(emitter.connection(), DEVICE).unwrap();
             // As the real one does: the reason, and at once a device at rest.
@@ -216,6 +254,12 @@ fn network_manager(
             .p2p()
             .serve_at(nm::MANAGER_PATH, Manager(s.clone()))
             .and_then(|b| b.serve_at(nm::SETTINGS_PATH, Stored(s.clone())))
+            .and_then(|b| {
+                b.serve_at(
+                    "/org/freedesktop/NetworkManager/AgentManager",
+                    Agents(s.clone()),
+                )
+            })
             .and_then(|b| b.serve_at(DEVICE, Device))
             .and_then(|b| b.serve_at(ACTIVE, Active(s.clone())))
             .and_then(|b| b.serve_at(NEW, One(s.clone(), "new")))
@@ -239,7 +283,36 @@ fn sent(shared: &Shared) -> Settings {
 }
 
 fn calls(shared: &Shared) -> Vec<String> {
-    shared.lock().unwrap().calls.clone()
+    let mut calls = shared.lock().unwrap().calls.clone();
+    calls.retain(|c| !c.contains("agent"));
+    calls
+}
+
+#[test]
+fn a_join_answers_for_itself_so_that_no_card_asks() {
+    let one = |s: &str| format!("org.freedesktop.NetworkManager.SecretAgent.{s}");
+    let (asked, _server, conn) = network_manager(Some(REASON_NO_SECRETS), Some(attic()));
+    for password in ["wrong-one", ""] {
+        join_on(&conn, "Attic", password, "WPA2", false, &GO).unwrap_err();
+        let mut asked = asked.lock().unwrap();
+        let first = asked.calls.first().cloned();
+        assert_eq!(first.as_deref(), Some("agent dev.posture.join"));
+        assert_eq!(asked.calls.last().map(String::as_str), Some("no agent"));
+        // Another network's question is for the card.
+        assert_eq!(asked.agent, [one("UserCanceled"), one("NoSecrets")]);
+        asked.agent.clear();
+        asked.calls.clear();
+    }
+    // One whose password is asked for each time has the card.
+    let mut each_time = attic();
+    let security = each_time.get_mut(SECURITY).unwrap();
+    security.insert("psk-flags".into(), OwnedValue::from(1u32));
+    let (asked, _server, conn) = network_manager(None, Some(each_time));
+    join_on(&conn, "Attic", "", "WPA2", false, &GO).unwrap();
+    assert_eq!(
+        asked.lock().unwrap().calls,
+        ["activate /org/freedesktop/NetworkManager/Settings/2"]
+    );
 }
 
 #[test]

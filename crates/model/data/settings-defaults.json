@@ -152,5 +152,8 @@
   },
   "startup": {
     "apps": null
+  },
+  "network": {
+    "ask_passwords": true
   }
 }

@@ -39,6 +39,17 @@ pub(super) fn settings_of(conn: &Connection, path: &str) -> Option<Settings> {
         .ok()
 }
 
+pub(super) fn ssid_of(settings: &Settings) -> Option<String> {
+    let ssid = settings.get("802-11-wireless")?.get("ssid")?;
+    let bytes: Vec<u8> = ssid
+        .downcast_ref::<zbus::zvariant::Array>()
+        .ok()?
+        .iter()
+        .filter_map(|b| b.downcast_ref::<u8>().ok())
+        .collect();
+    Some(super::model::ssid_from_bytes(&bytes))
+}
+
 pub(super) fn stored_wifi(conn: &Connection) -> Vec<Stored> {
     let list: Vec<OwnedObjectPath> = nm::proxy(conn, nm::SETTINGS_PATH, nm::IFACE_SETTINGS)
         .and_then(|p| p.call("ListConnections", &()).map_err(|e| e.to_string()))
@@ -52,17 +63,7 @@ pub(super) fn stored_wifi(conn: &Connection) -> Vec<Stored> {
                 return None;
             }
             let id = c.get("id").and_then(dbus::as_string)?;
-            let ssid = settings
-                .get("802-11-wireless")
-                .and_then(|w| w.get("ssid"))
-                .and_then(|v| v.downcast_ref::<zbus::zvariant::Array>().ok())
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|b| b.downcast_ref::<u8>().ok())
-                        .collect::<Vec<u8>>()
-                })
-                .map(|b| super::model::ssid_from_bytes(&b))
-                .unwrap_or_else(|| id.clone());
+            let ssid = ssid_of(&settings).unwrap_or_else(|| id.clone());
             let autoconnect = c
                 .get("autoconnect")
                 .and_then(|v| v.downcast_ref::<bool>().ok())
@@ -358,6 +359,7 @@ pub fn connect_saved(path: &str, stop: &AtomicBool) -> NmResult {
             .find(|s| s.path == path)
             .ok_or("This network is not saved any more")?;
         let since = super::join::now();
+        let _own = super::join::answers_for(conn, &saved.settings);
         nm::activate(conn, &saved.path, stop).map_err(|e| match saved.saved.company {
             Some(company) => company.why(e, since),
             None => e,

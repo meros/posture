@@ -102,6 +102,7 @@ jobs:
           - tests: autostart-test
           - tests: wifi-test
           - tests: vpn-test
+          - tests: password-test
           - tests: install-test pc-test
             name: install-test, pc-test and the leak soak
             flake: true

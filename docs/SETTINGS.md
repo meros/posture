@@ -149,7 +149,20 @@ them each time it connects. Keys inside an OpenVPN file are saved in
 `~/.local/share/networkmanagement/certificates/nm-openvpn`, which only you can open. OpenVPN needs
 NetworkManager's plugin (`networking.networkmanager.plugins = [ pkgs.networkmanager-openvpn ];`).
 
-NetworkManager keeps these, so they are not in the settings file. Without it the page says so, with the line
+When a network or a VPN needs a password that is not saved, or the saved one is not accepted, Posture asks
+for it on a card. The password goes to NetworkManager and Posture keeps nothing. Where a connection is set to
+ask each time, "Remember" has NetworkManager save the password once it works. The card says when it then works for everybody
+on this computer. The card waits while the screen
+is locked. After Cancel the connection does not ask again until you start it yourself.
+
+| Name | Default | What it does |
+|---|---|---|
+| `network.ask_passwords` | `true` | Ask when a network or a VPN needs a password |
+
+Only one program should ask. When `nm-applet`, GNOME or Plasma runs, Posture leaves it to them. The card needs
+`programs.posture.polkitAgent.enable`, which is on by default.
+
+NetworkManager keeps everything else on this page, so it is not in the settings file. Without it the page says so, with the line
 for a NixOS configuration (`networking.networkmanager.enable`).
 
 ### Appearance

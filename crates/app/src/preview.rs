@@ -294,6 +294,58 @@ pub fn run(component: &str) {
             return;
         }
 
+        // The card for a network's password, the same way.
+        if component == "network-password" {
+            use posture_devices::network::agent::{Field, Request};
+            use posture_polkit::network_card::{Callbacks, NetworkCard};
+            if posture_base_core::demo::var("POSTURE_PREVIEW_LAYER").is_some() {
+                posture_ui::glass::apply_saved();
+            }
+            let state = posture_base_core::demo::var("POSTURE_PREVIEW_PASSWORD").unwrap_or_default();
+            let field = |label: &str| Field {
+                key: label.into(),
+                label: label.into(),
+                secret: true,
+                least: 1,
+            };
+            let (name, message, fields) = match state.as_str() {
+                "wifi" => (
+                    "Attic",
+                    "The saved password of this Wi-Fi network was not accepted.",
+                    vec![field("Password")],
+                ),
+                "several" => (
+                    "Example Office",
+                    "This OpenVPN connection asks for a password and a certificate password.",
+                    vec![field("Password"), field("Certificate password")],
+                ),
+                _ => (
+                    "Example Office",
+                    "This OpenVPN connection asks for the password of “a.example”.",
+                    vec![field("Password")],
+                ),
+            };
+            let card = NetworkCard::new(app);
+            card.present(
+                &Request {
+                    id: 1,
+                    title: format!("Password for {name}"),
+                    message: message.into(),
+                    fields,
+                    again: state == "again",
+                    can_remember: state != "wifi",
+                    everyone: state == "several",
+                    expected: true,
+                },
+                Callbacks {
+                    on_answer: std::rc::Rc::new(|_| std::process::exit(0)),
+                    on_cancel: std::rc::Rc::new(|_| std::process::exit(0)),
+                },
+            );
+            std::mem::forget(card);
+            return;
+        }
+
         // dmenu picker: the real layer-shell surface (works under the nested
         // sway harness) pre-filled with sample items, so the card, the prompt
         // header and the row rhythm can be screenshotted without a pipe.

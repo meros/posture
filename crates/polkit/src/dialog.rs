@@ -109,7 +109,7 @@ impl CancelBy {
 /// invisible for that second, and a click meant for the window that asked
 /// (the button that started `pkexec`, a second press because nothing seemed
 /// to happen) would otherwise deny a root request the user never saw.
-const BACKDROP_GRACE: std::time::Duration = std::time::Duration::from_millis(1000);
+pub(crate) const BACKDROP_GRACE: std::time::Duration = std::time::Duration::from_millis(1000);
 
 pub struct Callbacks {
     /// Enter or the button. The text is the password; empty is the Allow
@@ -446,48 +446,12 @@ impl PolkitDialog {
             });
         }
 
-        // Backdrop click → cancel, but only when the click really landed on
-        // the apron: a hit test (Surface::connect_backdrop_click), never a
-        // claiming gesture on the card, which starves the buttons in it.
-        // Not while the card may not have been seen yet: see BACKDROP_GRACE.
         {
-            let mapped_at: Rc<Cell<Option<std::time::Instant>>> = Rc::new(Cell::new(None));
-            {
-                let mapped_at = mapped_at.clone();
-                window.connect_map(move |_| mapped_at.set(Some(std::time::Instant::now())));
-            }
-            {
-                let mapped_at = mapped_at.clone();
-                window.connect_unmap(move |_| mapped_at.set(None));
-            }
             let cbs = callbacks.clone();
-            surface.connect_backdrop_click(move || {
-                let seen = mapped_at
-                    .get()
-                    .is_some_and(|at| at.elapsed() >= BACKDROP_GRACE);
-                if !seen {
-                    log::info!("polkit: ignoring a backdrop click on a card just shown");
-                    return;
-                }
+            on_dismiss(&surface, move |by| {
                 let cb = cbs.borrow().on_cancel.clone();
-                cb(CancelBy::Backdrop);
+                cb(by);
             });
-        }
-
-        // Esc cancels — capture-phase so it beats the password entry.
-        {
-            let cbs = callbacks.clone();
-            let key = gtk4::EventControllerKey::new();
-            key.set_propagation_phase(gtk4::PropagationPhase::Capture);
-            key.connect_key_pressed(move |_, key, _, _| {
-                if key == gtk4::gdk::Key::Escape {
-                    let cb = cbs.borrow().on_cancel.clone();
-                    cb(CancelBy::Escape);
-                    return glib::Propagation::Stop;
-                }
-                glib::Propagation::Proceed
-            });
-            window.add_controller(key);
         }
 
         // Caps Lock indicator tracks the keyboard device directly; the
@@ -761,6 +725,58 @@ impl PolkitDialog {
         self.icon_image.set_visible(false);
         self.icon_label.set_visible(true);
         self.icon_label.set_label(glyph_for_action(action_id));
+    }
+}
+
+/// The ways out of a card that are not a button on it: Escape, and a click
+/// beside it.
+pub(crate) fn on_dismiss(surface: &Surface, cancel: impl Fn(CancelBy) + 'static) {
+    let window = surface.window();
+    let cancel = Rc::new(cancel);
+    // Only when the click really landed on the apron: a hit test
+    // (Surface::connect_backdrop_click), never a claiming gesture on the card,
+    // which starves the buttons in it. Not while the card may not have been
+    // seen yet: see BACKDROP_GRACE.
+    {
+        let seen = seen(surface);
+        let cancel = cancel.clone();
+        surface.connect_backdrop_click(move || {
+            if seen() {
+                cancel(CancelBy::Backdrop);
+            } else {
+                log::info!("polkit: ignoring a backdrop click on a card just shown");
+            }
+        });
+    }
+    // Capture-phase, so it beats the password entry.
+    let key = gtk4::EventControllerKey::new();
+    key.set_propagation_phase(gtk4::PropagationPhase::Capture);
+    key.connect_key_pressed(move |_, key, _, _| {
+        if key == gtk4::gdk::Key::Escape {
+            cancel(CancelBy::Escape);
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    });
+    window.add_controller(key);
+}
+
+/// Whether the card has been up long enough to have been seen.
+pub(crate) fn seen(surface: &Surface) -> impl Fn() -> bool + 'static {
+    let mapped_at: Rc<Cell<Option<std::time::Instant>>> = Rc::default();
+    let window = surface.window();
+    {
+        let mapped_at = mapped_at.clone();
+        window.connect_map(move |_| mapped_at.set(Some(std::time::Instant::now())));
+    }
+    {
+        let mapped_at = mapped_at.clone();
+        window.connect_unmap(move |_| mapped_at.set(None));
+    }
+    move || {
+        mapped_at
+            .get()
+            .is_some_and(|at| at.elapsed() >= BACKDROP_GRACE)
     }
 }
 

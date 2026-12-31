@@ -8,7 +8,7 @@
 //! ## GTK only while there is a card
 //!
 //! A prompt is rare and the agent waits all day, so it waits without GTK: the
-//! three listeners below are threads, and the main thread runs a bare GLib
+//! listeners below are threads, and the main thread runs a bare GLib
 //! loop that sleeps on their channels. The first request that needs a card
 //! starts GTK (`ui`), which costs about 25 MB of heap, the GPU stack and a
 //! Wayland connection. GTK cannot be shut down again, so once the card has
@@ -18,6 +18,10 @@
 //! sudo card's socket and the face confirm agent are taken up again by the new image within
 //! milliseconds. A `pkexec` landing in exactly that window finds no agent,
 //! a `sudo` keeps its terminal prompt.
+//!
+//! A network or a VPN that needs a password (`network.rs`) is no elevation,
+//! but it is a password, and this is the process that asks for those one at a
+//! time. It has a card of its own (`network_card.rs`) in the same queue.
 //!
 //! ## Three ways in, one card
 //!
@@ -67,6 +71,8 @@ mod cue;
 pub mod dialog;
 mod face;
 mod helper;
+mod network;
+pub mod network_card;
 pub(crate) mod race;
 mod session;
 
@@ -88,11 +94,14 @@ use posture_model::{store, store::Elevate, store::Settings};
 use posture_ui::auth_field::Tone;
 use posture_ui::theme;
 
+use posture_devices::network::agent as agent_of_networks;
+
 use agent::{AgentEvent, AuthOutcome, AuthRequest, ResolvedIdentity};
 use cue::Cue;
 use dialog::{Callbacks, Card, Methods, PolkitDialog};
 use face::FaceSession;
 use helper::{Helper, HelperEvent};
+use network_card::NetworkCard;
 
 const APP_ID: &str = "dev.posture.polkit";
 
@@ -138,6 +147,12 @@ enum Backing {
     /// link to the PAM module we could find. The card is ours to draw and drop, and
     /// carries the press and nothing else.
     FaceOnly,
+    /// A network or a VPN that needs a password. The answer goes back to
+    /// NetworkManager (`network.rs`), and the card is one of its own.
+    Network {
+        id: u64,
+        reply: oneshot::Sender<Option<agent_of_networks::Answer>>,
+    },
 }
 
 /// One elevation on screen. At most one is active; the rest wait in `queue`.
@@ -188,7 +203,10 @@ impl Session {
 
 /// Everything GTK: built by the first request that needs a card (`ui`).
 struct Ui {
+    app: Application,
     dialog: Rc<PolkitDialog>,
+    /// Built by the first network that asks.
+    network: std::cell::OnceCell<Rc<NetworkCard>>,
     /// The look-at-the-camera pill, on its own unblurred surface. See cue.rs.
     cue: Cue,
 }
@@ -201,6 +219,7 @@ struct PolkitState {
     /// Bumped by every session that starts, so a re-exec timer armed before
     /// it knows the agent has not been idle since.
     sessions: u64,
+    network: network::Networks,
 }
 
 /// The card, starting GTK first if this is the first card since the process
@@ -242,9 +261,12 @@ fn start_gtk() -> Ui {
     // After the dialog on purpose: sway stacks surfaces within a layer in
     // creation order, and the cue has to sit above the card's backdrop.
     let cue = Cue::new(&app);
-    // The windows hold the application; it lives until the re-exec.
-    std::mem::forget(app);
-    Ui { dialog, cue }
+    Ui {
+        app,
+        dialog,
+        network: std::cell::OnceCell::new(),
+        cue,
+    }
 }
 
 /// Once nothing has been on screen for [`REEXEC_AFTER`], replace the
@@ -263,13 +285,19 @@ fn reexec_when_idle(state: &Rc<RefCell<PolkitState>>) {
             let s = state.borrow();
             s.sessions == epoch && s.active.is_none() && s.queue.is_empty()
         };
+        if idle && state.borrow().network.is_busy() {
+            // An answer waits until its connection is up.
+            reexec_when_idle(&state);
+            return;
+        }
         if idle {
-            reexec();
+            let networks = state.borrow().network.environment();
+            reexec(networks);
         }
     });
 }
 
-fn reexec() {
+fn reexec(networks: [(&'static str, String); 2]) {
     use std::os::unix::process::CommandExt;
     let mut args = std::env::args_os();
     let argv0 = args.next().unwrap_or_else(|| "posture".into());
@@ -283,6 +311,7 @@ fn reexec() {
     let err = std::process::Command::new("/proc/self/exe")
         .arg0(argv0)
         .args(args)
+        .envs(networks)
         .exec();
     // The binary can be gone (a garbage-collected store path): keep running
     // with GTK rather than leave the session without an agent.
@@ -298,6 +327,10 @@ enum Pending {
     Sudo {
         begin: race::Begin,
         link: race::Link,
+    },
+    Network {
+        request: agent_of_networks::Request,
+        reply: oneshot::Sender<Option<agent_of_networks::Answer>>,
     },
 }
 
@@ -317,7 +350,11 @@ pub fn run() {
         active: None,
         queue: VecDeque::new(),
         sessions: 0,
+        network: Default::default(),
     }));
+
+    // The passwords of networks and VPNs.
+    network::register(&inner);
 
     // The face service's confirm agent, for face-authenticated sudo and pkexec.
     face::register(&inner);
@@ -418,7 +455,7 @@ fn handle_agent_cancel(state: &Rc<RefCell<PolkitState>>, cookie: &str) {
     }
     state.borrow_mut().queue.retain(|p| match p {
         Pending::Polkit { request, .. } => request.cookie != cookie,
-        Pending::Sudo { .. } => true,
+        Pending::Sudo { .. } | Pending::Network { .. } => true,
     });
 }
 
@@ -781,7 +818,7 @@ fn after_hangup(backing: &Backing, settled: bool) -> AfterHangup {
     match backing {
         _ if settled => AfterHangup::Leave,
         Backing::Polkit { .. } => AfterHangup::Detach,
-        Backing::Sudo | Backing::FaceOnly => AfterHangup::End,
+        Backing::Sudo | Backing::FaceOnly | Backing::Network { .. } => AfterHangup::End,
     }
 }
 
@@ -947,7 +984,7 @@ fn link_is_active(state: &Rc<RefCell<PolkitState>>, link: &race::Link) -> bool {
 fn drop_queued_link(state: &Rc<RefCell<PolkitState>>, link: &race::Link) {
     state.borrow_mut().queue.retain(|p| match p {
         Pending::Sudo { link: l, .. } => l.id() != link.id(),
-        Pending::Polkit { .. } => true,
+        Pending::Polkit { .. } | Pending::Network { .. } => true,
     });
 }
 
@@ -1159,8 +1196,18 @@ fn pop_queue(state: &Rc<RefCell<PolkitState>>) {
     if is_busy(state) {
         return;
     }
-    let next = state.borrow_mut().queue.pop_front();
+    let next = {
+        let mut s = state.borrow_mut();
+        let locked = s.network.locked;
+        // A network waits until the screen is unlocked, and holds up nobody.
+        let first = s
+            .queue
+            .iter()
+            .position(|p| !(locked && matches!(p, Pending::Network { .. })));
+        first.and_then(|at| s.queue.remove(at))
+    };
     match next {
+        Some(Pending::Network { request, reply }) => network::start(state, request, reply),
         Some(Pending::Polkit { request, reply }) => start_polkit(state, request, reply),
         Some(Pending::Sudo { begin, link }) => {
             let want = elevate_settings();

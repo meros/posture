@@ -132,6 +132,23 @@ message, wide before the field, tight again down to the caption.
 Cancel, Esc and a click outside the card refuse the request. In the first second a click outside
 is ignored, because it was probably meant for the window that asked.
 
+### Networks and VPNs
+
+The same process asks for the password of a network or a VPN (`crates/polkit/src/network_card.rs`), in the
+same look and the same queue, so two cards are never up at once. The card has a field for each thing that is
+asked for, and "Remember" when the connection asks each time. It is not an elevation: nothing on it can allow
+anything as root.
+
+| Condition | Caption |
+|---|---|
+| one field, several | `Enter it to connect`, `Enter them to connect` |
+| the last answer was wrong | `That was not right` |
+| empty, too short | `Enter the password`, `The password has at least 8 characters` |
+
+It can come by itself, over a window somebody types in. Then it takes no key until nobody has typed for a
+second: what was typed is no password, and NetworkManager would save it over the one it has. The card that
+somebody just asked for takes keys at once, and an answer after a second.
+
 ## How a request reaches the card
 
 `pkexec` arrives through polkit. `sudo` in a terminal arrives through a PAM module that races the
@@ -168,6 +185,27 @@ What each part is trusted with:
 The camera, the card for `sudo`, the pill under the lens and whether typing ends the face check are
 settings (`elevate`, see [SETTINGS.md](../SETTINGS.md)). With the camera off, the shutter never opens.
 
+### How NetworkManager reaches it
+
+`crates/devices/src/network/agent.rs` is a secret agent: it registers with NetworkManager, which then calls it
+for a password. NetworkManager has no list of agents and asks the one that started last, so Posture looks for
+the others by their names on the session bus and takes its registration back while one runs.
+
+- **Who may ask**: every call is checked. The sender has to own `org.freedesktop.NetworkManager`, and root has
+  to run it.
+- **What is kept**: nothing. "Remember" holds the answer until the connection is up, then has NetworkManager
+  save it, and forgets it. NetworkManager asks for it once more then, and gets it.
+- **What the card says** is written by Posture, from the kind of the connection. The connection's name, the
+  user name and a question from a VPN's server come from elsewhere: they lose invisible characters and are cut
+  short. The user name and the server's words are in quotation marks, and have none of their own.
+- **The panel's own joins** say themselves that a password is wrong. For as long as one lasts, the panel has an
+  agent that answers "nobody" (`OwnJoin`). NetworkManager asks the agent of the process that started a
+  connection first.
+- **Again and again**: NetworkManager tries what lacked a password anew each time an agent registers. So a
+  connection that was cancelled, or that nobody answered, is refused in silence until a person starts it.
+  The unlock takes that back for one that nobody answered. It waits until no other question is open, because
+  registering anew ends those.
+
 ## The face pill
 
 What the camera sees is reported in a pill at the top centre of the built-in screen, under the lens,
@@ -198,6 +236,9 @@ POSTURE_PREVIEW_CAPS=1 POSTURE_PREVIEW_LOCK_STATE=fp,error dev/render.sh --mode 
 POSTURE_GREET_USERS=a,b dev/render.sh --mode preview:lock
 POSTURE_PREVIEW_POLKIT_STATE=fp,prompt,error dev/render.sh --mode preview:polkit
 ```
+
+`--mode preview:network-password` draws the card for a VPN; `POSTURE_PREVIEW_PASSWORD=wifi`, `again` or
+`several` draws others.
 
 `long` is the error that needs both lines, and the case a stray `line-height` breaks.
 `POSTURE_PREVIEW_CAPS=1` stands in for the key, since a headless compositor has no keyboard.

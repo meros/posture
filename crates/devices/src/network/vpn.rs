@@ -23,12 +23,12 @@ const REASON_USER: u32 = 2;
 const PATIENCE: Duration = Duration::from_secs(300);
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 
-fn text(settings: &Settings, section: &str, key: &str) -> Option<String> {
+pub(super) fn text(settings: &Settings, section: &str, key: &str) -> Option<String> {
     dbus::as_string(settings.get(section)?.get(key)?)
 }
 
 /// "WireGuard", "OpenVPN" and so on; `None` for what is no VPN.
-fn kind_of(settings: &Settings) -> Option<&'static str> {
+pub(super) fn kind_of(settings: &Settings) -> Option<&'static str> {
     match text(settings, "connection", "type")?.as_str() {
         NM_TYPE_WIREGUARD => Some("WireGuard"),
         NM_TYPE_VPN => {
