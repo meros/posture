@@ -36,6 +36,8 @@ use posture_devices::DeviceKey;
 use posture_ui::ui;
 use posture_ui::ui::icons;
 
+use crate::Place;
+
 /// How long one microphone test records.
 const METER_SECONDS: u32 = 20;
 
@@ -498,16 +500,6 @@ impl HeadsetRow {
 }
 
 // ── The controls ──────────────────────────────────────────────────────────────
-
-/// Where [`SoundControls`] stand.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Place {
-    /// One column: each part has its name over it, and a list of one device
-    /// is left out.
-    Launcher,
-    /// Each part in a group that has its name.
-    Settings,
-}
 
 /// Everything about sound that can be set, in four parts that whoever builds
 /// it puts where they belong. A part hides itself when it has nothing to say,

@@ -60,7 +60,9 @@ fn synonyms_find_their_row() {
         ("microphone", "Sound › Input"),
         ("mic", "Sound › Input"),
         ("volume", "Sound › Volume keys › Volume step"),
-        ("pair", "Panel › Bluetooth"),
+        ("pair", "Bluetooth › Nearby"),
+        ("bluetooth", "Bluetooth"),
+        ("bluetooth not working", "Bluetooth"),
         ("accent colour", "Appearance › Accent"),
         // Words people type that named nothing before.
         ("font", "Displays › Display › Scale"),

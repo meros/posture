@@ -7,7 +7,7 @@ press Apply.
 - [Open the settings](#open-the-settings)
 - [Undo and reset](#undo-and-reset)
 - [The settings, page by page](#the-settings-page-by-page):
-  [Displays](#displays), [Sound](#sound), [Appearance](#appearance), [Glass](#glass), [Bar](#bar),
+  [Displays](#displays), [Sound](#sound), [Bluetooth](#bluetooth), [Appearance](#appearance), [Glass](#glass), [Bar](#bar),
   [Launcher](#launcher), [Notifications](#notifications),
   [Keyboard and pointer](#keyboard-and-pointer), [Lock and sleep](#lock-and-sleep),
   [Battery](#battery), [System](#system), [Troubleshooting](#troubleshooting)
@@ -113,6 +113,17 @@ headset to calls and selects the microphone.
 |---|---|---|
 | `keys.volume_step` | `5` | Percent for each press, `1` to `25` |
 | `keys.volume_boost` | `true` | Let the volume go past 100%, up to 150% |
+
+### Bluetooth
+
+Prefix: `:pair`. The switch, the devices you have paired, and a search for new ones while the page is open.
+The launcher's `:bt` shows the same devices. The page is there when the computer has a Bluetooth adapter.
+
+"More" on a device renames it, forgets it, or turns off "Connects by itself". The system keeps these, so
+they are not in the settings file.
+
+When Bluetooth cannot be used, the page says why: a switch on the computer, airplane mode, a service that
+has stopped, or a system without `hardware.bluetooth.enable`.
 
 ### Appearance
 

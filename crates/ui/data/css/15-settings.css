@@ -284,3 +284,16 @@ entry.ui-entry.settings-search {
 .settings-devices.sound-unavailable > label {
     margin: 0;
 }
+
+/* ── Bluetooth (crates/widgets/src/bluetooth) ── */
+.settings-devices .device-trouble,
+.settings-devices .device-note {
+    padding: var(--space-2) var(--space-3);
+}
+.settings-devices > label.device-note,
+.settings-devices .device-trouble > label {
+    margin: 0;
+}
+.settings-devices > .device-act {
+    margin: var(--space-2) var(--space-3);
+}

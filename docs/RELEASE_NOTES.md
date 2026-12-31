@@ -94,6 +94,8 @@ Tested together with Poise 0.10.0.
   as before. The settings open on the page you had open last.
 - **Sound in the settings**: A page with your speakers, microphones, apps and volume keys. The microphone of a
   Bluetooth headset is in the list also while the headset plays music, and one press changes it to calls.
+- **Bluetooth in the settings**: A page to pair, rename and forget devices, and to say which ones connect by
+  themselves. When Bluetooth cannot be used it says why, with a button for what can be done.
 - **Reports**: Crash and problem reports stay on your computer. Their logs do not name your computer,
   your networks or who wrote to you.
 - **Copy as Nix**: Rounds your place to whole degrees, and says when the serial numbers of your screens

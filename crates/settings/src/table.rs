@@ -56,7 +56,7 @@ pub(super) struct Pane {
     pub(super) build: fn(&Services) -> Rc<dyn View>,
 }
 
-pub(super) static PANES: [Pane; 12] = [
+pub(super) static PANES: [Pane; 13] = [
     Pane {
         name: "displays",
         title: "Displays",
@@ -76,6 +76,16 @@ pub(super) static PANES: [Pane; 12] = [
         prefixes: &[":headset", ":speaker"],
         search: panes::audio::SEARCH,
         build: |s| Rc::new(panes::audio::SoundPane::new(s.audio.clone())),
+    },
+    Pane {
+        name: posture_settings_kit::search::BLUETOOTH,
+        title: "Bluetooth",
+        also: &[],
+        glyph: posture_ui::ui::icons::BLUETOOTH,
+        group: Group::Connections,
+        prefixes: &[":pair"],
+        search: panes::bluetooth::SEARCH,
+        build: |s| Rc::new(panes::bluetooth::BluetoothPane::new(s.bluetooth.clone())),
     },
     Pane {
         name: "look",
@@ -192,11 +202,16 @@ pub(super) static PANES: [Pane; 12] = [
 ];
 
 /// The part of a pane that depends on the machine: only System's glyph, Bar's,
-/// Lock & sleep's and Appearance's do, and whether there is a Battery at all.
+/// Lock & sleep's and Appearance's do, and whether there is a Battery or a
+/// Bluetooth at all.
 impl Pane {
     /// Whether `host` has anything for this pane to set.
     pub(super) fn is_on(&self, host: Host) -> bool {
-        self.name != "battery" || host.battery
+        match self.name {
+            "battery" => host.battery,
+            posture_settings_kit::search::BLUETOOTH => host.bluetooth,
+            _ => true,
+        }
     }
 
     pub(super) fn glyph(&self, host: Host) -> &'static str {
@@ -218,6 +233,9 @@ impl Pane {
             "bar" => panes::bar::search(host),
             "idle" => panes::idle::search(host),
             "look" => panes::look::search(host),
+            // The index is made once and an adapter can come later: the
+            // search leaves the page out itself (`install_search`).
+            posture_settings_kit::search::BLUETOOTH => self.search,
             _ if !self.is_on(host) => &[],
             _ => self.search,
         }
@@ -253,6 +271,13 @@ pub fn install_search() {
                 })
                 .collect(),
         );
+        if !cfg!(test) {
+            posture_settings_kit::search::hide(|tab| {
+                PANES
+                    .iter()
+                    .any(|p| p.name == tab && !p.is_on(Host::here()))
+            });
+        }
     });
 }
 

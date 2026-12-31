@@ -160,6 +160,9 @@ pub fn parse(objects: &Managed) -> Snapshot {
 
 /// Power the first adapter on or off.
 pub fn set_powered(on: bool) -> Result<(), String> {
+    if on {
+        posture_system::rfkill::unblock_bluetooth();
+    }
     let adapter = snapshot().adapter.ok_or("no Bluetooth adapter")?;
     set_adapter_powered(&adapter, on)
 }

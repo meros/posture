@@ -23,6 +23,7 @@ pub mod mpris;
 pub mod parent_pid;
 pub mod power;
 pub mod presence;
+pub mod rfkill;
 pub mod session;
 pub mod systemd;
 #[cfg(test)]

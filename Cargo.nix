@@ -5120,6 +5120,10 @@ rec {
             packageId = "posture-model";
           }
           {
+            name = "posture-system";
+            packageId = "posture-system";
+          }
+          {
             name = "serde";
             packageId = "serde";
             features = [ "derive" ];
@@ -6802,6 +6806,10 @@ rec {
           {
             name = "posture-displays";
             packageId = "posture-displays";
+          }
+          {
+            name = "posture-host";
+            packageId = "posture-host";
           }
           {
             name = "posture-model";

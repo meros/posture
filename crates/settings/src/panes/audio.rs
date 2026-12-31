@@ -16,21 +16,10 @@ use posture_model::store::Keys;
 use posture_settings_kit::form;
 use posture_settings_kit::form::{scale_row, section_box, switch_row};
 use posture_settings_kit::search::{Entry, row};
-use posture_widgets::audio::{Place, SoundControls};
+use posture_widgets::Place;
+use posture_widgets::audio::SoundControls;
 
-use super::View;
-
-/// A group around `part`, there as long as the part is.
-fn frame(title: &str, hint: &str, part: &gtk4::Box) -> gtk4::Box {
-    let group = section_box(title, hint);
-    part.add_css_class("settings-devices");
-    part.add_css_class("section-group");
-    group.append(part);
-    part.bind_property("visible", &group, "visible")
-        .sync_create()
-        .build();
-    group
-}
+use super::{View, frame};
 
 pub struct SoundPane {
     root: gtk4::Box,

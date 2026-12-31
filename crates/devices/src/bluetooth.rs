@@ -25,6 +25,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -32,10 +33,14 @@ use futures_util::StreamExt;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath};
 use zbus::{Connection, MatchRule, MessageStream, Proxy};
 
-use posture_base_core::service::{Changes, Observed, reconnect_async};
+use posture_base_core::service::{Changes, Demand, Observed, Wanted, reconnect_async};
+
+use posture_system::rfkill;
 
 pub mod blocking;
+mod made_up;
 use blocking::{Device, Managed, Snapshot};
+pub use made_up::made_up;
 
 const SERVICE: &str = "org.bluez";
 const IFACE_ADAPTER: &str = "org.bluez.Adapter1";
@@ -77,9 +82,39 @@ impl Op {
 pub struct BtState {
     pub snapshot: Snapshot,
     pub ops: BTreeMap<String, Op>,
+    /// Why the snapshot has no adapter, when it has none.
+    pub missing: Missing,
+    /// What holds the radio off, besides its own switch.
+    pub block: Option<rfkill::Block>,
 }
 
-#[derive(Clone, Debug)]
+/// Why there is no adapter to draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Missing {
+    /// Nobody has been asked yet.
+    #[default]
+    Unread,
+    /// This computer has none.
+    Adapter,
+    /// It has one, and the system comes without BlueZ.
+    Service,
+    /// BlueZ is there and does not run, or does not answer.
+    Answer,
+}
+
+impl Missing {
+    /// What is missing when BlueZ named no adapter. `answered` is whether it
+    /// said so itself.
+    fn when(answered: bool, in_kernel: bool, startable: bool) -> Missing {
+        match (answered, in_kernel, startable) {
+            (true, ..) | (_, false, _) => Missing::Adapter,
+            (false, true, false) => Missing::Service,
+            (false, true, true) => Missing::Answer,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Power(bool),
     Connect(String),
@@ -87,8 +122,18 @@ pub enum Command {
     /// Pair, trust, then connect: what a click on a nearby device means.
     Pair(String),
     Forget(String),
-    /// Scan while the section is on screen; stop when it leaves.
+    /// Search for new devices, or stop. Pages do not send it: they say
+    /// that they want it ([`BluetoothService::want_search`]).
     Discover(bool),
+    /// Whether the device may connect by itself.
+    Trust {
+        mac: String,
+        on: bool,
+    },
+    /// Start BlueZ, when it does not run.
+    TryAgain,
+    /// Every radio back on, Wi-Fi too.
+    LeaveAirplane,
     /// The user's answer to a code to confirm.
     Answer {
         mac: String,
@@ -103,36 +148,80 @@ pub enum Command {
     },
 }
 
+/// How long a search goes on when no page wants it: settings open while the
+/// launcher closes, and a search that stops in between forgets who it found.
+const LINGER: Duration = Duration::from_secs(2);
+
 pub struct BluetoothService {
     state: Rc<Observed<BtState>>,
-    commands: Option<async_channel::Sender<Command>>,
+    commands: async_channel::Sender<Command>,
+    search: Demand,
+    /// What a fixture was sent.
+    sent: Option<async_channel::Receiver<Command>>,
 }
 
 impl BluetoothService {
     pub fn start() -> Rc<Self> {
-        // dev/leak-soak.sh: a scan that never settles, so the section
-        // rebuilds its rows as it does beside a busy street.
-        if posture_base_core::demo::var("POSTURE_FAKE_BLUETOOTH").is_some() {
-            return Self::churning();
+        // The pictures name a state; dev/leak-soak.sh says 1: a scan that
+        // never settles, so the section rebuilds its rows as it does beside a
+        // busy street.
+        if let Some(name) = posture_base_core::demo::var("POSTURE_FAKE_BLUETOOTH") {
+            return made_up(&name).map_or_else(Self::churning, Self::fixture);
         }
         let (state_tx, state_rx) = async_channel::unbounded::<BtState>();
         let (cmd_tx, cmd_rx) = async_channel::unbounded::<Command>();
         posture_base_core::spawn::spawn_tokio("bluetooth", run(state_tx, cmd_rx));
-        let service = Rc::new(BluetoothService {
-            state: Rc::new(Observed::new(BtState::default())),
-            commands: Some(cmd_tx),
-        });
+        let service = Self::over(BtState::default(), cmd_tx, None);
         service.state.follow(state_rx);
         service
     }
 
-    /// A service that never touches BlueZ: `state` is what it reports and
-    /// every command is dropped. For the preview.
-    pub fn fixture(state: BtState) -> Rc<Self> {
+    fn over(
+        state: BtState,
+        commands: async_channel::Sender<Command>,
+        sent: Option<async_channel::Receiver<Command>>,
+    ) -> Rc<Self> {
+        let search = Demand::lingering(LINGER, {
+            let commands = commands.clone();
+            move |on| put(&commands, Command::Discover(on))
+        });
         Rc::new(BluetoothService {
             state: Rc::new(Observed::new(state)),
-            commands: None,
+            commands,
+            search,
+            sent,
         })
+    }
+
+    /// A service that never touches BlueZ: `state` is what it reports, and
+    /// [`Self::sent`] has what it was told.
+    pub fn fixture(state: BtState) -> Rc<Self> {
+        let (commands, sent) = async_channel::unbounded();
+        Self::over(state, commands, Some(sent))
+    }
+
+    /// BlueZ's next answer, for a fixture.
+    pub fn set_fixture(&self, state: BtState) {
+        self.state.set_if_changed(state);
+    }
+
+    /// What a fixture was sent since the last time.
+    pub fn sent(&self) -> Vec<Command> {
+        let next = || self.sent.as_ref()?.try_recv().ok();
+        std::iter::from_fn(next).collect()
+    }
+
+    /// Search for new devices for as long as the answer is kept. The launcher
+    /// and the settings may both want it.
+    pub fn want_search(&self) -> Wanted {
+        self.search.want()
+    }
+
+    /// Search anew, for whoever wants it already.
+    pub fn search_again(&self) {
+        if self.search.is_on() {
+            self.send(Command::Discover(true));
+        }
     }
 
     /// A fixture whose nearby devices come, go and reorder twice a second:
@@ -162,30 +251,52 @@ impl BluetoothService {
     }
 
     pub fn send(&self, command: Command) {
-        match &self.commands {
-            Some(tx) => {
-                if tx.try_send(command).is_err() {
-                    log::warn!("bluetooth: command dropped, thread is gone");
-                }
-            }
-            None => log::info!("bluetooth: fixture ignores {command:?}"),
-        }
+        put(&self.commands, command);
+    }
+}
+
+fn put(commands: &async_channel::Sender<Command>, command: Command) {
+    if commands.try_send(command).is_err() {
+        log::warn!("bluetooth: command dropped, thread is gone");
     }
 }
 
 // ── The thread ─────────────────────────────────────────────────────────
 
 async fn run(state_tx: async_channel::Sender<BtState>, commands: async_channel::Receiver<Command>) {
+    let wanted = AtomicBool::new(false);
     reconnect_async(
         "bluetooth",
-        || session(&state_tx, &commands),
+        || session(&state_tx, &commands, &wanted),
         |_| {
             // Unbounded: this only fails once the panel is gone.
-            let _ = state_tx.try_send(BtState::default());
+            let _ = state_tx.try_send(BtState {
+                missing: Missing::Answer,
+                ..BtState::default()
+            });
             true
         },
     )
     .await;
+}
+
+/// BlueZ's search, as this connection has it. An adapter that is off takes no
+/// search and forgets the one it had, so a page that is open when Bluetooth is
+/// turned on gets its search then.
+#[derive(Default)]
+struct Search {
+    on: bool,
+}
+
+impl Search {
+    /// What to tell the adapter now, if anything.
+    fn step(&mut self, wanted: bool, ready: bool) -> Option<bool> {
+        if !ready {
+            self.on = false;
+            return None;
+        }
+        (std::mem::replace(&mut self.on, wanted) != wanted).then_some(wanted)
+    }
 }
 
 /// What the tasks and the agent share with the loop.
@@ -213,6 +324,7 @@ impl Shared {
 async fn session(
     state_tx: &async_channel::Sender<BtState>,
     commands: &async_channel::Receiver<Command>,
+    wanted: &AtomicBool,
 ) -> Result<(), String> {
     let conn = Connection::system()
         .await
@@ -243,11 +355,26 @@ async fn session(
         .await
         .map_err(|e| format!("signals: {e}"))?;
 
-    let mut snapshot = fetch(&conn).await;
-    emit(state_tx, &snapshot, &shared).await?;
+    // BlueZ that starts or ends: it says nothing itself when it is killed.
+    let bus = zbus::fdo::DBusProxy::new(&conn)
+        .await
+        .map_err(|e| format!("bus: {e}"))?;
+    let mut owners = bus
+        .receive_name_owner_changed_with_args(&[(0, SERVICE)])
+        .await
+        .map_err(|e| format!("owner: {e}"))?;
 
+    let mut search = Search::default();
+    let mut read = fetch(&conn, &bus).await;
     loop {
+        emit(state_tx, &read, &shared).await?;
+        // Off the loop, as every action.
+        let ready = read.snapshot.powered;
+        if let Some(on) = search.step(wanted.load(Ordering::Relaxed), ready) {
+            discover(on, &shared, &read.snapshot);
+        }
         tokio::select! {
+            _ = owners.next() => read = fetch(&conn, &bus).await,
             message = signals.next() => {
                 if message.is_none() {
                     return Err("bus closed".into());
@@ -263,43 +390,106 @@ async fn session(
                         },
                     }
                 }
-                snapshot = fetch(&conn).await;
-                emit(state_tx, &snapshot, &shared).await?;
+                read = fetch(&conn, &bus).await;
             }
             command = commands.recv() => {
                 let Ok(command) = command else { return Ok(()) };
-                handle(command, &shared, &snapshot);
+                if let Command::Discover(on) = command {
+                    // Said again, it searches anew.
+                    search.on = !on;
+                    wanted.store(on, Ordering::Relaxed);
+                } else {
+                    handle(command, &shared, &read.snapshot);
+                }
             }
-            _ = pushed.recv() => emit(state_tx, &snapshot, &shared).await?,
+            _ = pushed.recv() => {}
         }
     }
 }
 
+/// One look at BlueZ and at what holds its radio.
+struct Read {
+    snapshot: Snapshot,
+    missing: Missing,
+    block: Option<rfkill::Block>,
+}
+
 async fn emit(
     tx: &async_channel::Sender<BtState>,
-    snapshot: &Snapshot,
+    read: &Read,
     shared: &Shared,
 ) -> Result<(), String> {
     let ops = shared.ops.lock().map(|o| o.clone()).unwrap_or_default();
     tx.send(BtState {
-        snapshot: snapshot.clone(),
+        snapshot: read.snapshot.clone(),
         ops,
+        missing: read.missing,
+        block: read.block,
     })
     .await
     .map_err(|_| "the panel hung up".to_string())
 }
 
-async fn fetch(conn: &Connection) -> Snapshot {
-    let Ok(proxy) = Proxy::new(conn, SERVICE, "/", IFACE_OBJECT_MANAGER).await else {
-        return Snapshot::default();
+async fn fetch(conn: &Connection, bus: &zbus::fdo::DBusProxy<'_>) -> Read {
+    let objects = objects(conn).await;
+    let snapshot = objects.as_ref().map(blocking::parse).unwrap_or_default();
+    let missing = if snapshot.available {
+        Missing::default()
+    } else {
+        let startable = bus
+            .list_activatable_names()
+            .await
+            .is_ok_and(|names| names.iter().any(|n| n.as_str() == SERVICE));
+        Missing::when(objects.is_some(), rfkill::bluetooth_adapter(), startable)
     };
-    match proxy.call::<_, _, Managed>("GetManagedObjects", &()).await {
-        Ok(objects) => blocking::parse(&objects),
-        Err(e) => {
+    let block = rfkill::bluetooth_block(&rfkill::radios(), snapshot.powered);
+    Read {
+        snapshot,
+        missing,
+        block,
+    }
+}
+
+/// How long BlueZ may take to list what it knows.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// Without starting BlueZ: whoever stopped it meant to, and a page has a
+/// button to start it.
+async fn objects(conn: &Connection) -> Option<Managed> {
+    let proxy = Proxy::new(conn, SERVICE, "/", IFACE_OBJECT_MANAGER)
+        .await
+        .ok()?;
+    let flags = zbus::proxy::MethodFlags::NoAutoStart.into();
+    let answer = proxy.call_with_flags::<_, _, Managed>("GetManagedObjects", flags, &());
+    match tokio::time::timeout(PATIENCE, answer).await {
+        Ok(Ok(objects)) => objects,
+        Ok(Err(e)) => {
             log::debug!("bluetooth: GetManagedObjects: {e}");
-            Snapshot::default()
+            None
+        }
+        Err(_) => {
+            log::warn!("bluetooth: BlueZ does not answer");
+            None
         }
     }
+}
+
+fn discover(on: bool, shared: &Shared, snapshot: &Snapshot) {
+    let Some(adapter) = snapshot.adapter.clone() else {
+        return;
+    };
+    let conn = shared.conn.clone();
+    tokio::spawn(async move {
+        let method = if on {
+            "StartDiscovery"
+        } else {
+            "StopDiscovery"
+        };
+        if let Err(e) = call(&conn, &adapter, IFACE_ADAPTER, method, &()).await {
+            // Already in the state asked for: nothing to tell anyone.
+            log::debug!("bluetooth: {method}: {e}");
+        }
+    });
 }
 
 fn handle(command: Command, shared: &Shared, snapshot: &Snapshot) {
@@ -329,27 +519,49 @@ fn handle(command: Command, shared: &Shared, snapshot: &Snapshot) {
             }
         }
         Command::Power(on) => {
-            let Some(adapter) = adapter else { return };
             // The tile's blocking setter, on a plain thread: zbus's blocking
             // calls must not run on this runtime's own thread.
             std::thread::spawn(move || {
-                if let Err(e) = blocking::set_adapter_powered(&adapter, on) {
+                // A radio that is held off has no adapter on some computers:
+                // letting go of it brings one, and BlueZ says so.
+                if on {
+                    rfkill::unblock_bluetooth();
+                }
+                let done = adapter.map(|a| blocking::set_adapter_powered(&a, on));
+                if let Some(Err(e)) = done {
                     log::warn!("bluetooth: power {on}: {e}");
                 }
             });
         }
-        Command::Discover(on) => {
-            let Some(adapter) = adapter else { return };
+        // The loop's own.
+        Command::Discover(_) => {}
+        Command::TryAgain => {
             tokio::spawn(async move {
-                let method = if on {
-                    "StartDiscovery"
-                } else {
-                    "StopDiscovery"
+                let Ok(bus) = zbus::fdo::DBusProxy::new(&shared.conn).await else {
+                    return;
                 };
-                if let Err(e) = call(&shared.conn, &adapter, IFACE_ADAPTER, method, &()).await {
-                    // Already in the state asked for, or the adapter is
-                    // off: nothing to tell anyone.
-                    log::debug!("bluetooth: {method}: {e}");
+                let Ok(name) = zbus::names::WellKnownName::try_from(SERVICE) else {
+                    return;
+                };
+                if let Err(e) = bus.start_service_by_name(name, 0).await {
+                    log::warn!("bluetooth: BlueZ does not start: {e}");
+                }
+            });
+        }
+        Command::LeaveAirplane => {
+            // Blocking calls, so on a plain thread as well.
+            std::thread::spawn(|| {
+                use crate::network::{NmResult, snapshot};
+                if let NmResult::Failure(e) = snapshot::set_airplane(false) {
+                    log::warn!("bluetooth: airplane mode off: {e}");
+                }
+            });
+        }
+        Command::Trust { mac, on } => {
+            let Some(path) = path_of(&mac) else { return };
+            tokio::spawn(async move {
+                if let Err(e) = trust(&shared.conn, &path, on).await {
+                    shared.set(&mac, Some(Op::Failed(e)));
                 }
             });
         }
@@ -441,12 +653,7 @@ async fn pair(shared: &Shared, path: &str) -> Result<(), String> {
         call(&shared.conn, path, IFACE_DEVICE, "Pair", &()).await?;
         // Trusted, so it may reconnect by itself next time, as every
         // desktop's pairing does.
-        Proxy::new(&shared.conn, SERVICE, path, IFACE_DEVICE)
-            .await
-            .map_err(|e| e.to_string())?
-            .set_property("Trusted", true)
-            .await
-            .map_err(|e| e.to_string())?;
+        trust(&shared.conn, path, true).await?;
         call(&shared.conn, path, IFACE_DEVICE, "Connect", &()).await
     }
     .await;
@@ -459,6 +666,15 @@ async fn pair(shared: &Shared, path: &str) -> Result<(), String> {
     )
     .await;
     result
+}
+
+async fn trust(conn: &Connection, path: &str, on: bool) -> Result<(), String> {
+    Proxy::new(conn, SERVICE, path, IFACE_DEVICE)
+        .await
+        .map_err(|e| e.to_string())?
+        .set_property("Trusted", on)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 async fn call<B>(
@@ -485,9 +701,6 @@ where
         })
 }
 
-/// A BlueZ error in words for a person. BlueZ's names are precise and its
-/// messages are for a log (`br-connection-page-timeout`); the row says what
-/// happened and, where there is one, what to do.
 /// The churning fixture at `tick`: two paired devices, one connected, and a
 /// nearby crowd whose members and signal order change every tick.
 fn churn_state(tick: u32) -> BtState {
@@ -520,10 +733,13 @@ fn churn_state(tick: u32) -> BtState {
             devices,
             ..Default::default()
         },
-        ops: Default::default(),
+        ..Default::default()
     }
 }
 
+/// A BlueZ error in words for a person. BlueZ's names are precise and its
+/// messages are for a log (`br-connection-page-timeout`); the row says what
+/// happened and, where there is one, what to do.
 pub fn reason(name: &str, message: &str) -> String {
     let short = name.rsplit('.').next().unwrap_or_default();
     let m = message.to_ascii_lowercase();
@@ -734,6 +950,28 @@ mod tests {
             "Input/output error."
         );
         assert_eq!(reason("", ""), "Something went wrong.");
+    }
+
+    #[test]
+    fn a_missing_adapter_has_a_reason() {
+        assert_eq!(Missing::when(true, true, true), Missing::Adapter);
+        assert_eq!(Missing::when(false, false, true), Missing::Adapter);
+        assert_eq!(Missing::when(false, true, false), Missing::Service);
+        assert_eq!(Missing::when(false, true, true), Missing::Answer);
+    }
+
+    /// A page that is open when Bluetooth goes on gets its search then, and
+    /// again after it was off for a while.
+    #[test]
+    fn a_wanted_search_starts_when_the_adapter_can() {
+        let mut search = Search::default();
+        assert_eq!(search.step(true, false), None);
+        assert_eq!(search.step(true, true), Some(true));
+        assert_eq!(search.step(true, true), None);
+        assert_eq!(search.step(true, false), None);
+        assert_eq!(search.step(true, true), Some(true));
+        assert_eq!(search.step(false, true), Some(false));
+        assert_eq!(search.step(false, true), None);
     }
 
     #[test]

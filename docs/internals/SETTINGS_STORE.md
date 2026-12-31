@@ -221,7 +221,8 @@ it by both. A pane is built the first time it is shown, by its `build`, which ge
 (sound, Bluetooth). A preview and a test have none, so a pane that reads one says what it does without.
 What the launcher shows too is one widget with two places (`SoundControls`, `Place`): the service holds
 the state, and what costs is counted (`Demand`, [LEAKS.md](LEAKS.md#subscriptions-to-services)).
-`POSTURE_AUDIO_FIXTURE=1` starts the shell with made-up sound devices, for pictures.
+`POSTURE_AUDIO_FIXTURE=1` starts the shell with made-up sound devices, for pictures, and
+`POSTURE_FAKE_BLUETOOTH=<name>` with a state of `crates/devices/src/bluetooth/made_up.rs`.
 The pane on screen when settings close is kept in `~/.local/state/posture/settings-page`, and is the
 first to open.
 

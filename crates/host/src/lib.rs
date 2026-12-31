@@ -1,6 +1,6 @@
 //! The parts of the shell that only some machines can have: NixOS, a face
 //! service, the presence sensor, the sudo card, a battery, a
-//! backlight and the player of video wallpapers. Where one is missing the shell must not mention it: no bar
+//! backlight, a Bluetooth adapter and the player of video wallpapers. Where one is missing the shell must not mention it: no bar
 //! segment, no settings row, no search hit.
 //!
 //! [`Host`] says what this machine has. Everything that draws one of these
@@ -10,8 +10,8 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use posture_base_core::{auth_providers, face};
-use posture_system::{brightness, power, presence::Presence, video_wallpaper};
+use posture_base_core::{auth_providers, demo, face};
+use posture_system::{brightness, power, presence::Presence, rfkill, video_wallpaper};
 
 /// What this machine has. Reading it costs a few `stat` calls and the names
 /// of the kernel's sensors, and starts no process, so it is fine on the main
@@ -32,6 +32,8 @@ pub struct Host {
     pub battery: bool,
     /// It has a screen whose brightness it can set.
     pub backlight: bool,
+    /// It has a Bluetooth adapter, turned on or not.
+    pub bluetooth: bool,
 }
 
 impl Host {
@@ -44,6 +46,7 @@ impl Host {
         video_wallpaper: false,
         battery: false,
         backlight: false,
+        bluetooth: false,
     };
     /// A machine with all of it.
     pub const FULL: Host = Host {
@@ -54,6 +57,7 @@ impl Host {
         video_wallpaper: true,
         battery: true,
         backlight: true,
+        bluetooth: true,
     };
 
     /// This machine. NixOS, the battery and the backlight are read once per process, since a
@@ -62,7 +66,7 @@ impl Host {
     ///
     /// `POSTURE_HOST` replaces the reading, for a render or a test: a comma
     /// list of `nixos`, `face`, `presence`, `sudo-card`,
-    /// `video-wallpaper`, `battery` and `backlight`, or `none`.
+    /// `video-wallpaper`, `battery`, `backlight` and `bluetooth`, or `none`.
     pub fn here() -> Host {
         static NAMED: OnceLock<Option<Host>> = OnceLock::new();
         static FIXED: OnceLock<(bool, bool, bool)> = OnceLock::new();
@@ -85,6 +89,7 @@ impl Host {
             video_wallpaper: video_wallpaper::player().is_some(),
             battery,
             backlight,
+            bluetooth: demo::var("POSTURE_FAKE_BLUETOOTH").is_some() || rfkill::bluetooth_adapter(),
         }
     }
 
@@ -99,6 +104,7 @@ impl Host {
             video_wallpaper: has("video-wallpaper"),
             battery: has("battery"),
             backlight: has("backlight"),
+            bluetooth: has("bluetooth"),
         }
     }
 }
@@ -112,7 +118,9 @@ mod tests {
         assert_eq!(Host::named("none"), Host::BARE);
         assert_eq!(Host::named(""), Host::BARE);
         assert_eq!(
-            Host::named("nixos, face, presence, sudo-card, video-wallpaper, battery, backlight"),
+            Host::named(
+                "nixos, face, presence, sudo-card, video-wallpaper, battery, backlight, bluetooth"
+            ),
             Host::FULL
         );
         assert_eq!(
