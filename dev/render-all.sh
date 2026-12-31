@@ -78,6 +78,7 @@ settings-alerts|preview:settings.alerts|1400x1400|
 settings-launcher|preview:settings.launcher|1400x1400|
 settings-glass|preview:settings.glass|1400x1400|
 settings-displays|preview:settings.displays|1400x1400|
+settings-sound|preview:settings.audio|1400x1400|
 users|preview:users|700x600|
 '
 

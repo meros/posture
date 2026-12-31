@@ -7,7 +7,7 @@ press Apply.
 - [Open the settings](#open-the-settings)
 - [Undo and reset](#undo-and-reset)
 - [The settings, page by page](#the-settings-page-by-page):
-  [Displays](#displays), [Appearance](#appearance), [Glass](#glass), [Bar](#bar),
+  [Displays](#displays), [Sound](#sound), [Appearance](#appearance), [Glass](#glass), [Bar](#bar),
   [Launcher](#launcher), [Notifications](#notifications),
   [Keyboard and pointer](#keyboard-and-pointer), [Lock and sleep](#lock-and-sleep),
   [Battery](#battery), [System](#system), [Troubleshooting](#troubleshooting)
@@ -99,6 +99,20 @@ In the settings file, `displays.profiles` is a list. Everything except `match` i
 `match` takes `name`, `make`, `model` and `serial`, with `*` and `?` as wildcards. The last number in
 `mode` is the refresh rate in millihertz. `transform` is `normal`, `90`, `180`, `270`, `flipped`,
 `flipped-90`, `flipped-180` or `flipped-270`, written as text.
+
+### Sound
+
+Prefixes: `:headset`, `:speaker`. Where sound comes out, the microphone that apps hear, the volume of each
+app that plays, and how far the volume keys go. The launcher's `:audio` shows the same devices.
+
+A Bluetooth headset plays its best sound without its microphone. "Use the headset for" changes between
+music and calls. While it is on music, its microphone is listed under Input all the same: "Use" changes the
+headset to calls and selects the microphone.
+
+| Name | Default | What it does |
+|---|---|---|
+| `keys.volume_step` | `5` | Percent for each press, `1` to `25` |
+| `keys.volume_boost` | `true` | Let the volume go past 100%, up to 150% |
 
 ### Appearance
 
@@ -283,7 +297,7 @@ by hand in between, it stays off. When a held stretch ends, one card says what a
 ### Keyboard and pointer
 
 Prefixes: `:input`, `:keyboard`, `:touchpad`, `:mouse`. Keyboard layouts, key repeat, touchpad, mouse,
-and how far the volume and brightness keys go.
+and how far the brightness keys go. The volume keys are under [Sound](#sound).
 
 An `input` setting you have not touched is `null`, and your compositor's own config decides. Posture
 sends only what you change. Putting one of them back reloads the compositor's config, since that is
@@ -309,9 +323,7 @@ the only way to get its value back.
 
 | Name | Default | What it does |
 |---|---|---|
-| `keys.volume_step` | `5` | Percent for each press, `1` to `25` |
 | `keys.brightness_step` | `5` | Percent for each press, `1` to `25` |
-| `keys.volume_boost` | `true` | Let the volume go past 100%, up to 150% |
 
 ### Lock and sleep
 

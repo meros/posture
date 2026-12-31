@@ -9,10 +9,16 @@
 //! slider under the pointer was replaced mid-drag. A slider being held is
 //! also never moved by an incoming snapshot ([`hold_guard`]).
 //!
+//! There is one widget, [`SoundControls`], in two places: the launcher's page
+//! ([`AudioSection`]) and the Sound page of the settings, which frames each
+//! part as a group of its own. Both draw the same service.
+//!
 //! The input meter records the microphone, so it runs only when asked
 //! ("Test microphone"), for at most [`METER_SECONDS`], and stops when the
-//! section leaves the screen. The service leaves its stream out of the
-//! recorder list, so the microphone indicator does not report the panel.
+//! page leaves the screen. The other place may be testing too, so each only
+//! says that it wants the level (`AudioService::want_level`). The service
+//! leaves its stream out of the recorder list, so the microphone indicator
+//! does not report the panel.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -21,8 +27,10 @@ use std::rc::Rc;
 use gtk4::prelude::*;
 
 use posture_audio::{
-    AudioService, AudioState, Card, Command, Device, DeviceKind, Stream, VolumeState,
+    AudioService, AudioState, Card, Command, Device, DeviceKind, HeadsetUse, Stream, VolumeState,
 };
+use posture_base_core::service::Wanted;
+use posture_base_core::spawn::Timeout;
 use posture_devices as devices;
 use posture_devices::DeviceKey;
 use posture_ui::ui;
@@ -50,22 +58,6 @@ pub fn device_glyph(kind: DeviceKind) -> &'static str {
         DeviceKind::Usb => icons::USB,
         DeviceKind::Microphone => icons::MIC,
         DeviceKind::Webcam => icons::WEBCAM,
-    }
-}
-
-/// A Bluetooth profile in words: what it is for, not its codec.
-pub fn profile_label(name: &str, description: &str) -> String {
-    let n = name.to_ascii_lowercase();
-    if n.starts_with("a2dp") {
-        "High quality".into()
-    } else if n.contains("headset")
-        || n.contains("handsfree")
-        || n.contains("hfp")
-        || n.contains("hsp")
-    {
-        "Headset, with mic".into()
-    } else {
-        description.to_string()
     }
 }
 
@@ -249,6 +241,18 @@ impl DevicePicker {
     }
 }
 
+impl DevicePicker {
+    /// The keyboard to the device in use.
+    fn focus_default(&self, devices: &[Device]) {
+        let rows = self.rows.borrow();
+        if let Some((_, button, _)) =
+            (devices.iter().find(|d| d.is_default)).and_then(|d| rows.get(&d.id))
+        {
+            button.grab_focus();
+        }
+    }
+}
+
 // ── Application mixer ─────────────────────────────────────────────────────────
 
 struct AppRow {
@@ -378,90 +382,227 @@ fn icon_exists(name: &str) -> bool {
         .unwrap_or(false)
 }
 
-// ── Section ───────────────────────────────────────────────────────────────────
+// ── Headsets ──────────────────────────────────────────────────────────────────
 
-struct Widgets {
-    section: ui::Section,
-    content: gtk4::Box,
-    unavailable: gtk4::Label,
-    sink_row: VolumeRow,
-    outputs_head: gtk4::Label,
-    outputs: Rc<DevicePicker>,
-    profile_box: gtk4::Box,
-    profile_chips: RefCell<Vec<(String, gtk4::Button)>>,
-    profile_card: Cell<Option<u32>>,
-    apps_head: gtk4::Label,
+/// A headset's choice between its two modes, and the microphone that the
+/// server does not list while the headset plays music.
+struct HeadsetRow {
+    uses: gtk4::Box,
+    title: gtk4::Label,
+    chips: [(HeadsetUse, gtk4::Button); 2],
+    microphone: gtk4::Box,
+    microphone_title: gtk4::Label,
+    microphone_detail: gtk4::Label,
+    use_microphone: gtk4::Button,
+}
+
+const CHANGES: &str = "Changes the headset to calls";
+
+impl HeadsetRow {
+    fn new(audio: &Rc<AudioService>, card: u32, place: Place) -> Self {
+        // The launcher is too narrow for the question and its answers on one
+        // line.
+        let uses = match place {
+            Place::Launcher => ui::vbox(1),
+            Place::Settings => ui::hbox(3),
+        };
+        uses.add_css_class("sound-headset");
+        let title = ui::text("", ui::Text::Body, ui::Tone::Fg);
+        title.set_hexpand(true);
+        title.set_xalign(0.0);
+        title.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+        uses.append(&title);
+        let group = ui::pill_group(1);
+        group.set_accessible_role(gtk4::AccessibleRole::Group);
+        group.set_valign(gtk4::Align::Center);
+        if place == Place::Launcher {
+            group.set_halign(gtk4::Align::Start);
+        }
+        ui::a11y::label(&group, &title);
+        let chips = [
+            (HeadsetUse::Music, "Music: best sound"),
+            (HeadsetUse::Calls, "Calls: with its microphone"),
+        ]
+        .map(|(what, words)| {
+            let chip = ui::chip(ui::Face::Label(words));
+            let audio = audio.clone();
+            chip.connect_clicked(move |_| audio.use_headset(card, what));
+            group.append(&chip);
+            (what, chip)
+        });
+        uses.append(&group);
+
+        let row = ui::row(icons::HEADSET, "", CHANGES);
+        let use_microphone = ui::button_with(
+            ui::Face::Label("Use"),
+            ui::Kind::Secondary,
+            ui::Size::Normal,
+        );
+        use_microphone.set_valign(gtk4::Align::Center);
+        ui::a11y::describe(&use_microphone, &row.subtitle);
+        {
+            let audio = audio.clone();
+            // It stays a button while the headset changes: made insensitive
+            // it would drop the keyboard's focus.
+            use_microphone.connect_clicked(move |_| {
+                if audio.awaited_microphone() != Some(card) {
+                    audio.use_headset_microphone(card);
+                }
+            });
+        }
+        row.root.append(&use_microphone);
+        HeadsetRow {
+            uses,
+            title,
+            chips,
+            microphone: row.root,
+            microphone_title: row.title,
+            microphone_detail: row.subtitle,
+            use_microphone,
+        }
+    }
+
+    /// `only` is false when there is more than one headset, and each needs
+    /// its name.
+    fn update(&self, card: &Card, only: bool, hidden: bool, awaited: bool) {
+        self.uses.set_visible(card.has_both_uses());
+        self.title.set_label(&if only {
+            "Use the headset for".to_string()
+        } else {
+            format!("Use {} for", card.title)
+        });
+        for (what, chip) in &self.chips {
+            let on = card.used_for() == Some(*what);
+            ui::set_selected(chip, on);
+            chip.update_state(&[gtk4::accessible::State::Pressed(if on {
+                gtk4::AccessibleTristate::True
+            } else {
+                gtk4::AccessibleTristate::False
+            })]);
+        }
+        let name = if only {
+            "Headset microphone".to_string()
+        } else {
+            format!("{} microphone", card.title)
+        };
+        self.microphone.set_visible(hidden);
+        self.microphone_title.set_label(&name);
+        ui::a11y::name(&self.use_microphone, &format!("Use {name}"));
+        let detail = if awaited {
+            "Changing the headset to calls…"
+        } else {
+            CHANGES
+        };
+        self.microphone_detail.set_label(detail);
+    }
+}
+
+// ── The controls ──────────────────────────────────────────────────────────────
+
+/// Where [`SoundControls`] stand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// One column: each part has its name over it, and a list of one device
+    /// is left out.
+    Launcher,
+    /// Each part in a group that has its name.
+    Settings,
+}
+
+/// Everything about sound that can be set, in four parts that whoever builds
+/// it puts where they belong. A part hides itself when it has nothing to say,
+/// so a frame around it follows its visibility.
+pub struct SoundControls {
+    /// The volume, the outputs, and what a headset is used for.
+    pub output: gtk4::Box,
+    /// The volume of each app that plays.
+    pub apps: gtk4::Box,
+    /// The microphone, the inputs and the test.
+    pub input: gtk4::Box,
+    /// In place of the others while the sound server does not answer.
+    pub unavailable: gtk4::Box,
+    parts: Rc<Parts>,
+    audio: Rc<AudioService>,
+}
+
+struct Parts {
+    place: Place,
+    output: gtk4::Box,
     apps: gtk4::Box,
+    input: gtk4::Box,
+    unavailable: gtk4::Box,
+    sink_row: VolumeRow,
+    outputs_head: Option<gtk4::Label>,
+    outputs: Rc<DevicePicker>,
+    /// By the card's index.
+    headsets: RefCell<Vec<(u32, HeadsetRow)>>,
+    uses: gtk4::Box,
+    microphones: gtk4::Box,
+    app_list: gtk4::Box,
     app_rows: RefCell<HashMap<u32, AppRow>>,
     app_order: RefCell<Vec<u32>>,
-    input_box: gtk4::Box,
     source_row: VolumeRow,
     inputs: Rc<DevicePicker>,
+    test_line: gtk4::Box,
     meter_btn: gtk4::Button,
     meter: gtk4::ProgressBar,
-    metering: Cell<bool>,
-    meter_timer: posture_base_core::spawn::Timeout,
+    /// While this place tests the microphone.
+    metering: RefCell<Option<Wanted>>,
+    meter_timer: Timeout,
+    updating: Cell<bool>,
 }
 
-pub struct AudioSection {
-    widgets: Rc<Widgets>,
-    audio: Rc<AudioService>,
-    updating: Rc<Cell<bool>>,
-}
+impl SoundControls {
+    pub fn new(audio: Rc<AudioService>, place: Place) -> Self {
+        let head = |title: &str| {
+            (place == Place::Launcher).then(|| {
+                let head = ui::overline(title, ui::Tone::Muted);
+                head.set_xalign(0.0);
+                head
+            })
+        };
+        let step = match place {
+            Place::Launcher => 3,
+            Place::Settings => 1,
+        };
 
-impl AudioSection {
-    pub fn new(audio: Rc<AudioService>) -> Self {
-        let section = ui::section(icons::SPEAKER_HIGH, "Audio", "—");
-        ui::glyph::adopt(&section.icon, ui::Text::Title, ui::Tone::Fg);
-
-        let unavailable = ui::text(
-            "The sound server is not answering. Audio settings return when it does.",
-            ui::Text::Body,
-            ui::Tone::Muted,
-        );
-        unavailable.set_wrap(true);
-        unavailable.set_xalign(0.0);
-        unavailable.set_visible(false);
-        section.body.append(&unavailable);
-
-        let content = ui::vbox(3);
-
-        // ── Output ─────────────────────────────────────────────────────
+        let output = ui::vbox(step);
         let sink_row = VolumeRow::new(false);
-        content.append(&sink_row.container);
-        let outputs_head = ui::overline("Output", ui::Tone::Muted);
-        outputs_head.set_xalign(0.0);
-        content.append(&outputs_head);
+        output.append(&sink_row.container);
+        let outputs_head = head("Output");
+        if let Some(head) = &outputs_head {
+            output.append(head);
+        }
         let outputs = {
             let audio = audio.clone();
             DevicePicker::new(move |id| audio.send(Command::SetDefaultSink(id)))
         };
-        content.append(&outputs.container);
-        let profile_box = ui::pill_group(1);
-        profile_box.set_halign(gtk4::Align::Start);
-        profile_box.set_visible(false);
-        content.append(&profile_box);
+        output.append(&outputs.container);
+        let uses = ui::vbox(1);
+        output.append(&uses);
 
-        // ── Applications ───────────────────────────────────────────────
-        let apps_head = ui::overline("Apps", ui::Tone::Muted);
-        apps_head.set_xalign(0.0);
-        content.append(&apps_head);
-        let apps = ui::vbox(1);
-        content.append(&apps);
+        let apps = ui::vbox(step);
+        if let Some(head) = head("Apps") {
+            apps.append(&head);
+        }
+        let app_list = ui::vbox(1);
+        apps.append(&app_list);
 
-        // ── Input ──────────────────────────────────────────────────────
-        let input_box = ui::vbox(2);
-        let input_head = ui::overline("Input", ui::Tone::Muted);
-        input_head.set_xalign(0.0);
-        input_box.append(&input_head);
+        let input = ui::vbox(step.min(2));
+        if let Some(head) = head("Input") {
+            input.append(&head);
+        }
         let source_row = VolumeRow::new(true);
-        input_box.append(&source_row.container);
+        input.append(&source_row.container);
         let inputs = {
             let audio = audio.clone();
             DevicePicker::new(move |id| audio.send(Command::SetDefaultSource(id)))
         };
-        input_box.append(&inputs.container);
-        let meter_line = ui::hbox(3);
+        input.append(&inputs.container);
+        let microphones = ui::vbox(1);
+        input.append(&microphones);
+        let test_line = ui::hbox(3);
+        test_line.add_css_class("sound-test");
         // Normal, not Small: it ends the section's body, --space-2 in from
         // its corner, where only a 32px capsule is concentric (§3.6).
         let meter_btn = ui::button_with(
@@ -473,11 +614,328 @@ impl AudioSection {
         meter.set_hexpand(true);
         meter.set_valign(gtk4::Align::Center);
         meter.set_visible(false);
-        meter_line.append(&meter_btn);
-        meter_line.append(&meter);
-        input_box.append(&meter_line);
-        content.append(&input_box);
+        test_line.append(&meter_btn);
+        test_line.append(&meter);
+        input.append(&test_line);
 
+        let unavailable = Self::build_unavailable(&audio);
+
+        let parts = Rc::new(Parts {
+            place,
+            output,
+            apps,
+            input,
+            unavailable,
+            sink_row,
+            outputs_head,
+            outputs,
+            headsets: RefCell::default(),
+            uses,
+            microphones,
+            app_list,
+            app_rows: RefCell::default(),
+            app_order: RefCell::default(),
+            source_row,
+            inputs,
+            test_line,
+            meter_btn,
+            meter,
+            metering: RefCell::default(),
+            meter_timer: Timeout::new(),
+            updating: Cell::new(false),
+        });
+        connect_signals(&parts, &audio);
+        parts.apply(&audio);
+        follow(&parts, &audio);
+        SoundControls {
+            output: parts.output.clone(),
+            apps: parts.apps.clone(),
+            input: parts.input.clone(),
+            unavailable: parts.unavailable.clone(),
+            parts,
+            audio,
+        }
+    }
+
+    fn build_unavailable(audio: &Rc<AudioService>) -> gtk4::Box {
+        let root = ui::vbox(3);
+        root.add_css_class("sound-unavailable");
+        let words = ui::text(
+            "The sound server is not answering. The controls come back when it does.",
+            ui::Text::Body,
+            ui::Tone::Muted,
+        );
+        words.set_wrap(true);
+        words.set_xalign(0.0);
+        root.append(&words);
+        let again = ui::button("Try again", ui::Kind::Secondary);
+        again.set_halign(gtk4::Align::Start);
+        ui::a11y::describe(&again, &words);
+        let (audio, trying) = (audio.clone(), Timeout::new());
+        again.connect_clicked(move |b| {
+            audio.try_again();
+            // It answers in a moment or not at all: say that it was tried.
+            b.set_label("Trying…");
+            ui::a11y::say(b, "Trying the sound server again");
+            let b = b.downgrade();
+            trying.arm(std::time::Duration::from_secs(1), move || {
+                if let Some(b) = b.upgrade() {
+                    b.set_label("Try again");
+                }
+            });
+        });
+        root.append(&again);
+        root
+    }
+
+    /// Redraw from the service's current snapshot.
+    pub fn refresh(&self) {
+        self.parts.apply(&self.audio);
+    }
+}
+
+/// Tied to the output's box, and holding the rest weakly: both places are
+/// dropped while they are closed and built again on open.
+fn follow(parts: &Rc<Parts>, audio: &Rc<AudioService>) {
+    let owner = parts.output.clone();
+    let redraw = {
+        let (parts, audio) = (Rc::downgrade(parts), audio.clone());
+        move || {
+            if let Some(parts) = parts.upgrade() {
+                parts.apply(&audio);
+            }
+        }
+    };
+    {
+        let redraw = redraw.clone();
+        audio.changes().watch(&owner, move |_| redraw());
+    }
+    // A rename and the volume keys' limit land in the settings, not in the
+    // server's state.
+    {
+        let redraw = redraw.clone();
+        devices::watch(&owner, move |_| redraw());
+    }
+    posture_model::store::watch_section(&owner, |s| s.keys().volume_boost, move |_, _| redraw());
+    let (parts, audio_c) = (Rc::downgrade(parts), audio.clone());
+    audio.level_changes().watch(&owner, move |_| {
+        if let Some(parts) = parts.upgrade()
+            && parts.metering.borrow().is_some()
+        {
+            parts.show_level(audio_c.level());
+        }
+    });
+}
+
+fn connect_signals(parts: &Rc<Parts>, audio: &Rc<AudioService>) {
+    for (row, mute, set) in [
+        (
+            &parts.sink_row,
+            Command::ToggleSinkMute,
+            Command::SetSinkVolume as fn(f64) -> Command,
+        ),
+        (
+            &parts.source_row,
+            Command::ToggleSourceMute,
+            Command::SetSourceVolume,
+        ),
+    ] {
+        {
+            let audio = audio.clone();
+            row.icon_btn
+                .connect_clicked(move |_| audio.send(mute.clone()));
+        }
+        let (parts, audio) = (Rc::downgrade(parts), audio.clone());
+        let pct = row.pct_label.downgrade();
+        row.scale.connect_value_changed(move |scale| {
+            if parts.upgrade().is_none_or(|p| p.updating.get()) {
+                return;
+            }
+            let level = scale.value() / 100.0;
+            audio.send(set(level));
+            if let Some(pct) = pct.upgrade() {
+                pct.set_text(&pct_text(level));
+            }
+            ui::set_over_range(scale, level > 1.0);
+        });
+    }
+    // The microphone test: on for METER_SECONDS, or until pressed again or
+    // the page leaves the screen.
+    {
+        let (weak, audio) = (Rc::downgrade(parts), audio.clone());
+        parts.meter_btn.connect_clicked(move |_| {
+            if let Some(parts) = weak.upgrade() {
+                let on = parts.metering.borrow().is_none();
+                parts.test_microphone(on.then_some(&*audio));
+            }
+        });
+    }
+    let weak = Rc::downgrade(parts);
+    parts.input.connect_unmap(move |_| {
+        if let Some(parts) = weak.upgrade() {
+            parts.test_microphone(None);
+        }
+    });
+}
+
+impl Parts {
+    fn apply(&self, audio: &Rc<AudioService>) {
+        let s = &audio.snapshot();
+        self.unavailable.set_visible(!s.connected);
+        self.output.set_visible(s.connected);
+        self.apps.set_visible(s.connected && !s.streams.is_empty());
+        let hidden: Vec<u32> = s.hidden_microphones().map(|c| c.index).collect();
+        self.input
+            .set_visible(s.connected && (s.source.is_some() || !hidden.is_empty()));
+        if !s.connected {
+            return;
+        }
+        self.updating.set(true);
+        // "Volume past 100%": the rail ends where the keys do.
+        let ceiling = posture_model::store::current().keys().volume_ceiling() * 100.0;
+        if self.sink_row.scale.adjustment().upper() != ceiling {
+            self.sink_row.scale.set_range(0.0, ceiling);
+        }
+        if let Some(state) = &s.sink {
+            self.sink_row.update(state, false);
+        }
+        let list_of_one = self.place == Place::Settings;
+        self.outputs.update(&s.sinks);
+        let shown = s.sinks.len() > usize::from(!list_of_one);
+        self.outputs.container.set_visible(shown);
+        if let Some(head) = &self.outputs_head {
+            head.set_visible(shown);
+        }
+
+        let had_focus = self.microphones.focus_child().is_some();
+        self.apply_headsets(audio, &s.cards, &hidden);
+        self.apply_apps(audio, &s.streams);
+
+        self.source_row.container.set_visible(s.source.is_some());
+        self.test_line.set_visible(s.source.is_some());
+        if let Some(state) = &s.source {
+            self.source_row.update(state, true);
+        }
+        self.inputs.update(&s.sources);
+        // With the microphone of a headset under it, the one in use shows
+        // what it is chosen instead of.
+        self.inputs
+            .container
+            .set_visible(list_of_one || s.sources.len() + hidden.len() > 1);
+        // The row whose "Use" was pressed goes: on to the input that came.
+        if had_focus && hidden.is_empty() {
+            self.inputs.focus_default(&s.sources);
+        }
+        self.updating.set(false);
+    }
+
+    fn apply_headsets(&self, audio: &Rc<AudioService>, cards: &[Card], hidden: &[u32]) {
+        let cards: Vec<&Card> = cards
+            .iter()
+            .filter(|c| c.has_both_uses() || hidden.contains(&c.index))
+            .collect();
+        let mut rows = self.headsets.borrow_mut();
+        if !rows
+            .iter()
+            .map(|(index, _)| *index)
+            .eq(cards.iter().map(|c| c.index))
+        {
+            ui::clear_children(&self.uses);
+            ui::clear_children(&self.microphones);
+            *rows = cards
+                .iter()
+                .map(|card| {
+                    let row = HeadsetRow::new(audio, card.index, self.place);
+                    self.uses.append(&row.uses);
+                    self.microphones.append(&row.microphone);
+                    (card.index, row)
+                })
+                .collect();
+        }
+        for (card, (index, row)) in cards.iter().zip(rows.iter()) {
+            row.update(
+                card,
+                cards.len() == 1,
+                hidden.contains(index),
+                audio.awaited_microphone() == Some(*index),
+            );
+        }
+        self.uses.set_visible(!rows.is_empty());
+        self.microphones.set_visible(!hidden.is_empty());
+    }
+
+    fn apply_apps(&self, audio: &Rc<AudioService>, streams: &[Stream]) {
+        let order: Vec<u32> = streams.iter().map(|s| s.index).collect();
+        let mut rows = self.app_rows.borrow_mut();
+        if *self.app_order.borrow() != order {
+            ui::clear_children(&self.app_list);
+            rows.retain(|index, _| order.contains(index));
+            for stream in streams {
+                let row = rows
+                    .entry(stream.index)
+                    .or_insert_with(|| AppRow::new(audio, stream));
+                self.app_list.append(&row.root);
+            }
+            *self.app_order.borrow_mut() = order;
+        }
+        for stream in streams {
+            if let Some(row) = rows.get(&stream.index) {
+                row.update(stream);
+            }
+        }
+    }
+
+    fn show_level(&self, level: f32) {
+        self.meter.set_fraction(f64::from(level).sqrt());
+    }
+
+    /// Start the microphone test with the service, or stop it.
+    fn test_microphone(self: &Rc<Self>, on: Option<&AudioService>) {
+        self.meter_timer.cancel();
+        self.metering.replace(on.map(AudioService::want_level));
+        self.meter.set_visible(on.is_some());
+        self.meter.set_fraction(0.0);
+        self.meter_btn.set_label(if on.is_some() {
+            "Stop test"
+        } else {
+            "Test microphone"
+        });
+        if on.is_some() {
+            let weak = Rc::downgrade(self);
+            self.meter_timer.arm(
+                std::time::Duration::from_secs(METER_SECONDS.into()),
+                move || {
+                    if let Some(parts) = weak.upgrade() {
+                        parts.test_microphone(None);
+                    }
+                },
+            );
+        }
+    }
+}
+
+// ── The launcher's page ───────────────────────────────────────────────────────
+
+/// [`SoundControls`] under a header with the output's name and level.
+pub struct AudioSection {
+    section: ui::Section,
+    controls: SoundControls,
+}
+
+impl AudioSection {
+    pub fn new(audio: Rc<AudioService>) -> Self {
+        let section = ui::section(icons::SPEAKER_HIGH, "Audio", "—");
+        ui::glyph::adopt(&section.icon, ui::Text::Title, ui::Tone::Fg);
+        let controls = SoundControls::new(audio.clone(), Place::Launcher);
+        let content = ui::vbox(3);
+        for part in [
+            &controls.unavailable,
+            &controls.output,
+            &controls.apps,
+            &controls.input,
+        ] {
+            content.append(part);
+        }
         section.body.append(&content);
 
         // The full mixer, for routing and per-port settings, when installed.
@@ -493,307 +951,66 @@ impl AudioSection {
             section.body.append(&open);
         }
 
-        let widgets = Rc::new(Widgets {
-            section,
-            content,
-            unavailable,
-            sink_row,
-            outputs_head,
-            outputs,
-            profile_box,
-            profile_chips: RefCell::default(),
-            profile_card: Cell::new(None),
-            apps_head,
-            apps,
-            app_rows: RefCell::default(),
-            app_order: RefCell::default(),
-            input_box,
-            source_row,
-            inputs,
-            meter_btn,
-            meter,
-            metering: Cell::new(false),
-            meter_timer: posture_base_core::spawn::Timeout::new(),
-        });
-
-        let section = AudioSection {
-            widgets: widgets.clone(),
-            audio: audio.clone(),
-            updating: Rc::new(Cell::new(false)),
-        };
-        section.connect_signals();
-        section.refresh();
-
-        // Tied to the section's root, and holding its widgets weakly: the
-        // Helm is dropped while it is closed and built again on open.
-        let owner = section.widgets.section.root.clone();
-        {
-            let (w, updating, audio_c) = (
-                Rc::downgrade(&widgets),
-                section.updating.clone(),
-                audio.clone(),
-            );
-            audio.changes().watch(&owner, move |_| {
-                if let Some(w) = w.upgrade() {
-                    Self::apply(&w, &updating, &audio_c, &audio_c.snapshot());
-                }
-            });
-        }
-        {
-            // A rename lands in the settings, not in the server's state.
-            let (w, updating, audio_c) = (
-                Rc::downgrade(&widgets),
-                section.updating.clone(),
-                audio.clone(),
-            );
-            devices::watch(&owner, move |_| {
-                if let Some(w) = w.upgrade() {
-                    Self::apply(&w, &updating, &audio_c, &audio_c.snapshot());
-                }
-            });
-        }
-        {
-            let (w, audio_c) = (Rc::downgrade(&widgets), audio.clone());
-            audio.level_changes().watch(&owner, move |_| {
-                if let Some(w) = w.upgrade()
-                    && w.metering.get()
-                {
-                    w.meter.set_fraction(f64::from(audio_c.level()).sqrt());
-                }
-            });
-        }
-        section
-    }
-
-    fn connect_signals(&self) {
-        let w = self.widgets.clone();
-        let audio = self.audio.clone();
-        let updating = self.updating.clone();
-
-        {
+        let summarise = {
+            let (icon, summary) = (section.icon.downgrade(), section.summary.downgrade());
             let audio = audio.clone();
-            w.sink_row
-                .icon_btn
-                .connect_clicked(move |_| audio.send(Command::ToggleSinkMute));
-        }
-        {
-            let (w2, upd, audio) = (w.clone(), updating.clone(), audio.clone());
-            w.sink_row.scale.connect_value_changed(move |scale| {
-                if upd.get() {
-                    return;
+            move || {
+                if let (Some(icon), Some(summary)) = (icon.upgrade(), summary.upgrade()) {
+                    let (glyph, words) = summary_of(&audio.snapshot());
+                    icon.set_label(glyph);
+                    summary.set_label(&words);
                 }
-                let level = scale.value() / 100.0;
-                audio.send(Command::SetSinkVolume(level));
-                w2.sink_row.pct_label.set_text(&pct_text(level));
-                ui::set_over_range(&w2.sink_row.scale, level > 1.0);
-            });
-        }
-        {
-            let audio = audio.clone();
-            w.source_row
-                .icon_btn
-                .connect_clicked(move |_| audio.send(Command::ToggleSourceMute));
-        }
-        {
-            let (w2, upd, audio) = (w.clone(), updating.clone(), audio.clone());
-            w.source_row.scale.connect_value_changed(move |scale| {
-                if upd.get() {
-                    return;
-                }
-                let level = scale.value() / 100.0;
-                audio.send(Command::SetSourceVolume(level));
-                w2.source_row.pct_label.set_text(&pct_text(level));
-            });
-        }
-        // The microphone test: on for METER_SECONDS, or until pressed again
-        // or the section leaves the screen.
-        {
-            let (w2, audio) = (w.clone(), audio.clone());
-            w.meter_btn.connect_clicked(move |_| {
-                let on = !w2.metering.get();
-                set_meter(&w2, &audio, on);
-            });
-        }
-        {
-            let (w2, audio) = (w.clone(), audio.clone());
-            w.section
-                .root
-                .connect_unmap(move |_| set_meter(&w2, &audio, false));
-        }
-    }
-
-    fn apply(w: &Rc<Widgets>, updating: &Rc<Cell<bool>>, audio: &Rc<AudioService>, s: &AudioState) {
-        if !s.connected {
-            w.content.set_visible(false);
-            w.unavailable.set_visible(true);
-            w.section.icon.set_label(icons::SPEAKER_MUTED);
-            w.section.summary.set_label("Unavailable");
-            return;
-        }
-        w.unavailable.set_visible(false);
-        w.content.set_visible(true);
-        updating.set(true);
-
-        let default_sink = s.sinks.iter().find(|d| d.is_default);
-        if let Some(state) = &s.sink {
-            w.sink_row.update(state, false);
-            w.section.icon.set_label(volume_icon(state, false));
-            let name = default_sink.map_or_else(|| "Output".to_string(), shown_name);
-            let level = if state.muted {
-                "Muted".to_string()
-            } else {
-                pct_text(state.volume)
-            };
-            w.section.summary.set_label(&format!("{level} · {name}"));
-        }
-        w.outputs.update(&s.sinks);
-        w.outputs_head.set_visible(s.sinks.len() > 1);
-        w.outputs.container.set_visible(s.sinks.len() > 1);
-
-        let card = default_sink
-            .and_then(|d| d.card)
-            .and_then(|c| s.cards.iter().find(|card| card.index == c));
-        Self::apply_profiles(w, audio, card);
-
-        Self::apply_apps(w, audio, &s.streams);
-
-        w.input_box.set_visible(s.source.is_some());
-        if let Some(state) = &s.source {
-            w.source_row.update(state, true);
-        }
-        w.inputs.update(&s.sources);
-        w.inputs.container.set_visible(s.sources.len() > 1);
-
-        updating.set(false);
-    }
-
-    /// The Bluetooth profile switch, for a Bluetooth output with more than
-    /// one usable profile.
-    fn apply_profiles(w: &Rc<Widgets>, audio: &Rc<AudioService>, card: Option<&Card>) {
-        let usable: Vec<_> = card
-            .map(|c| c.profiles.iter().filter(|p| p.available).collect())
-            .unwrap_or_default();
-        let Some(card) = card.filter(|_| usable.len() > 1) else {
-            w.profile_box.set_visible(false);
-            return;
+            }
         };
-        w.profile_box.set_visible(true);
-        let names: Vec<String> = usable.iter().map(|p| p.name.clone()).collect();
-        let same = w.profile_card.get() == Some(card.index)
-            && w.profile_chips
-                .borrow()
-                .iter()
-                .map(|(n, _)| n.clone())
-                .collect::<Vec<_>>()
-                == names;
-        if !same {
-            ui::clear_children(&w.profile_box);
-            let mut chips = Vec::new();
-            for p in &usable {
-                let label = profile_label(&p.name, &p.description);
-                let chip = ui::chip(ui::Face::Label(&label));
-                chip.set_tooltip_text(Some(&p.description));
-                let (audio, card, profile) = (audio.clone(), card.index, p.name.clone());
-                chip.connect_clicked(move |_| {
-                    audio.send(Command::SetCardProfile {
-                        card,
-                        profile: profile.clone(),
-                    })
-                });
-                w.profile_box.append(&chip);
-                chips.push((p.name.clone(), chip));
-            }
-            *w.profile_chips.borrow_mut() = chips;
-            w.profile_card.set(Some(card.index));
+        summarise();
+        {
+            let summarise = summarise.clone();
+            audio.changes().watch(&section.root, move |_| summarise());
         }
-        for (name, chip) in w.profile_chips.borrow().iter() {
-            ui::set_selected(chip, card.active.as_deref() == Some(name.as_str()));
-        }
-    }
-
-    fn apply_apps(w: &Rc<Widgets>, audio: &Rc<AudioService>, streams: &[Stream]) {
-        let order: Vec<u32> = streams.iter().map(|s| s.index).collect();
-        w.apps_head.set_visible(!streams.is_empty());
-        let mut rows = w.app_rows.borrow_mut();
-        if *w.app_order.borrow() != order {
-            ui::clear_children(&w.apps);
-            rows.retain(|index, _| order.contains(index));
-            for stream in streams {
-                let row = rows
-                    .entry(stream.index)
-                    .or_insert_with(|| AppRow::new(audio, stream));
-                w.apps.append(&row.root);
-            }
-            *w.app_order.borrow_mut() = order;
-        }
-        for stream in streams {
-            if let Some(row) = rows.get(&stream.index) {
-                row.update(stream);
-            }
-        }
+        devices::watch(&section.root, move |_| summarise());
+        AudioSection { section, controls }
     }
 
     /// Redraw from the service's current snapshot.
     pub fn refresh(&self) {
-        // The Keys group's boost switch: the rail ends where the keys do.
-        let ceiling = posture_model::store::current().keys().volume_ceiling() * 100.0;
-        let scale = self.output_volume_scale();
-        if scale.adjustment().upper() != ceiling {
-            scale.set_range(0.0, ceiling);
-        }
-        Self::apply(
-            &self.widgets,
-            &self.updating,
-            &self.audio,
-            &self.audio.snapshot(),
-        );
+        self.controls.refresh();
     }
 
     pub fn widget(&self) -> &gtk4::Box {
-        &self.widgets.section.root
+        &self.section.root
     }
 
     /// The Helm page keeps the header (it carries the output's name and
     /// level) and opens the body under it.
     pub fn expand_for_page(&self) {
-        self.widgets.section.set_open(true);
+        self.section.set_open(true);
     }
 
     /// Dev preview: the open body, and the meter as if a test were running.
     pub fn expand_for_preview(&self) {
         self.expand_for_page();
-        let w = &self.widgets;
-        w.metering.set(true);
-        w.meter.set_visible(true);
-        w.meter.set_fraction(f64::from(self.audio.level()).sqrt());
-        w.meter_btn.set_label("Stop test");
-    }
-
-    /// The output volume scale, hoisted to the start menu's top level. The
-    /// clone shares the adjustment, so both stay in step.
-    pub fn output_volume_scale(&self) -> gtk4::Scale {
-        self.widgets.sink_row.scale.clone()
+        let (parts, audio) = (&self.controls.parts, &self.controls.audio);
+        parts.test_microphone(Some(audio));
+        parts.show_level(audio.level());
     }
 }
 
-/// Start or stop the microphone test.
-fn set_meter(w: &Rc<Widgets>, audio: &Rc<AudioService>, on: bool) {
-    if w.metering.replace(on) == on {
-        return;
+/// The header's glyph and words for `s`.
+fn summary_of(s: &AudioState) -> (&'static str, String) {
+    if !s.connected {
+        return (icons::SPEAKER_MUTED, "Unavailable".into());
     }
-    audio.send(Command::Meter(on));
-    w.meter.set_visible(on);
-    w.meter.set_fraction(0.0);
-    w.meter_btn
-        .set_label(if on { "Stop test" } else { "Test microphone" });
-    w.meter_timer.cancel();
-    if on {
-        let (w2, audio) = (w.clone(), audio.clone());
-        w.meter_timer.arm(
-            std::time::Duration::from_secs(METER_SECONDS.into()),
-            move || set_meter(&w2, &audio, false),
-        );
-    }
+    let Some(state) = &s.sink else {
+        return (icons::SPEAKER_MUTED, "No output".into());
+    };
+    let output = s.sinks.iter().find(|d| d.is_default);
+    let name = output.map_or_else(|| "Output".to_string(), shown_name);
+    let level = if state.muted {
+        "Muted".to_string()
+    } else {
+        pct_text(state.volume)
+    };
+    (volume_icon(state, false), format!("{level} · {name}"))
 }
 
 /// "Play on": the outputs as a picker, for the media popover. Hidden when
@@ -889,44 +1106,186 @@ mod tests {
         }
     }
 
-    fn profile(name: &str) -> posture_audio::Profile {
+    fn profile(name: &str, records: bool) -> posture_audio::Profile {
         posture_audio::Profile {
             name: name.into(),
             description: name.into(),
             available: true,
+            plays: true,
+            records,
+            priority: 1,
         }
     }
 
-    /// An application that stops playing loses its mixer row, and a new
-    /// Bluetooth output brings new profile chips: what the section lets go
-    /// of must be freed.
+    /// A made-up headset that plays music, beside a built-in microphone.
+    fn with_headset() -> AudioState {
+        let mut headset = sink("bt", "Headset");
+        headset.is_default = true;
+        headset.card = Some(7);
+        let mut microphone = sink("mic", "Built-in microphone");
+        microphone.is_default = true;
+        AudioState {
+            connected: true,
+            sink: Some(headset.volume.clone()),
+            source: Some(microphone.volume.clone()),
+            sinks: vec![headset],
+            sources: vec![microphone],
+            cards: vec![Card {
+                index: 7,
+                name: "bluez_card.00_1A_7D_DA_71_01".into(),
+                title: "Headset".into(),
+                profiles: vec![profile("music", false), profile("calls", true)],
+                active: Some("music".into()),
+            }],
+            ..AudioState::default()
+        }
+    }
+
+    /// An application that stops playing loses its mixer row, and a headset
+    /// that goes takes its rows with it: what the controls let go of must be
+    /// freed.
     #[test]
-    fn mixer_rows_and_profile_chips_the_section_drops_are_freed() {
+    fn mixer_and_headset_rows_the_controls_drop_are_freed() {
         posture_ui::gtk_test::run("mixer rows freed", || {
-            let mut headset = sink("bt", "Headset");
-            headset.is_default = true;
-            headset.card = Some(7);
-            let mut state = AudioState {
-                connected: true,
-                sinks: vec![headset],
-                streams: vec![stream(1, "Firefox"), stream(2, "mpv")],
-                cards: vec![Card {
-                    index: 7,
-                    profiles: vec![profile("a2dp-sink"), profile("headset-head-unit")],
-                    active: None,
-                }],
-                ..AudioState::default()
-            };
+            let mut state = with_headset();
+            state.streams = vec![stream(1, "Firefox"), stream(2, "mpv")];
             let audio = AudioService::fixture(state.clone());
-            let section = AudioSection::new(audio.clone());
-            let w = section.widgets.clone();
-            let row = posture_ui::gtk_test::watch(&w.app_rows.borrow()[&1].root);
-            let chip = posture_ui::gtk_test::watch(&w.profile_box.first_child().expect("a chip"));
+            let controls = SoundControls::new(audio.clone(), Place::Settings);
+            let parts = controls.parts.clone();
+            let gone = [
+                posture_ui::gtk_test::watch(&parts.app_rows.borrow()[&1].root),
+                posture_ui::gtk_test::watch_children(&parts.uses),
+                posture_ui::gtk_test::watch_children(&parts.microphones),
+            ];
             state.streams = vec![stream(2, "mpv"), stream(3, "Spotify")];
-            state.cards[0].profiles = vec![profile("a2dp-sink"), profile("off-ish")];
-            AudioSection::apply(&w, &section.updating, &audio, &state);
-            row.assert_gone("the mixer row the update let go of");
-            chip.assert_gone("the profile chip the update let go of");
+            state.cards.clear();
+            audio.set_fixture(state);
+            for rows in gone {
+                rows.assert_gone("the rows the update let go of");
+            }
+        });
+    }
+
+    /// Both places are built again on open, and the service stays.
+    #[test]
+    fn the_controls_are_freed_without_being_cut() {
+        posture_ui::gtk_test::run("sound controls freed", || {
+            let audio = AudioService::fixture(with_headset());
+            let (sound, names) = (audio.changes().len(), posture_model::store::slot_count());
+            let frame = {
+                let controls = SoundControls::new(audio.clone(), Place::Settings);
+                let frame = ui::vbox(0);
+                for part in [
+                    &controls.output,
+                    &controls.apps,
+                    &controls.input,
+                    &controls.unavailable,
+                ] {
+                    frame.append(part);
+                }
+                frame
+            };
+            posture_ui::gtk_test::assert_freed("sound controls", frame);
+            assert_eq!(audio.changes().len(), sound);
+            assert_eq!(audio.level_changes().len(), 0);
+            assert_eq!(posture_model::store::slot_count(), names);
+        });
+    }
+
+    /// One press on "Use" changes the headset and selects its microphone, and
+    /// the launcher shows the same meanwhile.
+    #[test]
+    fn a_headsets_microphone_is_used_with_one_press() {
+        posture_ui::gtk_test::run("headset microphone", || {
+            let audio = AudioService::fixture(with_headset());
+            let settings = SoundControls::new(audio.clone(), Place::Settings);
+            let launcher = SoundControls::new(audio.clone(), Place::Launcher);
+            let row = |c: &SoundControls| {
+                let rows = c.parts.headsets.borrow();
+                let row = &rows[0].1;
+                (
+                    row.microphone.get_visible(),
+                    row.microphone_title.label().to_string(),
+                    row.microphone_detail.label().to_string(),
+                    row.chips[1].1.has_css_class("selected"),
+                )
+            };
+            assert!(launcher.parts.inputs.container.get_visible());
+            let shows = |detail: &str| (true, "Headset microphone".into(), detail.into(), false);
+            assert_eq!(row(&settings), shows("Changes the headset to calls"));
+
+            let press = settings.parts.headsets.borrow()[0].1.use_microphone.clone();
+            press.emit_clicked();
+            for place in [&settings, &launcher] {
+                assert_eq!(row(place), shows("Changing the headset to calls…"));
+            }
+            let mut calls = with_headset();
+            calls.cards[0].active = Some("calls".into());
+            let mut microphone = sink("bluez_input", "Headset");
+            microphone.card = Some(7);
+            calls.sources.push(microphone);
+            audio.set_fixture(calls);
+            assert_eq!(
+                audio.sent(),
+                [
+                    Command::SetCardProfile {
+                        card: 7,
+                        profile: "calls".into()
+                    },
+                    Command::SetDefaultSource("bluez_input".into()),
+                ]
+            );
+            for place in [&settings, &launcher] {
+                let (listed_apart, _, _, for_calls) = row(place);
+                assert!(!listed_apart && for_calls);
+            }
+        });
+    }
+
+    /// A test in the launcher does not end the one in the settings, and a
+    /// page that leaves the screen ends its own.
+    #[test]
+    fn a_microphone_test_ends_with_the_page_that_runs_it() {
+        posture_ui::gtk_test::run("microphone test", || {
+            let audio = AudioService::fixture(with_headset());
+            let settings = SoundControls::new(audio.clone(), Place::Settings);
+            let launcher = SoundControls::new(audio.clone(), Place::Launcher);
+            let window = gtk4::Window::builder().child(&settings.input).build();
+            window.present();
+            settings.parts.meter_btn.emit_clicked();
+            launcher.parts.meter_btn.emit_clicked();
+            launcher.parts.meter_btn.emit_clicked();
+            assert_eq!(audio.sent(), [Command::Meter(true)]);
+            window.set_visible(false);
+            assert_eq!(audio.sent(), [Command::Meter(false)]);
+            assert_eq!(
+                settings.parts.meter_btn.label().as_deref(),
+                Some("Test microphone")
+            );
+            window.destroy();
+        });
+    }
+
+    /// What is not there is not shown, and a lower limit does not turn the
+    /// volume down by itself.
+    #[test]
+    fn the_controls_follow_the_server_and_the_limit() {
+        posture_ui::gtk_test::run("sound states", || {
+            let audio = AudioService::fixture(AudioState::default());
+            let c = SoundControls::new(audio.clone(), Place::Settings);
+            let shown = || [&c.unavailable, &c.output, &c.apps, &c.input].map(|p| p.get_visible());
+            assert_eq!(shown(), [true, false, false, false]);
+            let mut loud = with_headset();
+            loud.sink.as_mut().unwrap().volume = 1.3;
+            audio.set_fixture(loud);
+            assert_eq!(shown(), [false, true, false, true]);
+            let scale = &c.parts.sink_row.scale;
+            assert_eq!(scale.value(), 130.0);
+            posture_model::store::edit::<posture_model::store::Keys>(|k| k.volume_boost = false);
+            assert_eq!(scale.adjustment().upper(), 100.0);
+            assert_eq!(audio.sent(), []);
+            posture_model::store::reset::<posture_model::store::Keys>();
+            assert_eq!(scale.value(), 130.0);
         });
     }
 
@@ -951,26 +1310,6 @@ mod tests {
             );
             drop(audio);
         });
-    }
-
-    #[test]
-    fn bluetooth_profiles_say_what_they_are_for() {
-        assert_eq!(
-            profile_label(
-                "a2dp-sink-aac",
-                "High Fidelity Playback (A2DP Sink, codec AAC)"
-            ),
-            "High quality"
-        );
-        assert_eq!(
-            profile_label("headset-head-unit", "Headset Head Unit (HSP/HFP)"),
-            "Headset, with mic"
-        );
-        assert_eq!(
-            profile_label("handsfree_head_unit", "x"),
-            "Headset, with mic"
-        );
-        assert_eq!(profile_label("pro-audio", "Pro Audio"), "Pro Audio");
     }
 
     #[test]

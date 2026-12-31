@@ -316,6 +316,113 @@ impl<T> Observed<T> {
     }
 }
 
+/// Something that costs (a search for devices, a recording, a list read again
+/// and again) and that several may want at once: it starts with the first who
+/// wants it and stops with the last. Nobody turns it off for the others, and
+/// nobody has to know of them.
+pub struct Demand(Rc<DemandState>);
+
+struct DemandState {
+    wanted: Cell<usize>,
+    on: Cell<bool>,
+    /// How long it goes on when nobody wants it.
+    linger: Duration,
+    stop: crate::spawn::Timeout,
+    switch: Box<dyn Fn(bool)>,
+}
+
+impl DemandState {
+    fn turn(&self, on: bool) {
+        if self.on.replace(on) != on {
+            (self.switch)(on);
+        }
+    }
+}
+
+impl Demand {
+    /// `switch` starts it with `true` and stops it with `false`.
+    pub fn new(switch: impl Fn(bool) + 'static) -> Self {
+        Self::lingering(Duration::ZERO, switch)
+    }
+
+    /// [`Self::new`], and it goes on for `linger` after the last has gone:
+    /// for a page that closes while another that wants the same opens.
+    pub fn lingering(linger: Duration, switch: impl Fn(bool) + 'static) -> Self {
+        Self(Rc::new(DemandState {
+            wanted: Cell::new(0),
+            on: Cell::new(false),
+            linger,
+            stop: crate::spawn::Timeout::new(),
+            switch: Box::new(switch),
+        }))
+    }
+
+    /// Want it until the answer is dropped.
+    pub fn want(&self) -> Wanted {
+        self.0.wanted.set(self.0.wanted.get() + 1);
+        self.0.stop.cancel();
+        self.0.turn(true);
+        Wanted(self.0.clone())
+    }
+
+    /// How many want it now.
+    pub fn wanted(&self) -> usize {
+        self.0.wanted.get()
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.0.on.get()
+    }
+}
+
+/// One who wants what a [`Demand`] runs.
+#[must_use = "dropping it says that it is no longer wanted"]
+pub struct Wanted(Rc<DemandState>);
+
+impl Drop for Wanted {
+    fn drop(&mut self) {
+        let left = self.0.wanted.get() - 1;
+        self.0.wanted.set(left);
+        if left > 0 {
+            return;
+        }
+        if self.0.linger.is_zero() {
+            self.0.turn(false);
+            return;
+        }
+        let state = Rc::downgrade(&self.0);
+        self.0.stop.arm(self.0.linger, move || {
+            if let Some(state) = state.upgrade().filter(|s| s.wanted.get() == 0) {
+                state.turn(false);
+            }
+        });
+    }
+}
+
+/// Ends a worker's wait between two attempts ([`reconnect_until`]): "Try
+/// again".
+#[derive(Clone, Default)]
+pub struct Nudge(std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>);
+
+impl Nudge {
+    /// Try now. Without a wait to end it ends the next one.
+    pub fn now(&self) {
+        *self.0.0.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.0.1.notify_all();
+    }
+
+    /// Wait for `delay`, or until somebody says [`Self::now`].
+    pub fn wait(&self, delay: Duration) {
+        let guard = self.0.0.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut said, _) = self
+            .0
+            .1
+            .wait_timeout_while(guard, delay, |said| !*said)
+            .unwrap_or_else(|e| e.into_inner());
+        *said = false;
+    }
+}
+
 /// Reconnect ladder for the worker loops: exponential from 250 ms to 8 s.
 /// A session that lived a while was a real connection that died (sway
 /// restart, bus exit), not a refused socket, so the ladder restarts for
@@ -369,6 +476,16 @@ pub fn reconnect<E: Display>(
     on_lost: impl FnMut(&E) -> bool,
 ) {
     reconnect_with(name, session, on_lost, std::thread::sleep);
+}
+
+/// [`reconnect`] whose waits end early when `nudge` says so.
+pub fn reconnect_until<E: Display>(
+    name: &str,
+    nudge: &Nudge,
+    session: impl FnMut() -> Result<(), E>,
+    on_lost: impl FnMut(&E) -> bool,
+) {
+    reconnect_with(name, session, on_lost, |delay| nudge.wait(delay));
 }
 
 fn reconnect_with<E: Display>(
@@ -427,6 +544,37 @@ async fn reconnect_async_with<E: Display, F, S>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two pages want the same search: the first that goes does not stop it
+    /// for the other.
+    #[test]
+    fn what_two_want_stops_with_the_last() {
+        let said = Rc::new(RefCell::new(Vec::new()));
+        let demand = Demand::new({
+            let said = said.clone();
+            move |on| said.borrow_mut().push(on)
+        });
+        let one = demand.want();
+        let two = demand.want();
+        assert_eq!(demand.wanted(), 2);
+        drop(one);
+        assert!(demand.is_on());
+        drop(two);
+        assert!(!demand.is_on());
+        drop(demand.want());
+        assert_eq!(*said.borrow(), [true, false, true, false]);
+    }
+
+    #[test]
+    fn a_nudge_ends_the_wait_and_only_one() {
+        let nudge = Nudge::default();
+        let started = Instant::now();
+        nudge.now();
+        nudge.wait(Duration::from_secs(60));
+        assert!(started.elapsed() < Duration::from_secs(10));
+        nudge.wait(Duration::from_millis(20));
+        assert!(started.elapsed() >= Duration::from_millis(20));
+    }
     use std::cell::Cell;
 
     #[test]

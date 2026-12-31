@@ -187,6 +187,8 @@ pub(super) fn read(mainloop: &mut Mainloop, context: &Context) -> Result<AudioSt
                 }
                 cards.borrow_mut().push(Card {
                     index: info.index,
+                    name: info.name.as_deref().unwrap_or_default().to_string(),
+                    title: (info.proplist.get_str("device.description")).unwrap_or_default(),
                     profiles: info
                         .profiles
                         .iter()
@@ -195,6 +197,9 @@ pub(super) fn read(mainloop: &mut Mainloop, context: &Context) -> Result<AudioSt
                             name: p.name.as_deref().unwrap_or_default().to_string(),
                             description: p.description.as_deref().unwrap_or_default().to_string(),
                             available: p.available,
+                            plays: p.n_sinks > 0,
+                            records: p.n_sources > 0,
+                            priority: p.priority,
                         })
                         .collect(),
                     active: info

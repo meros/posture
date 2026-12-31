@@ -7,6 +7,16 @@ use super::table::{Group, Pane, pane_prefixes, prefixes};
 
 use super::*;
 
+/// Services with something to show, all of it made up.
+fn services() -> Services {
+    Services {
+        audio: Some(posture_audio::AudioService::fixture(
+            posture_audio::made_up(),
+        )),
+        bluetooth: None,
+    }
+}
+
 /// The gutter's handler sits on the scroller's adjustment, which the
 /// scrollbar holds: it must not hold the scrollbar back.
 #[test]
@@ -27,7 +37,7 @@ fn a_kept_gutter_lets_its_scroller_go() {
 #[test]
 fn replaced_search_hits_are_freed() {
     posture_ui::gtk_test::run("search hits freed", || {
-        let section = SettingsSection::new(&Services::default());
+        let section = SettingsSection::new(&services());
         section.search_for("scroll");
         let hits = posture_ui::gtk_test::watch_children(&section.results);
         assert!(!hits.is_empty());
@@ -48,7 +58,7 @@ fn every_pane_is_freed_with_settings() {
         let slots = posture_model::store::slot_count();
         let mut failures = Vec::new();
         for pane in PANES.iter().filter(|p| p.is_on(Host::here())) {
-            let section = SettingsSection::new(&Services::default());
+            let section = SettingsSection::new(&services());
             section.show(pane.name);
             assert!(
                 section.stack.child_by_name(pane.name).is_some(),
@@ -87,7 +97,7 @@ fn every_pane_is_freed_with_settings() {
 #[test]
 fn panes_are_built_when_shown() {
     posture_ui::gtk_test::run("panes built on show", || {
-        let section = SettingsSection::new(&Services::default());
+        let section = SettingsSection::new(&services());
         let built = |s: &SettingsSection| {
             PANES
                 .iter()
@@ -157,6 +167,7 @@ fn the_pages_are_in_the_order_people_look_for_them() {
     };
     let all = [
         "Connections / Displays (displays)",
+        "Connections / Sound (audio)",
         "Look / Appearance (look)",
         "Look / Glass (glass)",
         "Desktop / Bar (bar)",
@@ -336,7 +347,7 @@ fn insets(w: &gtk4::Widget, around: &gtk4::Widget) -> (f32, f32, f32, f32) {
 fn the_search_field_is_concentric_with_the_card() {
     posture_ui::gtk_test::run("settings search corner", || {
         posture_ui::theme::load_css();
-        let section = SettingsSection::new(&Services::default());
+        let section = SettingsSection::new(&services());
         // The card as `window.rs` builds it.
         let card = posture_ui::ui::vbox(0);
         posture_ui::ui::card::adopt(&card, posture_ui::ui::Card::Floating);
@@ -437,7 +448,7 @@ fn a_corner_fault_is_a_shape_too_square_or_too_round_for_its_place() {
 fn what_stands_in_a_groups_corner_is_concentric_with_it() {
     posture_ui::gtk_test::run("settings group corners", || {
         posture_ui::theme::load_css();
-        let section = SettingsSection::new(&Services::default());
+        let section = SettingsSection::new(&services());
         let window = gtk4::Window::builder()
             .default_width(980)
             .default_height(900)
@@ -497,7 +508,7 @@ fn what_stands_in_a_groups_corner_is_concentric_with_it() {
 fn a_marked_row_stands_as_an_unmarked_one() {
     posture_ui::gtk_test::run("settings marks move nothing", || {
         posture_ui::theme::load_css();
-        let section = SettingsSection::new(&Services::default());
+        let section = SettingsSection::new(&services());
         // A size of its own: the compositor resizes the window whenever
         // another test's comes or goes, between the two measurements too.
         section.widget().set_size_request(980, 900);
@@ -564,7 +575,7 @@ fn a_marks_press_puts_the_systems_value_back() {
     posture_ui::gtk_test::run("settings mark press", || {
         const KEY: &str = "idle.lock_after_s";
         let system = posture_model::store::Settings::default();
-        let section = SettingsSection::new(&Services::default());
+        let section = SettingsSection::new(&services());
         section.show("idle");
         let shown = || {
             let marks = section.marks.borrow();
@@ -591,7 +602,7 @@ fn a_marks_press_puts_the_systems_value_back() {
 fn everything_in_settings_has_a_name() {
     use posture_ui::ui::a11y;
     posture_ui::gtk_test::run("names in settings", || {
-        let section = SettingsSection::new(&Services::default());
+        let section = SettingsSection::new(&services());
         let window = gtk4::Window::builder().child(section.widget()).build();
         window.present();
         let mut faults = std::collections::BTreeSet::new();
@@ -622,7 +633,7 @@ fn everything_in_settings_has_a_name() {
 #[test]
 fn the_open_page_is_the_selected_one() {
     posture_ui::gtk_test::run("the open page", || {
-        let section = SettingsSection::new(&Services::default());
+        let section = SettingsSection::new(&services());
         section.show("bar");
         for (name, row) in &section.rows {
             assert!(gtk4::test_accessible_has_state(
@@ -692,7 +703,7 @@ fn escape_closes_the_innermost_thing_first() {
 fn a_page_opens_when_the_arrows_rest_on_it() {
     use posture_ui::gtk_test::{run, settle};
     run("pages at rest", || {
-        let section = SettingsSection::new(&Services::default());
+        let section = SettingsSection::new(&services());
         section.show("look");
         let row = |name: &str| {
             let (_, row) = section.rows.iter().find(|(n, _)| *n == name).unwrap();

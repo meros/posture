@@ -56,13 +56,14 @@
 //! so it would sit in the channel until the next unrelated event; a
 //! [`Waker`] pipe joins the poll set to break the block immediately.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::os::unix::net::UnixStream;
 use std::rc::Rc;
 use std::sync::mpsc;
 
-use posture_base_core::service::{Changes, Observed};
+use posture_base_core::service::{Changes, Demand, Nudge, Observed, Wanted};
+use posture_base_core::spawn::Timeout;
 
 /// Maximum output volume, as a fraction of nominal. Above 1.0 is software
 /// amplification. The setting that allows it owns the number
@@ -70,14 +71,18 @@ use posture_base_core::service::{Changes, Observed};
 pub use posture_model::schema::VOLUME_CEILING;
 
 mod apply;
+mod headset;
 #[cfg(test)]
 mod live;
+mod made_up;
 mod names;
 mod read;
 #[cfg(test)]
 mod tests;
 mod thread;
 
+pub use headset::HeadsetUse;
+pub use made_up::made_up;
 pub use names::{NodeNames, classify, clean_device_name, detail, device_name};
 
 use thread::{Waker, run};
@@ -145,6 +150,11 @@ pub struct Profile {
     pub name: String,
     pub description: String,
     pub available: bool,
+    /// It has an output, and an input.
+    pub plays: bool,
+    pub records: bool,
+    /// How the server ranks it among the card's.
+    pub priority: u32,
 }
 
 /// A sound card; only Bluetooth cards are kept, since their profile is the
@@ -152,6 +162,10 @@ pub struct Profile {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card {
     pub index: u32,
+    /// The server's name, with the address of the device in it.
+    pub name: String,
+    /// The name BlueZ has for the device.
+    pub title: String,
     pub profiles: Vec<Profile>,
     pub active: Option<String>,
 }
@@ -222,7 +236,7 @@ impl AudioState {
 }
 
 /// What the GTK side can ask the server to do.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     SetSinkVolume(f64),
     /// Relative change, clamped to [0, ceiling]. The caller cannot do this
@@ -249,26 +263,63 @@ pub enum Command {
         profile: String,
     },
     /// Record the default source's peak level while on, for the input
-    /// meter. The panel turns it on for a bounded test and off again; the
-    /// stream is left out of `recorders`, so the meter never reports itself
+    /// meter ([`AudioService::want_level`] sends it). The stream is left out of `recorders`, so the meter never reports itself
     /// as an application listening.
     Meter(bool),
 }
 
+/// How long a headset may take to change to calls before the choice of its
+/// microphone is given up: one that comes later was not asked for any more.
+const HEADSET_CHANGE: std::time::Duration = std::time::Duration::from_secs(10);
+
 pub struct AudioService {
     state: Rc<Observed<AudioState>>,
-    /// The input meter's peak, 0–1, while `Command::Meter(true)` holds.
+    /// The input meter's peak, 0–1, while somebody wants it.
     level: Rc<Observed<f32>>,
+    /// Who looks at the level: the launcher and the settings may both.
+    metering: Demand,
+    outbox: Rc<Outbox>,
+    /// The headset that changes to calls so that its microphone can be used.
+    awaited: Cell<Option<u32>>,
+    give_up: Timeout,
+    retry: Nudge,
+    /// What a fixture was sent.
+    sent: Option<mpsc::Receiver<Command>>,
+}
+
+/// The way to the audio thread.
+struct Outbox {
     commands: mpsc::Sender<Command>,
     /// `None` only if the pipe could not be made, which costs latency
     /// rather than correctness: commands then wait for the next event.
     wake: Option<Waker>,
 }
 
+impl Outbox {
+    fn put(&self, command: Command) {
+        if self.commands.send(command).is_err() {
+            log::warn!("audio: command dropped, thread is gone");
+            return;
+        }
+        // Queue first, wake second. The other order would let the thread
+        // wake to an empty channel and go back to sleep with work pending.
+        if let Some(wake) = &self.wake
+            && let Err(e) = wake.borrow_mut().write_all(&[0])
+        {
+            log::warn!("audio: could not wake the audio thread: {e}");
+        }
+    }
+}
+
 impl AudioService {
     /// Connect, and keep reconnecting. Returns immediately; the first
     /// snapshot arrives when the server answers.
+    ///
+    /// `POSTURE_AUDIO_FIXTURE=1` shows made-up devices, for the pictures.
     pub fn start() -> Rc<Self> {
+        if posture_base_core::demo::var("POSTURE_AUDIO_FIXTURE").is_some() {
+            return Self::fixture(made_up());
+        }
         let (tx, rx) = async_channel::unbounded::<AudioState>();
         // Bounded: a slow main thread drops meter readings, never queues them.
         let (level_tx, level_rx) = async_channel::bounded::<f32>(2);
@@ -287,32 +338,74 @@ impl AudioService {
             .ok()
             .unzip();
 
-        posture_base_core::spawn::spawn_thread("audio", move || {
-            run(&tx, &level_tx, &cmd_rx, wake_rx.as_ref())
-        });
+        let retry = Nudge::default();
+        {
+            let retry = retry.clone();
+            posture_base_core::spawn::spawn_thread("audio", move || {
+                run(&tx, &level_tx, &cmd_rx, wake_rx.as_ref(), &retry)
+            });
+        }
 
-        let service = Rc::new(AudioService {
-            state: Rc::new(Observed::new(AudioState::default())),
-            level: Rc::new(Observed::new(0.0)),
+        let outbox = Outbox {
             commands: cmd_tx,
             wake: wake_tx.map(RefCell::new),
-        });
+        };
+        let service = Self::over(AudioState::default(), outbox, retry, None);
         service.state.follow(rx);
         service.level.follow(level_rx);
         service
     }
 
-    /// A service that never connects: `state` is what it reports, and a
-    /// command is dropped with a log line. For the preview, which must be
-    /// able to show every state without touching the real sound server.
-    pub fn fixture(state: AudioState) -> Rc<Self> {
-        let (commands, _) = mpsc::channel::<Command>();
-        Rc::new(AudioService {
+    fn over(
+        state: AudioState,
+        outbox: Outbox,
+        retry: Nudge,
+        sent: Option<mpsc::Receiver<Command>>,
+    ) -> Rc<Self> {
+        let outbox = Rc::new(outbox);
+        let service = Rc::new(AudioService {
             state: Rc::new(Observed::new(state)),
             level: Rc::new(Observed::new(0.0)),
+            metering: Demand::new({
+                let outbox = outbox.clone();
+                move |on| outbox.put(Command::Meter(on))
+            }),
+            outbox,
+            awaited: Cell::new(None),
+            give_up: Timeout::new(),
+            retry,
+            sent,
+        });
+        // First in the list, so whoever draws finds the choice made.
+        let weak = Rc::downgrade(&service);
+        service.changes().forever(move || {
+            if let Some(service) = weak.upgrade() {
+                service.take_awaited_microphone();
+            }
+        });
+        service
+    }
+
+    /// A service that never connects: `state` is what it reports, and
+    /// [`Self::sent`] says what it was asked for. For the previews and the
+    /// tests, which show every state without touching the real sound server.
+    pub fn fixture(state: AudioState) -> Rc<Self> {
+        let (commands, sent) = mpsc::channel::<Command>();
+        let outbox = Outbox {
             commands,
             wake: None,
-        })
+        };
+        Self::over(state, outbox, Nudge::default(), Some(sent))
+    }
+
+    /// The server's next answer, for a fixture.
+    pub fn set_fixture(&self, state: AudioState) {
+        self.state.set_if_changed(state);
+    }
+
+    /// What a fixture was sent since the last time.
+    pub fn sent(&self) -> Vec<Command> {
+        self.sent.iter().flat_map(|rx| rx.try_iter()).collect()
     }
 
     /// Show a meter level, for the preview's fixture.
@@ -341,16 +434,84 @@ impl AudioService {
     /// Fire and forget. A dropped command means the audio thread died, which
     /// the next snapshot's `connected: false` already says.
     pub fn send(&self, command: Command) {
-        if self.commands.send(command).is_err() {
-            log::warn!("audio: command dropped, thread is gone");
-            return;
+        // Another choice takes the place of one that is under way.
+        if matches!(
+            command,
+            Command::SetDefaultSource(_) | Command::SetCardProfile { .. }
+        ) {
+            self.await_microphone(None);
         }
-        // Queue first, wake second. The other order would let the thread
-        // wake to an empty channel and go back to sleep with work pending.
-        if let Some(wake) = &self.wake
-            && let Err(e) = wake.borrow_mut().write_all(&[0])
-        {
-            log::warn!("audio: could not wake the audio thread: {e}");
+        self.outbox.put(command);
+    }
+
+    /// Record the level of the input in use until the answer is dropped.
+    pub fn want_level(&self) -> Wanted {
+        self.metering.want()
+    }
+
+    /// Look for the sound server now instead of at the next attempt.
+    pub fn try_again(&self) {
+        self.retry.now();
+    }
+
+    /// Use the headset `card` for `what`.
+    pub fn use_headset(&self, card: u32, what: HeadsetUse) {
+        let profile = self.state.with(|s| {
+            let card = s.cards.iter().find(|c| c.index == card)?;
+            Some(card.profile_for(what)?.name.clone())
+        });
+        if let Some(profile) = profile {
+            self.send(Command::SetCardProfile { card, profile });
+        }
+    }
+
+    /// Use the microphone of the headset `card`: it changes to calls, and its
+    /// microphone is selected as soon as the server has it.
+    pub fn use_headset_microphone(&self, card: u32) {
+        let there = |s: &AudioState| s.microphone_of(card).map(|m| m.id.clone());
+        match self.state.with(there) {
+            Some(id) => self.send(Command::SetDefaultSource(id)),
+            None => {
+                self.use_headset(card, HeadsetUse::Calls);
+                self.await_microphone(Some(card));
+            }
+        }
+    }
+
+    /// The headset that is changing so that its microphone can be used.
+    pub fn awaited_microphone(&self) -> Option<u32> {
+        self.awaited.get()
+    }
+
+    fn await_microphone(&self, card: Option<u32>) {
+        if self.awaited.replace(card) != card {
+            self.changes().fire();
+        }
+    }
+
+    fn take_awaited_microphone(self: &Rc<Self>) {
+        let Some(card) = self.awaited.get() else {
+            self.give_up.cancel();
+            return;
+        };
+        let (microphone, gone) = self.state.with(|s| {
+            (
+                s.microphone_of(card).map(|m| m.id.clone()),
+                !s.cards.iter().any(|c| c.index == card),
+            )
+        });
+        if let Some(id) = microphone {
+            self.send(Command::SetDefaultSource(id));
+        } else if gone {
+            self.await_microphone(None);
+        } else if !self.give_up.is_armed() {
+            let weak = Rc::downgrade(self);
+            self.give_up.arm(HEADSET_CHANGE, move || {
+                if let Some(service) = weak.upgrade() {
+                    log::warn!("audio: the headset did not change to calls");
+                    service.await_microphone(None);
+                }
+            });
         }
     }
 }

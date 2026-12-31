@@ -51,8 +51,9 @@ why a layout key did nothing.
 
 ## Sound
 
-Choose where sound comes out and set the volume of each app. Bluetooth headphones can switch between
-high quality and a headset with a microphone, and "Test microphone" shows its level.
+Choose where sound comes out and set the volume of each app. A Bluetooth headset is for music at its best
+sound or for calls with its microphone, and "Test microphone" shows the level. The settings have the same
+on the page Sound.
 
 <img src="screenshots/audio.webp" width="480" alt="The sound page with output devices, a volume slider for each app, input devices and a microphone test">
 

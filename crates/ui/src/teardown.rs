@@ -56,7 +56,13 @@ pub fn cut(root: &gtk4::Widget) {
             .collect();
         for c in controllers {
             destroy_handlers(c.upcast_ref());
-            w.remove_controller(&c);
+            // A text view asks its own drag gesture once more when it is
+            // disposed, and holds no reference to it (GTK 4.24): taken off
+            // here it is freed memory by then. Without handlers it holds
+            // nothing, and goes with the view.
+            if !(w.is::<gtk4::TextView>() && c.is::<gtk4::Gesture>()) {
+                w.remove_controller(&c);
+            }
         }
         for adjustment in adjustments(&w) {
             destroy_handlers(adjustment.upcast_ref());
@@ -84,4 +90,36 @@ fn destroy_handlers(obj: &gtk4::glib::Object) {
     // SAFETY: a live object on the GTK thread. Destroying its handlers is
     // what dispose does first; the object stays valid.
     unsafe { gtk4::glib::gobject_ffi::g_signal_handlers_destroy(ptr.cast()) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gtk_test;
+
+    /// Its dispose reads its drag gesture: gone, that is a crash now and then.
+    #[test]
+    fn a_text_view_keeps_its_gestures_and_is_freed_with_what_they_held() {
+        gtk_test::run("a cut text view", || {
+            let view = gtk4::TextView::new();
+            let mine = gtk4::GestureClick::new();
+            mine.connect_pressed({
+                let view = view.clone();
+                move |_, _, _, _| view.set_editable(false)
+            });
+            view.add_controller(mine);
+            let window = gtk4::Window::new();
+            window.set_child(Some(&view));
+            cut_window(&window);
+            let drags = view
+                .observe_controllers()
+                .iter::<gtk4::glib::Object>()
+                .filter(|c| c.as_ref().is_ok_and(|c| c.is::<gtk4::GestureDrag>()))
+                .count();
+            assert_eq!(drags, 1);
+            window.destroy();
+            drop(window);
+            gtk_test::assert_freed("a cut text view", view);
+        });
+    }
 }

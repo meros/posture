@@ -258,3 +258,29 @@ entry.ui-entry.settings-search {
 .settings-empty {
     padding: var(--space-4);
 }
+
+/* ── Sound (crates/widgets/src/audio.rs), and what lists devices ──
+   Rows shared with the launcher, in the pane's columns: their words on the
+   text line. */
+.settings-devices .ui-row {
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+}
+.settings-devices .ui-slider-row {
+    padding: 0 var(--space-3) 0 var(--space-2);
+}
+
+/* The controls themselves, there and in the launcher. */
+.sound-headset {
+    min-height: var(--row-height);
+    padding: 0 var(--space-2) var(--space-2) var(--space-4);
+}
+.settings-devices .sound-headset {
+    padding: 0 0 0 var(--space-3);
+}
+.settings-devices .sound-test,
+.settings-devices.sound-unavailable {
+    padding: var(--space-2) var(--space-3);
+}
+.settings-devices.sound-unavailable > label {
+    margin: 0;
+}

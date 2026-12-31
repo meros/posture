@@ -352,5 +352,20 @@ mod tests {
         run_for(Duration::from_millis(30));
         assert_eq!(ticks.get(), 3);
         assert_eq!(hits.get(), 11);
+
+        // One page closes and the next that wants the same opens: what a
+        // `Demand` runs does not stop in between, and stops after the last.
+        let said = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let demand = crate::service::Demand::lingering(Duration::from_millis(20), {
+            let said = said.clone();
+            move |on| said.borrow_mut().push(on)
+        });
+        drop(demand.want());
+        let next = demand.want();
+        run_for(Duration::from_millis(50));
+        assert_eq!(*said.borrow(), [true]);
+        drop(next);
+        run_until(|| !demand.is_on());
+        assert_eq!(*said.borrow(), [true, false]);
     }
 }

@@ -16,7 +16,7 @@ use pulse::mainloop::events::io::FlagSet as IoFlagSet;
 use pulse::mainloop::standard::{IterateResult, Mainloop};
 use pulse::proplist::Proplist;
 
-use posture_base_core::service::reconnect;
+use posture_base_core::service::{Nudge, reconnect_until};
 
 use super::apply::{Batch, apply, default_names};
 use super::read::read;
@@ -34,15 +34,18 @@ pub(super) const METER_NAME: &str = "posture level meter";
 /// whole message.
 pub(super) type Waker = RefCell<UnixStream>;
 
-/// Connect, serve, reconnect ([`reconnect`]).
+/// Connect, serve, reconnect ([`reconnect_until`]), at once when `retry` is
+/// nudged.
 pub(super) fn run(
     tx: &async_channel::Sender<AudioState>,
     level: &async_channel::Sender<f32>,
     commands: &mpsc::Receiver<Command>,
     wake: Option<&UnixStream>,
+    retry: &Nudge,
 ) {
-    reconnect(
+    reconnect_until(
         "audio",
+        retry,
         || session(tx, level, commands, wake),
         |_| {
             // Say so once, so the panel's banner has a reason behind it.

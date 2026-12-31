@@ -29,7 +29,7 @@ fn everything_on_the_panels_pages_has_a_name() {
             .build();
         let _ = app.register(gio::Cancellable::NONE);
         let services = HelmServices {
-            audio: posture_audio::AudioService::fixture(fixtures::audio()),
+            audio: posture_audio::AudioService::fixture(posture_audio::made_up()),
             bluetooth: posture_devices::bluetooth::BluetoothService::fixture(fixtures::bluetooth()),
             mpris: posture_system::mpris::MprisService::fixture(None),
             modules: posture_modules::Modules::start(&[]),
