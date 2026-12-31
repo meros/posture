@@ -168,6 +168,7 @@ fn the_pages_are_in_the_order_people_look_for_them() {
     let all = [
         "Connections / Displays (displays)",
         "Connections / Sound (audio)",
+        "Connections / Bluetooth (bluetooth)",
         "Look / Appearance (look)",
         "Look / Glass (glass)",
         "Desktop / Bar (bar)",

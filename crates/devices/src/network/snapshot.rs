@@ -405,6 +405,9 @@ pub fn set_airplane(on: bool) -> NmResult {
         let _ = p.set_property("WwanEnabled", !on);
         Ok(())
     });
+    if !on {
+        posture_system::rfkill::unblock_bluetooth();
+    }
     if crate::bluetooth::blocking::snapshot().adapter.is_some() {
         let _ = crate::bluetooth::blocking::set_powered(!on);
     }

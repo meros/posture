@@ -262,6 +262,14 @@ pub fn install(tabs: Vec<Tab>) {
     let _ = TABS.set(tabs);
 }
 
+static ABSENT: std::sync::OnceLock<fn(&str) -> bool> = std::sync::OnceLock::new();
+
+/// Leave out the tabs that `absent` names, asked on every query: a page can
+/// come with what it is about, such as a Bluetooth adapter that is plugged in.
+pub fn hide(absent: fn(&str) -> bool) {
+    let _ = ABSENT.set(absent);
+}
+
 /// The installed tabs.
 pub fn tabs() -> &'static [Tab] {
     TABS.get().map(Vec::as_slice).unwrap_or(&[])
@@ -276,6 +284,20 @@ pub struct Quick {
     pub subtitle: &'static str,
     pub keywords: &'static [&'static str],
 }
+
+impl Target {
+    /// The settings tab about the same: `:bt` is there when Bluetooth is.
+    fn tab(&self) -> &'static str {
+        match self {
+            Target::Row(tab, ..) => tab,
+            Target::Page(":bt") => BLUETOOTH,
+            Target::Page(_) => "",
+        }
+    }
+}
+
+/// The Bluetooth pane's stack name.
+pub const BLUETOOTH: &str = "bluetooth";
 
 pub const QUICK: &[Quick] = &[
     Quick {
@@ -587,6 +609,15 @@ impl Prepared {
 /// What the search says when `query` finds nothing: a pointer for the
 /// words that name no one row, or the plain "try another word".
 pub fn no_match_hint(query: &str) -> &'static str {
+    let there = found(query);
+    hint(query, there.iter().any(|h| h.target.tab() == BLUETOOTH))
+}
+
+/// `no_adapter`: the query is about Bluetooth, and there is none.
+fn hint(query: &str, no_adapter: bool) -> &'static str {
+    if no_adapter {
+        return "No Bluetooth adapter found";
+    }
     let q = words(query).join(" ");
     if ["reset", "default", "defaults", "system default", "factory"]
         .iter()
@@ -600,6 +631,29 @@ pub fn no_match_hint(query: &str) -> &'static str {
 
 /// The entries `query` finds in the installed index, best first.
 pub fn find(query: &str) -> Vec<Hit> {
+    let mut hits = found(query);
+    if let Some(absent) = ABSENT.get() {
+        leave_out(&mut hits, absent);
+    }
+    hits
+}
+
+fn leave_out(hits: &mut Vec<Hit>, absent: &dyn Fn(&str) -> bool) {
+    // Asked once for each tab, and only for those a query found.
+    let mut gone: Vec<(&str, bool)> = Vec::new();
+    hits.retain(|h| {
+        let tab = h.target.tab();
+        if let Some((_, gone)) = gone.iter().find(|(name, _)| *name == tab) {
+            return !gone;
+        }
+        let is_gone = absent(tab);
+        gone.push((tab, is_gone));
+        !is_gone
+    });
+}
+
+/// [`find`], with what this computer has no page for.
+fn found(query: &str) -> Vec<Hit> {
     let tabs = tabs();
     let index = INSTALLED.with(|cell| {
         let mut cell = cell.borrow_mut();
@@ -991,6 +1045,26 @@ mod tests {
             "Every pane has Reset to system at its foot"
         );
         assert_eq!(no_match_hint("zzzq"), "Try another word");
+    }
+
+    /// Without an adapter there is no page, and the search says why.
+    #[test]
+    fn a_page_that_this_computer_has_no_part_for_is_not_found() {
+        const TABS: &[Tab] = &[Tab {
+            name: BLUETOOTH,
+            title: "Bluetooth",
+            also: &[],
+            entries: &[row("Nearby", "", "Pair a new device", &["pair"])],
+        }];
+        let index = Index::new(TABS);
+        let mut hits = index.find("pair");
+        // The page's own and the launcher's.
+        assert_eq!(hits.len(), 2);
+        leave_out(&mut hits, &|_| false);
+        assert_eq!(hits.len(), 2);
+        leave_out(&mut hits, &|tab| tab == BLUETOOTH);
+        assert!(hits.is_empty());
+        assert_eq!(hint("pair", true), "No Bluetooth adapter found");
     }
 
     #[test]

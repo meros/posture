@@ -40,7 +40,7 @@ cat > "$W/settings.json" <<'JSON'
 JSON
 echo '{}' > "$W/config/posture/settings.json"
 export POSTURE_SETTINGS_CONFIG="$W/settings.json"
-export POSTURE_MODULES_DIR="$W/no-modules" POSTURE_HOST=nixos DBUS_SYSTEM_BUS_ADDRESS="unix:path=$W/no-system-bus"
+export POSTURE_MODULES_DIR="$W/no-modules" POSTURE_HOST=nixos,bluetooth DBUS_SYSTEM_BUS_ADDRESS="unix:path=$W/no-system-bus"
 [ -d "$HOME/.config/alacritty" ] && cp -rL "$HOME/.config/alacritty" "$W/config/"
 export XDG_CONFIG_HOME="$W/config" XDG_STATE_HOME="$W/state" XDG_CACHE_HOME="$W/cache"
 

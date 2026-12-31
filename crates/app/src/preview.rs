@@ -615,8 +615,7 @@ pub fn run(component: &str) {
 
 /// Made-up states for the previews: every row state at once.
 pub(crate) mod fixtures {
-    use posture_devices::bluetooth::{BtState, Op};
-    use posture_devices::bluetooth::{blocking as bluez, blocking::Snapshot};
+    use posture_devices::bluetooth::{self, BtState};
 
     /// What settings show, with nothing of this computer's in it.
     pub fn services() -> posture_settings::Services {
@@ -624,53 +623,11 @@ pub(crate) mod fixtures {
             audio: Some(posture_audio::AudioService::fixture(
                 posture_audio::made_up(),
             )),
-            bluetooth: None,
-        }
-    }
-
-    fn bt(i: u8, name: &str, hint: &str, connected: bool, paired: bool) -> bluez::Device {
-        let mac = format!("00:1A:7D:DA:71:{i:02X}");
-        bluez::Device {
-            path: format!("/org/bluez/hci0/dev_{}", mac.replace(':', "_")),
-            mac,
-            name: name.into(),
-            icon_hint: Some(hint.into()),
-            connected,
-            paired,
-            trusted: paired,
-            battery: None,
-            rssi: (!paired).then_some(-50 - i16::from(i)),
-            named: true,
+            bluetooth: Some(bluetooth::BluetoothService::fixture(self::bluetooth())),
         }
     }
 
     pub fn bluetooth() -> BtState {
-        let mut buds = bt(1, "Headphones", "audio-headphones", true, true);
-        buds.battery = Some(72);
-        let keyboard = bt(2, "Keyboard", "input-keyboard", true, true);
-        let speaker = bt(3, "Kitchen speaker", "audio-card", false, true);
-        let mouse = bt(4, "Mouse", "input-mouse", false, true);
-        let phone = bt(5, "Phone", "phone", false, false);
-        let watch = bt(6, "Watch", "watch", false, false);
-        let ops = [
-            (speaker.mac.clone(), Op::Connecting),
-            (
-                mouse.mac.clone(),
-                Op::Failed("Not responding. Is it on and in range?".into()),
-            ),
-            (phone.mac.clone(), Op::Confirm("482 915".into())),
-        ]
-        .into_iter()
-        .collect();
-        BtState {
-            snapshot: Snapshot {
-                available: true,
-                powered: true,
-                discovering: true,
-                devices: vec![buds, keyboard, speaker, mouse, phone, watch],
-                adapter: Some("/org/bluez/hci0".into()),
-            },
-            ops,
-        }
+        bluetooth::made_up("devices").unwrap_or_default()
     }
 }
