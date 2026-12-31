@@ -96,7 +96,7 @@ The helpers are in `posture_ui::gtk_test` (`crates/ui/src/gtk_test.rs`):
 A test for something that subscribes also checks that the service's `len()` or `slot_count()` is back
 where it was. A surface dropped on close is tested through its teardown. Good examples to copy:
 
-- a row: `a_dropped_device_row_is_freed` in `crates/widgets/src/bluetooth.rs`
+- a row: `a_dropped_device_row_is_freed` in `crates/widgets/src/bluetooth/tests.rs`
 - a card: `a_dropped_card_is_freed` in `crates/notifications/src/card.rs`
 - a whole surface: `a_dropped_helm_is_freed` in `crates/panel/src/tests.rs`, and
   `every_pane_is_freed_with_settings` in `crates/settings/src/tests.rs`
