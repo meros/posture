@@ -191,6 +191,15 @@ fn a_cable_alone_has_no_wifi_group_and_a_stopped_service_comes_back() {
         for part in [&c.wifi, &c.networks, &rest.wired, &rest.saved] {
             assert!(!part.is_visible());
         }
+        let opens = |root| {
+            a11y::controls(root).iter().any(|w| {
+                let button = w.downcast_ref::<Button>();
+                button.is_some_and(|b| {
+                    b.is_mapped() && b.label().as_deref() == Some("Add from a file…")
+                })
+            })
+        };
+        assert!(!opens(&c.vpn), "there is nothing to add it to");
         service.set_fixture(fixture::state(""));
         assert!(!c.trouble.is_visible());
         assert!(c.wifi.is_visible() && c.networks.is_visible());
@@ -257,6 +266,9 @@ fn every_control_has_a_name_in_every_state() {
             "no-wifi",
             "service-down",
             "no-service",
+            "vpn-file",
+            "vpn-file-refused",
+            "vpn-no-plugin",
         ] {
             service.set_fixture(fixture::state(name));
             settle(50);

@@ -16,11 +16,11 @@
 //! `spawn::spawn_work`, and the async plumbing would buy nothing but a runtime
 //! on a path that is idle except when the panel is open.
 
-use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 
 use super::join::{DeviceStates, until_up};
-use posture_base_core::dbus::{self, as_string};
+use super::snapshot::{Settings, settings_of};
+use posture_base_core::dbus;
 use zbus::blocking::{Connection, Proxy};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue};
 
@@ -223,82 +223,16 @@ pub fn set_managed(conn: &Connection, path: &str, managed: bool) -> Result<(), S
         })
 }
 
-/// The settings of one stored connection, as `(id, type)`.
-///
-/// `GetSettings` returns the whole nested dictionary; only the `connection`
-/// section's `id` and `type` are ever read here.
-pub fn connection_id_and_type(conn: &Connection, path: &str) -> Option<(String, String)> {
-    let settings: HashMap<String, HashMap<String, OwnedValue>> =
-        proxy(conn, path, IFACE_CONNECTION)
-            .ok()?
-            .call("GetSettings", &())
-            .ok()?;
-    let section = settings.get("connection")?;
-    let id = section.get("id").and_then(as_string)?;
-    let kind = section.get("type").and_then(as_string)?;
-    Some((id, kind))
-}
-
-/// Stored connections as `(path, id, type)`.
-pub fn stored_connections(conn: &Connection) -> Vec<(String, String, String)> {
+/// Every stored connection's path and settings, which are without secrets.
+pub fn all_settings(conn: &Connection) -> Vec<(String, Settings)> {
     let list: Vec<OwnedObjectPath> = proxy(conn, SETTINGS_PATH, IFACE_SETTINGS)
         .and_then(|p| p.call("ListConnections", &()).map_err(|e| e.to_string()))
         .unwrap_or_default();
-
     list.into_iter()
         .filter_map(|path| {
             let path = path.as_str().to_string();
-            let (id, kind) = connection_id_and_type(conn, &path)?;
-            Some((path, id, kind))
-        })
-        .collect()
-}
-
-/// Stored connections with refined VPN subtype (OpenVPN, WireGuard, Cisco, etc.)
-pub fn stored_connections_with_vpn_type(
-    conn: &Connection,
-) -> Vec<(String, String, String, String)> {
-    let list: Vec<OwnedObjectPath> = proxy(conn, SETTINGS_PATH, IFACE_SETTINGS)
-        .and_then(|p| p.call("ListConnections", &()).map_err(|e| e.to_string()))
-        .unwrap_or_default();
-
-    list.into_iter()
-        .filter_map(|path| {
-            let path = path.as_str().to_string();
-            let settings: HashMap<String, HashMap<String, OwnedValue>> =
-                proxy(conn, &path, IFACE_CONNECTION)
-                    .ok()?
-                    .call("GetSettings", &())
-                    .ok()?;
-            let section = settings.get("connection")?;
-            let id = section.get("id").and_then(as_string)?;
-            let kind = section.get("type").and_then(as_string)?;
-
-            let vpn_sub = if kind == "wireguard" {
-                "WireGuard".to_string()
-            } else if let Some(vpn_sec) = settings.get("vpn") {
-                let st = vpn_sec
-                    .get("service-type")
-                    .and_then(as_string)
-                    .unwrap_or_default();
-                if st.contains("openvpn") {
-                    "OpenVPN".to_string()
-                } else if st.contains("wireguard") {
-                    "WireGuard".to_string()
-                } else if st.contains("openconnect") {
-                    "OpenConnect".to_string()
-                } else if st.contains("vpnc") || st.contains("cisco") {
-                    "Cisco".to_string()
-                } else {
-                    "VPN".to_string()
-                }
-            } else if kind == "vpn" {
-                "VPN".to_string()
-            } else {
-                kind.clone()
-            };
-
-            Some((path, id, kind, vpn_sub))
+            let settings = settings_of(conn, &path)?;
+            Some((path, settings))
         })
         .collect()
 }
@@ -317,17 +251,6 @@ pub fn active_connections(conn: &Connection) -> Vec<(String, String, Vec<String>
             Some((id, kind, devices))
         })
         .collect()
-}
-
-/// Activate a stored connection by its id, letting NetworkManager pick the
-/// device — which is what `nmcli connection up <name>` did.
-pub fn activate_by_id(conn: &Connection, id: &str) -> Result<(), String> {
-    let path = stored_connections(conn)
-        .into_iter()
-        .find(|(_, name, _)| name == id)
-        .map(|(path, _, _)| path)
-        .ok_or_else(|| format!("no connection named “{id}”"))?;
-    activate(conn, &path, &AtomicBool::new(false))
 }
 
 /// Bring up the stored connection at `path`, until `stop` is set.
@@ -349,15 +272,6 @@ pub fn activate(conn: &Connection, path: &str, stop: &AtomicBool) -> Result<(), 
         .call("ActivateConnection", &(&target, &dev, &root))
         .map_err(|e| dbus_message(&e))?;
     until_up(conn, active_path.as_str(), states, stop)
-}
-
-/// Deactivate whichever active connection carries this id.
-pub fn deactivate_by_id(conn: &Connection, id: &str) -> Result<(), String> {
-    let active = paths(conn, MANAGER_PATH, IFACE_MANAGER, "ActiveConnections")
-        .into_iter()
-        .find(|path| prop::<String>(conn, path, IFACE_ACTIVE, "Id").as_deref() == Some(id))
-        .ok_or_else(|| format!("“{id}” is not active"))?;
-    deactivate(conn, &active)
 }
 
 /// End an active connection.

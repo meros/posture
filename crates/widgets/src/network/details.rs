@@ -10,12 +10,13 @@ use gtk4::{Button, Label, Revealer, RevealerTransitionType, Switch};
 
 use posture_base_core::spawn::Timeout;
 use posture_devices::network::freq_band_label;
-use posture_devices::network::model::Details;
+use posture_devices::network::model::{Details, Kind};
 use posture_devices::network::service::{Command, NetworkService, has_editor};
 use posture_ui::ui;
 
 /// The lines, in order. All are always built; one without a value is hidden.
-const LINES: [&str; 8] = [
+const LINES: [&str; 9] = [
+    "Server",
     "Address",
     "IPv6 address",
     "Router",
@@ -26,9 +27,9 @@ const LINES: [&str; 8] = [
     "Hardware address",
 ];
 
-struct Line {
-    root: gtk4::Box,
-    value: Label,
+pub struct Line {
+    pub root: gtk4::Box,
+    pub value: Label,
 }
 
 pub struct ConnectionDetails {
@@ -39,6 +40,7 @@ pub struct ConnectionDetails {
     pub actions: gtk4::Box,
     lines: Vec<Line>,
     auto: (gtk4::Box, Switch),
+    auto_title: Label,
     metered: (gtk4::Box, Switch),
     powersave: (gtk4::Box, Switch),
     edit: Button,
@@ -85,15 +87,15 @@ impl ConnectionDetails {
                 }
                 gtk4::glib::Propagation::Proceed
             });
-            (row.root, switch)
+            (row, switch)
         };
-        let auto = switch("Joins by itself", "", |d, on| {
+        let (auto, auto_switch) = switch("Joins by itself", "", |d, on| {
             Some(Command::Autoconnect {
                 connection: d.connection.as_ref()?.path.clone(),
                 on,
             })
         });
-        let metered = switch(
+        let (metered, metered_switch) = switch(
             "Metered",
             "Programs hold back big downloads on it",
             |d, on| {
@@ -104,7 +106,7 @@ impl ConnectionDetails {
                 })
             },
         );
-        let powersave = switch(
+        let (powersave, powersave_switch) = switch(
             "Power saving",
             "Saves battery, answers more slowly",
             |d, on| {
@@ -144,9 +146,10 @@ impl ConnectionDetails {
             tray,
             actions,
             lines,
-            auto,
-            metered,
-            powersave,
+            auto: (auto.root, auto_switch),
+            auto_title: auto.title,
+            metered: (metered.root, metered_switch),
+            powersave: (powersave.root, powersave_switch),
             edit,
             has_editor: has_editor(),
             shown,
@@ -170,6 +173,7 @@ impl ConnectionDetails {
             address.push_str(" (fixed)");
         }
         let values = [
+            details.server.clone(),
             address,
             of(&details.ip6),
             of(&details.gateway),
@@ -191,10 +195,22 @@ impl ConnectionDetails {
         }
 
         let stored = details.connection.is_some();
+        self.auto_title.set_label(match details.kind {
+            Kind::Network => "Joins by itself",
+            Kind::Tunnel | Kind::Vpn => "Connects by itself",
+        });
         self.syncing.set(true);
         for ((row, switch), there, on) in [
-            (&self.auto, stored, details.autoconnect),
-            (&self.metered, stored, details.metered.is_metered()),
+            (
+                &self.auto,
+                stored && details.kind != Kind::Vpn,
+                details.autoconnect,
+            ),
+            (
+                &self.metered,
+                stored && details.kind == Kind::Network,
+                details.metered.is_metered(),
+            ),
             (
                 &self.powersave,
                 stored && details.freq_mhz.is_some(),
@@ -209,23 +225,47 @@ impl ConnectionDetails {
         self.edit.set_visible(stored && self.has_editor);
         *self.shown.borrow_mut() = Some(details.clone());
     }
+
+    /// It is set elsewhere. After each [`Self::update`].
+    pub fn only_read(&self) {
+        self.auto.0.set_visible(false);
+        self.edit.set_visible(false);
+    }
+}
+
+/// `name` and its value.
+pub fn fact(into: &gtk4::Box, name: &str) -> Line {
+    let row = ui::row("", name, "");
+    let line = value_of(&row);
+    into.append(&row.root);
+    line
+}
+
+/// A value at the end of `row`.
+fn value_of(row: &ui::Row) -> Line {
+    let value = ui::text("", ui::Text::Label, ui::Tone::Muted);
+    value.set_xalign(1.0);
+    value.set_justify(gtk4::Justification::Right);
+    value.set_wrap(true);
+    value.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+    // Whole on one line for as long as there is room.
+    value.set_natural_wrap_mode(gtk4::NaturalWrapMode::None);
+    row.end.append(&value);
+    Line {
+        root: row.root.clone(),
+        value,
+    }
 }
 
 /// `name`, its value, and Copy for what one types elsewhere.
 fn line(into: &gtk4::Box, name: &str) -> Line {
     let row = ui::row("", name, "");
-    let value = ui::text("", ui::Text::Label, ui::Tone::Muted);
-    value.set_xalign(1.0);
-    value.set_justify(gtk4::Justification::Right);
-    value.set_wrap(true);
-    // Whole on one line for as long as there is room.
-    value.set_natural_wrap_mode(gtk4::NaturalWrapMode::None);
-    row.end.append(&value);
+    let line = value_of(&row);
     if !matches!(name, "Speed" | "Connection" | "Adapter") {
         let copy = ui::button_with(ui::Face::Label("Copy"), ui::Kind::Flat, ui::Size::Small);
         ui::a11y::describe(&copy, &row.title);
         let back = Timeout::new();
-        let value = value.downgrade();
+        let value = line.value.downgrade();
         copy.connect_clicked(move |b| {
             let Some(value) = value.upgrade() else { return };
             let text = value.label().replace(" (fixed)", "").replace('\n', ", ");
@@ -242,8 +282,5 @@ fn line(into: &gtk4::Box, name: &str) -> Line {
         row.end.append(&copy);
     }
     into.append(&row.root);
-    Line {
-        root: row.root,
-        value,
-    }
+    line
 }

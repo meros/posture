@@ -6,14 +6,16 @@
 //! time. NetworkManager keeps everything set here, so the page has no Reset:
 //! nothing of it is in the settings file.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use posture_devices::network::service::NetworkService;
-use posture_settings_kit::form;
 use posture_settings_kit::search::{Entry, row};
+use posture_settings_kit::{away, form};
 use posture_widgets::Place;
 use posture_widgets::network::NetworkControls;
 
+use gtk4::gio;
 use gtk4::prelude::*;
 
 use super::{View, frame};
@@ -28,6 +30,7 @@ impl NetworkPane {
         let root = form::pane();
         let controls = service.map(|s| NetworkControls::new(s, Place::Settings, &root));
         if let Some(c) = &controls {
+            c.choose_vpn_with(Rc::new(choose_vpn));
             root.append(&frame("Network", "", &c.trouble));
             root.append(&frame("Wi-Fi", "", &c.wifi));
             root.append(&frame(
@@ -50,6 +53,26 @@ impl NetworkPane {
         }
         NetworkPane { root, controls }
     }
+}
+
+/// Ask for a VPN's file.
+fn choose_vpn(button: &gtk4::Button, chosen: Box<dyn FnOnce(PathBuf)>) {
+    let filters = gio::ListStore::new::<gtk4::FileFilter>();
+    let vpns = gtk4::FileFilter::new();
+    vpns.set_name(Some("VPN files"));
+    vpns.add_suffix("conf");
+    vpns.add_suffix("ovpn");
+    filters.append(&vpns);
+    let all = gtk4::FileFilter::new();
+    all.set_name(Some("All files"));
+    all.add_pattern("*");
+    filters.append(&all);
+    let dialog = gtk4::FileDialog::builder()
+        .title("Choose a VPN file")
+        .modal(false)
+        .filters(&filters)
+        .build();
+    away::choose_file(button, dialog, chosen);
 }
 
 impl View for NetworkPane {
@@ -116,8 +139,19 @@ pub const SEARCH: &[Entry] = &[
     row(
         "VPN",
         "",
-        "Turn a VPN on or off",
-        &["wireguard", "openvpn", "tailscale", "exit node", "tunnel"],
+        "Turn a VPN on or off, add one from a file, or remove one",
+        &[
+            "wireguard",
+            "openvpn",
+            "add vpn",
+            "vpn from a file",
+            "import vpn",
+            "ovpn",
+            "remove vpn",
+            "tailscale",
+            "exit node",
+            "tunnel",
+        ],
     ),
     row(
         "Saved networks",

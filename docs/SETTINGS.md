@@ -137,6 +137,17 @@ this page. Posture looks for networks while one of the two is open.
 - **Block**, under Details of a wired adapter, leaves the adapter alone until you unplug it, so that the
   computer uses Wi-Fi.
 - **Saved networks**: the switch says whether the computer joins the network by itself. "Forget" removes it.
+- **Add from a file…**, under VPN, takes a WireGuard `.conf` or an OpenVPN `.ovpn` file. It says what is in
+  the file before anything is saved: the server, which traffic goes through it, the DNS servers, and what is
+  left out. Commands in the file (`PostUp`, `up` and others) are never run, so a kill switch made of them does
+  not work. The VPN is saved for you alone and connects when you turn it on.
+- **Remove**, under Details of a VPN, asks once. A VPN from `networking.networkmanager.ensureProfiles` is
+  removed in your NixOS configuration.
+
+A VPN's file may use other files, such as a certificate, only from its own folder. Keep those: the VPN reads
+them each time it connects. Keys inside an OpenVPN file are saved in
+`~/.local/share/networkmanagement/certificates/nm-openvpn`, which only you can open. OpenVPN needs
+NetworkManager's plugin (`networking.networkmanager.plugins = [ pkgs.networkmanager-openvpn ];`).
 
 NetworkManager keeps these, so they are not in the settings file. Without it the page says so, with the line
 for a NixOS configuration (`networking.networkmanager.enable`).

@@ -32,7 +32,7 @@ pub(super) struct Stored {
     pub settings: Settings,
 }
 
-fn settings_of(conn: &Connection, path: &str) -> Option<Settings> {
+pub(super) fn settings_of(conn: &Connection, path: &str) -> Option<Settings> {
     nm::proxy(conn, path, nm::IFACE_CONNECTION)
         .ok()?
         .call("GetSettings", &())
@@ -151,7 +151,7 @@ pub fn read() -> Snapshot {
         )
         .filter(|u| !u.is_empty()),
         iwd: has_owner(&conn, "net.connman.iwd") && !has_owner(&conn, "fi.w1.wpa_supplicant1"),
-        vpns: super::get_vpn_connections(),
+        vpns: super::vpn::all(&conn),
         interfaces: super::get_network_interfaces(),
         ..Default::default()
     };
@@ -223,11 +223,9 @@ fn has_owner(conn: &Connection, name: &'static str) -> bool {
         .unwrap_or(false)
 }
 
-/// The connection that is up on `dev`.
-pub(super) fn details(conn: &Connection, dev: &nm::DeviceInfo) -> Details {
+/// The addresses, router and name servers of two IP configurations.
+pub(super) fn addresses(conn: &Connection, ip4: Option<String>, ip6: Option<String>) -> Details {
     type Entries = Vec<HashMap<String, OwnedValue>>;
-    let ip4 = nm::path_prop(conn, &dev.path, nm::IFACE_DEVICE, "Ip4Config");
-    let ip6 = nm::path_prop(conn, &dev.path, nm::IFACE_DEVICE, "Ip6Config");
     let entries = |cfg: &Option<String>, iface: &str, name: &str| -> Vec<String> {
         cfg.as_deref()
             .and_then(|cfg| nm::prop::<Entries>(conn, cfg, iface, name))
@@ -253,7 +251,19 @@ pub(super) fn details(conn: &Connection, dev: &nm::DeviceInfo) -> Details {
             .filter_map(|b| <[u8; 16]>::try_from(b).ok())
             .map(|b| std::net::Ipv6Addr::from(b).to_string()),
     );
+    Details {
+        ip4: first_address(&ip4, nm::IFACE_IP4),
+        ip6: first_address(&ip6, IFACE_IP6),
+        gateway: gateway(&ip4, nm::IFACE_IP4).or_else(|| gateway(&ip6, IFACE_IP6)),
+        dns,
+        ..Default::default()
+    }
+}
 
+/// The connection that is up on `dev`.
+pub(super) fn details(conn: &Connection, dev: &nm::DeviceInfo) -> Details {
+    let config = |name: &str| nm::path_prop(conn, &dev.path, nm::IFACE_DEVICE, name);
+    let addresses = addresses(conn, config("Ip4Config"), config("Ip6Config"));
     let path = nm::path_prop(conn, &dev.path, nm::IFACE_DEVICE, "ActiveConnection")
         .and_then(|p| nm::path_prop(conn, &p, nm::IFACE_ACTIVE, "Connection"));
     let settings = path.as_deref().and_then(|p| settings_of(conn, p));
@@ -273,15 +283,11 @@ pub(super) fn details(conn: &Connection, dev: &nm::DeviceInfo) -> Details {
     Details {
         device: dev.interface.clone(),
         hw_address: nm::prop::<String>(conn, &dev.path, nm::IFACE_DEVICE, "HwAddress"),
-        ip4: first_address(&ip4, nm::IFACE_IP4),
-        ip6: first_address(&ip6, IFACE_IP6),
         fixed: setting("ipv4", "method")
             .as_ref()
             .and_then(dbus::as_string)
             .as_deref()
             == Some("manual"),
-        gateway: gateway(&ip4, nm::IFACE_IP4).or_else(|| gateway(&ip6, IFACE_IP6)),
-        dns,
         bitrate_mbps: if wifi {
             nm::prop::<u32>(conn, &dev.path, nm::IFACE_WIRELESS, "Bitrate").map(|kbps| kbps / 1000)
         } else {
@@ -305,6 +311,7 @@ pub(super) fn details(conn: &Connection, dev: &nm::DeviceInfo) -> Details {
             .as_ref()
             .and_then(nm::as_u32)
             == Some(3),
+        ..addresses
     }
 }
 
@@ -431,14 +438,6 @@ pub fn set_airplane(on: bool) -> NmResult {
 
 pub fn disconnect_wifi() -> NmResult {
     acting(nm::deactivate_active_wifi)
-}
-
-pub fn vpn(name: &str, up: bool) -> NmResult {
-    if up {
-        super::vpn_up(name)
-    } else {
-        super::vpn_down(name)
-    }
 }
 
 #[cfg(test)]

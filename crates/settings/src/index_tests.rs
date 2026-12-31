@@ -69,6 +69,9 @@ fn synonyms_find_their_row() {
         ("dns", "Network › Wi-Fi"),
         ("ethernet", "Network › Wired"),
         ("vpn", "Network › VPN"),
+        ("wireguard", "Network › VPN"),
+        ("openvpn", "Network › VPN"),
+        ("add vpn", "Network › VPN"),
         ("accent colour", "Appearance › Accent"),
         // Words people type that named nothing before.
         ("font", "Displays › Display › Scale"),

@@ -5026,7 +5026,7 @@ rec {
             name = "zbus";
             packageId = "zbus";
             usesDefaultFeatures = false;
-            features = [ "tokio" "blocking-api" "p2p" ];
+            features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
           }
         ];
 
@@ -5085,6 +5085,11 @@ rec {
         version = "0.1.0";
         edition = "2024";
         crateBin = [
+          {
+            name = "vpn-file";
+            path = "src/bin/vpn-file.rs";
+            requiredFeatures = [ ];
+          }
           {
             name = "wifi-join";
             path = "src/bin/wifi-join.rs";
@@ -5145,7 +5150,7 @@ rec {
             name = "zbus";
             packageId = "zbus";
             usesDefaultFeatures = false;
-            features = [ "tokio" "blocking-api" "p2p" ];
+            features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
           }
         ];
         devDependencies = [
@@ -5293,7 +5298,7 @@ rec {
             name = "zbus";
             packageId = "zbus";
             usesDefaultFeatures = false;
-            features = [ "tokio" "blocking-api" "p2p" ];
+            features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
           }
         ];
 
@@ -5435,7 +5440,7 @@ rec {
             name = "zbus";
             packageId = "zbus";
             usesDefaultFeatures = false;
-            features = [ "tokio" "blocking-api" "p2p" ];
+            features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
           }
         ];
 
@@ -5724,7 +5729,7 @@ rec {
             name = "zbus";
             packageId = "zbus";
             usesDefaultFeatures = false;
-            features = [ "tokio" "blocking-api" "p2p" ];
+            features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
           }
         ];
 
@@ -5915,7 +5920,7 @@ rec {
             name = "zbus";
             packageId = "zbus";
             usesDefaultFeatures = false;
-            features = [ "tokio" "blocking-api" "p2p" ];
+            features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
           }
         ];
 
@@ -6128,7 +6133,7 @@ rec {
             name = "zbus";
             packageId = "zbus";
             usesDefaultFeatures = false;
-            features = [ "tokio" "blocking-api" "p2p" ];
+            features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
           }
         ];
 
@@ -6525,7 +6530,7 @@ rec {
             name = "zbus";
             packageId = "zbus";
             usesDefaultFeatures = false;
-            features = [ "tokio" "blocking-api" "p2p" ];
+            features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
           }
         ];
 
@@ -6607,7 +6612,7 @@ rec {
             name = "zbus";
             packageId = "zbus";
             usesDefaultFeatures = false;
-            features = [ "tokio" "blocking-api" "p2p" ];
+            features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
           }
         ];
 
@@ -10085,7 +10090,7 @@ rec {
           "uuid" = [ "zvariant/uuid" ];
           "vsock" = [ "dep:vsock" "async-io" ];
         };
-        resolvedDefaultFeatures = [ "blocking-api" "p2p" "tokio" ];
+        resolvedDefaultFeatures = [ "blocking-api" "bus-impl" "p2p" "tokio" ];
       };
       "zbus_macros" = rec {
         crateName = "zbus_macros";

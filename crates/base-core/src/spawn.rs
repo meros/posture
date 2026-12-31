@@ -72,6 +72,28 @@ pub fn spawn_thread(name: &str, body: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// Bound what a program just started may do: how much memory it has, how large
+/// a file it writes, and that a crash of it leaves no core dump. For one that
+/// reads what somebody else wrote, with secrets in it.
+pub fn confine(child: &std::process::Child, memory: u64, file: u64) {
+    let pid = child.id() as libc::pid_t;
+    let limits = [
+        (libc::RLIMIT_AS, memory),
+        (libc::RLIMIT_FSIZE, file),
+        (libc::RLIMIT_CORE, 0),
+    ];
+    for (what, most) in limits {
+        let limit = libc::rlimit {
+            rlim_cur: most,
+            rlim_max: most,
+        };
+        // SAFETY: the limit outlives the call, and nothing is written back.
+        if unsafe { libc::prlimit(pid, what, &limit, std::ptr::null_mut()) } != 0 {
+            log::warn!("spawn: no limit: {}", std::io::Error::last_os_error());
+        }
+    }
+}
+
 /// Run `fut` on the process's one tokio runtime: a service's worker (a bus
 /// client, a signal follower), which usually lives for the process.
 ///

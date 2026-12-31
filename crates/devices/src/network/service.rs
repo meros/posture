@@ -16,6 +16,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,7 +28,8 @@ use posture_base_core::spawn::{Timeout, spawn_work};
 
 use super::company::Company;
 use super::model::{Failure, Missing, Snapshot};
-use super::{NmResult, fixture, join, snapshot, tailscale, watch};
+use super::vpn_file::{Fault, VpnFile};
+use super::{NmResult, fixture, join, snapshot, tailscale, vpn, vpn_file, watch};
 
 /// How long after the last change signal the state is read again: a scan or a
 /// join is a burst of signals, and one read covers the burst.
@@ -56,8 +58,36 @@ pub struct NetState {
     pub ended: Option<(u64, String)>,
     /// Somebody waits for a scan.
     pub scanning: bool,
-    /// Why a VPN did not come up, by its name.
+    /// Why a VPN did not come up, by its path.
     pub vpn_errors: BTreeMap<String, String>,
+    /// A VPN's file on its way in.
+    pub vpn_file: Option<Adding>,
+}
+
+/// How far a VPN from a file is.
+#[derive(Clone)]
+pub enum Adding {
+    Reading,
+    /// It was read, and waits for Add.
+    Ready(Arc<VpnFile>),
+    Saving(Arc<VpnFile>),
+    /// It could not be read.
+    Bad(Fault),
+    /// NetworkManager did not take it.
+    Refused(Arc<VpnFile>, Fault),
+}
+
+impl PartialEq for Adding {
+    fn eq(&self, other: &Self) -> bool {
+        use Adding::{Bad, Reading, Ready, Refused, Saving};
+        match (self, other) {
+            (Reading, Reading) => true,
+            (Ready(a), Ready(b)) | (Saving(a), Saving(b)) => Arc::ptr_eq(a, b),
+            (Bad(a), Bad(b)) => a == b,
+            (Refused(a, x), Refused(b, y)) => Arc::ptr_eq(a, b) && x == y,
+            _ => false,
+        }
+    }
 }
 
 /// What a network's row and the forms ask for. Without `Debug`: it holds a
@@ -104,10 +134,18 @@ pub enum Command {
         connection: String,
         on: bool,
     },
+    /// Bring the VPN at this path up or down.
     Vpn {
-        name: String,
+        connection: String,
         on: bool,
     },
+    RemoveVpn(String),
+    /// Read a VPN's file. Nothing is saved.
+    ReadVpn(PathBuf),
+    /// Save what was read, under this name.
+    AddVpn(String),
+    /// Forget what was read.
+    DropVpn,
     Tailscale(bool),
     /// All traffic through this peer, or through none.
     ExitNode(Option<String>),
@@ -143,6 +181,8 @@ pub struct NetworkService {
     /// Counts the joins asked for and given up: the answer to an earlier one
     /// says nothing about the one now.
     attempt: Cell<u64>,
+    /// The same, for a VPN's file.
+    vpn_attempt: Cell<u64>,
     /// Set to end the join that runs.
     stop: RefCell<Option<Arc<AtomicBool>>>,
     /// What a fixture was told; `None` on a real network.
@@ -190,6 +230,7 @@ impl NetworkService {
                 patience: Timeout::new(),
                 scan_from: Cell::new(-1),
                 attempt: Cell::default(),
+                vpn_attempt: Cell::default(),
                 stop: RefCell::default(),
                 sent,
             }
@@ -302,6 +343,13 @@ impl NetworkService {
         let fresh = snap.last_scan > self.scan_from.get();
         self.update(|s| {
             s.snap = snap;
+            let paths = s
+                .snap
+                .vpns
+                .iter()
+                .filter_map(|v| v.details.connection.as_ref());
+            let paths: Vec<_> = paths.map(|c| c.path.as_str()).collect();
+            s.vpn_errors.retain(|at, _| paths.contains(&at.as_str()));
             s.scanning &= !fresh;
         });
         if !self.state.with(|s| s.scanning) {
@@ -408,19 +456,40 @@ impl NetworkService {
                 move || snapshot::set_power_saving(&connection, on),
                 |_, _| {},
             ),
-            Command::Vpn { name, on } => {
-                let vpn = name.clone();
+            Command::Vpn { connection, on } => {
+                let vpn = connection.clone();
                 self.act(
-                    move || snapshot::vpn(&vpn, on),
+                    move || if on { vpn::up(&vpn) } else { vpn::down(&vpn) },
                     move |service, result| {
                         service.update(|s| {
                             match result {
-                                NmResult::Failure(why) => s.vpn_errors.insert(name, why.clone()),
-                                NmResult::Success => s.vpn_errors.remove(&name),
+                                NmResult::Failure(why) => {
+                                    s.vpn_errors.insert(connection, why.clone())
+                                }
+                                NmResult::Success => s.vpn_errors.remove(&connection),
                             };
                         });
                     },
                 );
+            }
+            Command::RemoveVpn(path) => {
+                let vpn = path.clone();
+                self.act(
+                    move || vpn::remove(&vpn),
+                    move |service, result| {
+                        if let NmResult::Failure(why) = result {
+                            service.update(|s| {
+                                s.vpn_errors.insert(path, why.clone());
+                            });
+                        }
+                    },
+                );
+            }
+            Command::ReadVpn(path) => self.read_vpn(path),
+            Command::AddVpn(name) => self.add_vpn(name),
+            Command::DropVpn => {
+                self.vpn_attempt.set(self.vpn_attempt.get() + 1);
+                self.update(|s| s.vpn_file = None);
             }
             Command::Tailscale(up) => self.tailscale(move || tailscale::set_up(up)),
             Command::ExitNode(ip) => {
@@ -475,6 +544,52 @@ impl NetworkService {
                 service.read_tailscale();
             }
         });
+    }
+
+    fn read_vpn(&self, path: PathBuf) {
+        let attempt = self.vpn_attempt.get() + 1;
+        self.vpn_attempt.set(attempt);
+        self.update(|s| s.vpn_file = Some(Adding::Reading));
+        let me = self.me.clone();
+        spawn_work(
+            move || vpn_file::look(&path),
+            move |read| {
+                let Some(service) = me.upgrade() else { return };
+                if service.vpn_attempt.get() != attempt {
+                    return;
+                }
+                service.update(|s| {
+                    s.vpn_file = Some(match read {
+                        Ok(file) => Adding::Ready(Arc::new(file)),
+                        Err(fault) => Adding::Bad(fault),
+                    });
+                });
+            },
+        );
+    }
+
+    fn add_vpn(&self, name: String) {
+        let file = self.state.with(|s| match &s.vpn_file {
+            Some(Adding::Ready(file) | Adding::Refused(file, _)) => Some(file.clone()),
+            _ => None,
+        });
+        let Some(file) = file else { return };
+        let attempt = self.vpn_attempt.get();
+        self.update(|s| s.vpn_file = Some(Adding::Saving(file.clone())));
+        let me = self.me.clone();
+        let of = file.clone();
+        spawn_work(
+            move || vpn_file::add(&of, &name),
+            move |added| {
+                let Some(service) = me.upgrade() else { return };
+                if service.vpn_attempt.get() == attempt {
+                    service.update(|s| {
+                        s.vpn_file = added.err().map(|fault| Adding::Refused(file, fault));
+                    });
+                }
+                service.refresh();
+            },
+        );
     }
 
     fn join(&self, ask: Ask) {
@@ -585,6 +700,12 @@ mod tests {
         until()
     }
 
+    /// Timers belong to one main context, and one thread at a time has it.
+    fn main_thread() -> std::sync::MutexGuard<'static, ()> {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        ONE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn scans(service: &NetworkService) -> usize {
         service
             .sent()
@@ -595,6 +716,7 @@ mod tests {
 
     #[test]
     fn two_pages_share_one_look_and_the_last_one_ends_it() {
+        let _one = main_thread();
         let context = glib::MainContext::default();
         let _owned = context.acquire().expect("this thread's context");
         let service = NetworkService::fixture(fixture::state(""));
@@ -610,6 +732,7 @@ mod tests {
 
     #[test]
     fn a_tile_follows_the_network_and_looks_for_none() {
+        let _one = main_thread();
         let service = NetworkService::fixture(NetState::default());
         let _tile = service.want_state();
         assert_eq!(service.runs(), (true, false));
@@ -618,6 +741,7 @@ mod tests {
 
     #[test]
     fn a_page_open_before_the_radio_looks_when_it_comes_on() {
+        let _one = main_thread();
         let service = NetworkService::fixture(NetState::default());
         let _page = service.want_networks();
         service.sent();
