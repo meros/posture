@@ -219,6 +219,9 @@ The list of panes in `table.rs` is in the order of the sidebar. A pane's stack n
 scripts and never changes; when its title does, the title it had goes in `also`, and the search finds
 it by both. A pane is built the first time it is shown, by its `build`, which gets the app's `Services`
 (sound, Bluetooth). A preview and a test have none, so a pane that reads one says what it does without.
+What the launcher shows too is one widget with two places (`SoundControls`, `Place`): the service holds
+the state, and what costs is counted (`Demand`, [LEAKS.md](LEAKS.md#subscriptions-to-services)).
+`POSTURE_AUDIO_FIXTURE=1` starts the shell with made-up sound devices, for pictures.
 The pane on screen when settings close is kept in `~/.local/state/posture/settings-page`, and is the
 first to open.
 
