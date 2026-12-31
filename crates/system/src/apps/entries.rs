@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 pub struct Entry {
     /// Its file's id: `org.gnome.clocks.desktop`.
     pub id: String,
+    pub file: PathBuf,
     /// Whether menus show it. One that they do not can still have windows.
     pub shown: bool,
     /// `StartupWMClass`: what its windows are called.
@@ -222,6 +223,7 @@ fn parse(text: &str, id: &str, file: &Path, session: &Session) -> Option<Entry> 
     }
     Some(Entry {
         id: id.to_string(),
+        file: file.to_path_buf(),
         shown,
         class: plain("StartupWMClass"),
         name,

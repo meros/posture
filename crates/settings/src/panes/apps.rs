@@ -1,4 +1,5 @@
-//! The Apps page: which app opens links, folders and files.
+//! The Apps page: which app opens links, folders and files, and which ones
+//! open at login ([`login`]).
 //!
 //! What opens what is `posture_system::apps::defaults`: it reads and writes
 //! the lists that every program goes by. None of it is in the settings file,
@@ -18,6 +19,8 @@ use posture_system::apps::defaults::{self, Kind, Lock, State as Defaults, Undo};
 use posture_ui::ui::{self, Tone, dropdown};
 
 use super::View;
+
+mod login;
 
 /// A row of the group.
 struct Words {
@@ -315,6 +318,7 @@ impl State {
 pub struct AppsPane {
     root: gtk4::Box,
     state: Rc<State>,
+    login: login::Login,
 }
 
 impl AppsPane {
@@ -356,6 +360,8 @@ impl AppsPane {
         if let Some(row) = reset.parent().and_downcast::<gtk4::Box>() {
             row.append(&copy);
         }
+        let login = login::Login::new();
+        root.append(&login.group);
         root.append(&footer);
 
         let state = Rc::new(State {
@@ -400,7 +406,7 @@ impl AppsPane {
         });
         state._lists.replace(Some(lists));
         state.read();
-        AppsPane { root, state }
+        AppsPane { root, state, login }
     }
 }
 
@@ -411,6 +417,7 @@ impl View for AppsPane {
 
     fn refresh(&self) {
         self.state.read();
+        self.login.refresh();
     }
 }
 
@@ -440,4 +447,6 @@ pub const SEARCH: &[Entry] = &[
     row("Default apps", "PDF", "The app that opens PDF documents", &["pdf viewer", "pdf reader", "documents"]),
     row("Default apps", "Text", "The app that opens text files", &["text editor", "editor", "notes"]),
     row("Default apps", "Terminal", "The terminal that programs run in", &["default terminal", "terminal emulator", "console"]),
+    row("Open at login", "", "Which apps open when you log in", &["startup", "autostart", "startup apps", "login items", "start automatically", "launch at login"]),
+    row("Open at login", "Open apps at login", "All of them, or none", &["startup", "autostart", "start apps"]).keys(&["startup.apps"]),
 ];

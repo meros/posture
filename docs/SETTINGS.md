@@ -310,7 +310,9 @@ leaves it alone.
 
 ### Apps
 
-Prefixes: `:apps`, `:default`, `:browser`. Which app opens a link, an email address, a folder, a
+Prefixes: `:apps`, `:default`, `:browser`, `:startup`.
+
+**Default apps**: which app opens a link, an email address, a folder, a
 picture, a video, a sound file, a PDF, a text file and, where `xdg-terminal-exec` is installed, a
 program that needs a terminal. Each menu has the installed apps that say they can open it.
 
@@ -326,6 +328,10 @@ and `~/.config/xdg-terminals.list`, and only the lines you choose here change. S
   says that this file decides.
 - **Home Manager**: when it keeps the file, the page shows the apps and changes nothing. "Copy as Nix"
   copies all of them as `xdg.mimeApps` options.
+
+**Open at login**: the apps that open when you log in, each with a switch and with who added it: the app,
+you, or the system. "Open apps at login" is the switch for all of them, and "Add an app…" adds one.
+Changes count from your next login. [Apps that open at login](#apps-that-open-at-login) has the details.
 
 ### Notifications
 
@@ -468,8 +474,20 @@ There is nothing to set here.
 |---|---|---|
 | `startup.apps` | `null` | `true` opens the apps that are set to open at login, `false` does not, `null` asks when there is one |
 
-It counts from the next login. There is no page for it yet; use the
-[command line](#from-the-command-line). [INSTALL.md](INSTALL.md#apps-that-open-at-login) says which apps
+It counts from the next login. It is "Open apps at login" on the page [Apps](#apps), which also chooses the
+apps one by one. The entries are the files in `~/.config/autostart` and in the system's folders, and
+other desktops read them too:
+
+- **Off** adds `Hidden=true` to the file, or for a part of the system puts a file of the same name in
+  your folder. No app's file is deleted, and "on" puts back what was there.
+- **"Add an app…"** copies the app's own file. At each login Posture brings the copy up to date with the
+  app. "Remove" takes the copy away, and "Undo remove" brings it back.
+- **Not listed**: entries for another desktop and those whose program is gone. Apps that your compositor's
+  config starts cannot be seen here.
+- **Home Manager**: with `xdg.autostart.readOnly` the list has no switches. When the session starts the
+  apps itself, the page says so and has no switch for all.
+
+[INSTALL.md](INSTALL.md#apps-that-open-at-login) says which apps
 these are.
 
 ## Names for workspaces and keys

@@ -146,7 +146,7 @@ pub(super) static PANES: [Pane; 15] = [
         also: &[],
         glyph: "󰀻",
         group: Group::Desktop,
-        prefixes: &[":apps", ":default", ":browser"],
+        prefixes: &[":apps", ":default", ":browser", ":startup"],
         search: panes::apps::SEARCH,
         build: |_| Rc::new(panes::apps::AppsPane::new()),
     },

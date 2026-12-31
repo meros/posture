@@ -79,6 +79,9 @@ fn synonyms_find_their_row() {
         ("default apps", "Apps › Default apps"),
         ("pdf", "Apps › Default apps › PDF"),
         ("terminal", "Apps › Default apps › Terminal"),
+        ("startup", "Apps › Open at login"),
+        ("autostart", "Apps › Open at login"),
+        ("open at login", "Apps › Open at login"),
         ("file manager", "Apps › Default apps › Folders"),
         // Words people type that named nothing before.
         ("font", "Displays › Display › Scale"),
