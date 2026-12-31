@@ -91,7 +91,11 @@
           };
           wifi-test = import ./nix/wifi-test.nix {
             inherit pkgs;
-            inherit (posturePkg) wifi-join;
+            inherit (posturePkg) devices;
+          };
+          vpn-test = import ./nix/vpn-test.nix {
+            inherit pkgs;
+            inherit (posturePkg) devices;
           };
           # Their scripts alone, in a minute: nix build -L .#test-scripts
           test-scripts = import ./nix/test-scripts.nix {
@@ -102,6 +106,7 @@
                 pc-test
                 autostart-test
                 wifi-test
+                vpn-test
                 ;
               pair-test = import ./nix/pair-test.nix {
                 inherit pkgs;

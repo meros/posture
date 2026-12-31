@@ -57,9 +57,24 @@ pub enum Missing {
     Answer,
 }
 
+/// What a connection can be set to do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Kind {
+    #[default]
+    Network,
+    /// A VPN with an adapter of its own: WireGuard.
+    Tunnel,
+    /// A VPN that runs over another connection, and that NetworkManager
+    /// never brings up by itself.
+    Vpn,
+}
+
 /// The connected network, in more detail than its row.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Details {
+    pub kind: Kind,
+    /// A VPN's, one on each line.
+    pub server: String,
     pub device: String,
     pub hw_address: Option<String>,
     pub ip4: Option<String>,

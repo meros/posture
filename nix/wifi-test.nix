@@ -2,7 +2,7 @@
 # (mac80211_hwsim): one is the computer's, the other an access point with hostapd.
 #
 #   nix build -L .#wifi-test
-{ pkgs, wifi-join }:
+{ pkgs, devices }:
 let
   # Two authorities. The computer trusts the company's, and anybody can make the other: it signed
   # the same server name.
@@ -118,7 +118,7 @@ pkgs.testers.runNixOSTest {
     def join(name, password="", security="WPA2", hidden=True):
         asked = "\n".join([name, password, security, "hidden" if hidden else ""])
         return machine.succeed(
-            f"printf %s {shlex.quote(asked)} | ${wifi-join}/bin/wifi-join", timeout=120
+            f"printf %s {shlex.quote(asked)} | ${devices}/bin/wifi-join", timeout=120
         ).strip()
 
 
@@ -132,7 +132,7 @@ pkgs.testers.runNixOSTest {
             [name, password, "", "", "a.example", method, vouches, server, own, stranger, "everybody" if everybody else ""]
         )
         said = machine.succeed(
-            f"printf %s {shlex.quote(asked)} | {person(who, '${wifi-join}/bin/wifi-join')} 2>/tmp/log", timeout=120
+            f"printf %s {shlex.quote(asked)} | {person(who, '${devices}/bin/wifi-join')} 2>/tmp/log", timeout=120
         ).strip()
         log = machine.succeed("cat /tmp/log")
         machine.log(f"{who}, {name}, {method}: {said}; {len(log)} bytes of log")

@@ -25,6 +25,7 @@ mod tailscale;
 #[cfg(test)]
 mod tests;
 mod vpn;
+mod vpn_form;
 mod wifi;
 mod wired;
 
@@ -46,8 +47,11 @@ use current::Current;
 use hidden::HiddenForm;
 use saved::Saved;
 use tailscale::Tailscale;
+use vpn_form::VpnForm;
 use wifi::WifiRow;
 use wired::Adapters;
+
+pub use vpn_form::Chooser;
 
 pub use section::{NetworkSection, wifi_tile_status};
 
@@ -214,6 +218,7 @@ struct Lists {
     wired: Adapters,
     others: Adapters,
     saved: Saved,
+    vpn_form: Rc<VpnForm>,
 }
 
 struct Parts {
@@ -333,10 +338,15 @@ impl NetworkControls {
         }
         let vpns = vpn::VpnList::new(&service, place);
         vpn.append(&vpns.list);
+        let vpn_form = (!launcher).then(|| VpnForm::new(&service));
+        if let Some(form) = &vpn_form {
+            vpn.append(&form.root);
+        }
         let tailscale = Tailscale::new(&service, place);
         vpn.append(&tailscale.root);
 
-        let lists = (!launcher).then(|| Lists {
+        let lists = vpn_form.map(|vpn_form| Lists {
+            vpn_form,
             wired: Adapters::new(&service, true),
             others: Adapters::new(&service, false),
             saved: Saved::new(&service),
@@ -390,6 +400,13 @@ impl NetworkControls {
             vpn: parts.vpn.clone(),
             rest,
             parts,
+        }
+    }
+
+    /// How "Add from a file…" asks for the file. Settings are put away for it.
+    pub fn choose_vpn_with(&self, chooser: Chooser) {
+        if let Some(lists) = &self.parts.lists {
+            lists.vpn_form.set_chooser(chooser);
         }
     }
 
@@ -476,6 +493,7 @@ impl Parts {
         self.rows.borrow().values().for_each(WifiRow::forget);
         if let Some(lists) = &self.lists {
             lists.saved.forget();
+            lists.vpn_form.leave();
         }
     }
 
@@ -499,15 +517,21 @@ impl Parts {
         self.syncing.set(false);
         self.current.update(s);
         self.draw_networks(&state);
-        self.vpns.update(&s.vpns, &state.vpn_errors);
+        let no_focus = self.vpns.update(&s.vpns, &state.vpn_errors);
         self.tailscale.update(state.tailscale.as_ref());
         self.vpns.list.set_visible(!s.vpns.is_empty());
+        let adds = self.lists.is_some() && s.available;
         self.vpn
-            .set_visible(!s.vpns.is_empty() || state.tailscale.is_some());
+            .set_visible(!s.vpns.is_empty() || state.tailscale.is_some() || adds);
         if let Some(lists) = &self.lists {
             lists.wired.update(s);
             lists.others.update(s);
             lists.saved.update(&state);
+            lists.vpn_form.root.set_visible(s.available);
+            lists.vpn_form.update(state.vpn_file.as_ref(), &s.vpns);
+            if no_focus {
+                lists.vpn_form.opener.grab_focus();
+            }
         }
         if let Some((attempt, words)) = &state.ended
             && self.said.replace(*attempt) != *attempt

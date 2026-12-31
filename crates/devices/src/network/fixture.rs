@@ -6,12 +6,15 @@
 //! machine to take one. `POSTURE_NET_FIXTURE=<name>` makes the pages draw
 //! one of these instead, with every action turned into a no-op.
 
+use std::sync::Arc;
+
 use super::company::{Authority, Company};
 use super::model::{
-    Activation, Connection, Details, Failure, Metered, Missing, SavedNetwork, Snapshot,
+    Activation, Connection, Details, Failure, Kind, Metered, Missing, SavedNetwork, Snapshot,
 };
-use super::service::NetState;
+use super::service::{Adding, NetState};
 use super::tailscale::{Peer, Status};
+use super::vpn_file::{Fault, VpnFile};
 use super::{
     ActiveConnection, ConnectivityState, Link, NetworkInterface, VpnConnection, WifiNetwork, model,
 };
@@ -74,6 +77,29 @@ fn cable() -> Details {
     }
 }
 
+/// A WireGuard VPN.
+fn tunnel(n: u32, name: &str, server: &str, up: bool) -> VpnConnection {
+    let mut details = Details {
+        kind: Kind::Tunnel,
+        server: server.into(),
+        device: "wg-example".into(),
+        connection: Some(stored(n)),
+        ..Default::default()
+    };
+    if up {
+        details.ip4 = Some("10.64.0.7".into());
+        details.dns = vec!["10.64.0.1".into()];
+    }
+    VpnConnection {
+        name: name.into(),
+        active: up,
+        coming: false,
+        vpn_type: "WireGuard".into(),
+        temporary: false,
+        details,
+    }
+}
+
 fn base() -> Snapshot {
     Snapshot {
         available: true,
@@ -103,6 +129,7 @@ fn base() -> Snapshot {
             autoconnect: true,
             power_saving: false,
             fixed: false,
+            ..Default::default()
         }),
         wifi_details: None,
         connectivity: ConnectivityState::Full,
@@ -122,16 +149,8 @@ fn base() -> Snapshot {
             saved(3, "SJ Resenär", false, 1_780_000_000),
         ],
         vpns: vec![
-            VpnConnection {
-                name: "Office".into(),
-                active: false,
-                vpn_type: "WireGuard".into(),
-            },
-            VpnConnection {
-                name: "Mullvad SE".into(),
-                active: true,
-                vpn_type: "WireGuard".into(),
-            },
+            tunnel(6, "Office", "vpn.example.org:51820", false),
+            tunnel(7, "Example Abroad", "203.0.113.9:51820", true),
         ],
         interfaces: vec![NetworkInterface {
             device: "enp0s31f6".into(),
@@ -287,8 +306,23 @@ pub fn state(name: &str) -> NetState {
             text: model::failure_text(8),
             needs_password: true,
         }),
+        vpn_file: vpn_file(name),
         ..Default::default()
     }
+}
+
+/// A VPN's file on its way in.
+fn vpn_file(name: &str) -> Option<Adding> {
+    Some(match name {
+        "vpn-file" => Adding::Ready(Arc::new(VpnFile::fixture())),
+        "vpn-file-refused" => Adding::Refused(
+            Arc::new(VpnFile::fixture()),
+            Fault::Words("You may not add networks on this computer".into()),
+        ),
+        "vpn-file-bad" => Adding::Bad(Fault::Words("The key on line 2 is not a valid one".into())),
+        "vpn-no-plugin" => Adding::Bad(Fault::NoOpenVpn),
+        _ => return None,
+    })
 }
 
 pub fn tailscale(name: &str) -> Option<Status> {

@@ -6,8 +6,6 @@
 //! `tailscale` the tailnet through its CLI. See `nm.rs` for why D-Bus and
 //! not `nmcli`.
 
-use std::collections::HashSet;
-
 use crate::DeviceKey;
 use posture_base_core::dbus;
 
@@ -21,6 +19,8 @@ mod nm;
 pub mod service;
 pub mod snapshot;
 pub mod tailscale;
+pub mod vpn;
+pub mod vpn_file;
 pub mod watch;
 
 // ── Nerd Font icons ───────────────────────────────────────────────────────────
@@ -109,7 +109,14 @@ pub enum ActiveConnection {
 pub struct VpnConnection {
     pub name: String,
     pub active: bool,
+    /// On its way up.
+    pub coming: bool,
     pub vpn_type: String,
+    /// It is in `/run` and not where NetworkManager saves: the system's
+    /// configuration put it there, or a program.
+    pub temporary: bool,
+    /// What it is, and its addresses while it is connected.
+    pub details: model::Details,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -305,42 +312,6 @@ pub fn freq_band_label(freq_mhz: u32) -> &'static str {
     } else {
         "6 GHz"
     }
-}
-
-// ── VPN ───────────────────────────────────────────────────────────────────────
-
-pub fn get_vpn_connections() -> Vec<VpnConnection> {
-    let Ok(conn) = dbus::system() else {
-        return Vec::new();
-    };
-
-    let is_vpn = |kind: &str| kind == NM_TYPE_VPN || kind == NM_TYPE_WIREGUARD;
-
-    let active: HashSet<String> = nm::active_connections(&conn)
-        .into_iter()
-        .filter(|(_, kind, _)| is_vpn(kind))
-        .map(|(id, _, _)| id)
-        .collect();
-
-    nm::stored_connections_with_vpn_type(&conn)
-        .into_iter()
-        .filter(|(_, _, kind, _)| is_vpn(kind))
-        .map(|(_, name, _, vpn_type)| VpnConnection {
-            active: active.contains(&name),
-            name,
-            vpn_type,
-        })
-        .collect()
-}
-
-pub fn vpn_up(name: &str) -> NmResult {
-    let name = name.to_string();
-    acting(move |conn| nm::activate_by_id(conn, &name))
-}
-
-pub fn vpn_down(name: &str) -> NmResult {
-    let name = name.to_string();
-    acting(move |conn| nm::deactivate_by_id(conn, &name))
 }
 
 // ── WiFi connect/forget ───────────────────────────────────────────────────────
