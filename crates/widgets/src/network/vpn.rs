@@ -3,15 +3,18 @@
 //! changes most often in a day.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use gtk4::prelude::*;
 use gtk4::{ListBox, ListBoxRow, Switch};
 
+use posture_devices::network::service::{Command, NetworkService};
 use posture_devices::network::{ICON_VPN, VpnConnection};
 use posture_ui::ui;
 
 use super::set_signal_glyph;
+use crate::Place;
 
 pub struct VpnList {
     pub list: ListBox,
@@ -19,31 +22,23 @@ pub struct VpnList {
     /// Set while the switches are moved to match the snapshot, so the
     /// handlers know it was not a hand.
     syncing: Rc<Cell<bool>>,
-    on_toggle: Rc<dyn Fn(String, bool)>,
-    errors: RefCell<Vec<(String, String)>>,
+    service: Rc<NetworkService>,
+    place: Place,
 }
 
 impl VpnList {
-    pub fn new(on_toggle: Rc<dyn Fn(String, bool)>) -> VpnList {
+    pub fn new(service: &Rc<NetworkService>, place: Place) -> VpnList {
         VpnList {
             list: ui::list("VPN"),
             rows: RefCell::default(),
             syncing: Rc::default(),
-            on_toggle,
-            errors: RefCell::default(),
+            service: service.clone(),
+            place,
         }
     }
 
-    /// Show `name`'s last failure under it, or clear it.
-    pub fn set_error(&self, name: &str, error: Option<String>) {
-        let mut e = self.errors.borrow_mut();
-        e.retain(|(n, _)| n != name);
-        if let Some(msg) = error {
-            e.push((name.to_string(), msg));
-        }
-    }
-
-    pub fn update(&self, vpns: &[VpnConnection]) {
+    /// `errors` has why one did not come up, by its name.
+    pub fn update(&self, vpns: &[VpnConnection], errors: &BTreeMap<String, String>) {
         let same = {
             let rows = self.rows.borrow();
             rows.len() == vpns.len() && rows.iter().zip(vpns).all(|((n, ..), v)| *n == v.name)
@@ -57,11 +52,14 @@ impl VpnList {
                 set_signal_glyph(&r.icon, ICON_VPN, ui::Tone::Fg);
                 r.icon.set_visible(true);
                 {
-                    let (name, syncing, on) =
-                        (v.name.clone(), self.syncing.clone(), self.on_toggle.clone());
-                    sw.connect_state_set(move |_, active| {
+                    let (name, syncing, service) =
+                        (v.name.clone(), self.syncing.clone(), self.service.clone());
+                    sw.connect_state_set(move |_, on| {
                         if !syncing.get() {
-                            on(name.clone(), active);
+                            service.send(Command::Vpn {
+                                name: name.clone(),
+                                on,
+                            });
                         }
                         gtk4::glib::Propagation::Proceed
                     });
@@ -72,13 +70,12 @@ impl VpnList {
             }
         }
         self.syncing.set(true);
-        let errors = self.errors.borrow();
         for ((_, r, sw), v) in self.rows.borrow().iter().zip(vpns) {
             sw.set_active(v.active);
             sw.set_state(v.active);
-            ui::set_selected(&r.root, v.active);
-            match errors.iter().find(|(n, _)| *n == v.name) {
-                Some((_, msg)) => {
+            ui::set_selected(&r.root, v.active && self.place == Place::Launcher);
+            match errors.get(&v.name) {
+                Some(msg) => {
                     r.subtitle.set_label(msg);
                     ui::set_tone(&r.subtitle, ui::Tone::Danger);
                 }
@@ -115,10 +112,13 @@ mod tests {
     #[test]
     fn vpn_rows_the_list_drops_are_freed() {
         posture_ui::gtk_test::run("vpn rows freed", || {
-            let vpns = VpnList::new(Rc::new(|_, _| {}));
-            vpns.update(&[vpn("work"), vpn("home")]);
+            let vpns = VpnList::new(
+                &NetworkService::fixture(Default::default()),
+                Place::Launcher,
+            );
+            vpns.update(&[vpn("work"), vpn("home")], &BTreeMap::new());
             let first = posture_ui::gtk_test::watch(&vpns.list.first_child().expect("a row"));
-            vpns.update(&[vpn("home"), vpn("lab")]);
+            vpns.update(&[vpn("home"), vpn("lab")], &BTreeMap::new());
             first.assert_gone("the rows the update let go of");
             let list = vpns.list.clone();
             drop(vpns);

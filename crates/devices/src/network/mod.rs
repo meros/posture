@@ -32,6 +32,7 @@ pub const ICON_SIGNAL_EXCELLENT: &str = "󰤨";
 pub const ICON_ETHERNET: &str = "󰈀";
 pub const ICON_DISCONNECTED: &str = "󰤭";
 pub const ICON_VPN: &str = "󰦝";
+pub const ICON_NETWORK: &str = "󰛳";
 
 // ── NetworkManager connection type identifiers ────────────────────────────────
 const NM_TYPE_WIFI: &str = "802-11-wireless";
@@ -579,7 +580,7 @@ pub fn iface_type_icon(iface_type: &str) -> &'static str {
         "wifi" => ICON_SIGNAL_EXCELLENT,
         "ethernet" => ICON_ETHERNET,
         NM_TYPE_WIREGUARD | NM_TYPE_VPN => ICON_VPN,
-        _ => "󰛳",
+        _ => ICON_NETWORK,
     }
 }
 
@@ -791,10 +792,7 @@ mod live {
             s.active, s.connectivity, s.portal_uri
         );
         println!("details {:?}", s.details);
-        println!(
-            "state {} reason {} activating {:?} last_scan {}",
-            s.wifi_state, s.wifi_reason, s.activating, s.last_scan
-        );
+        println!("activating {:?} last_scan {}", s.activating, s.last_scan);
         for n in s.networks.iter().take(12) {
             println!(
                 "  {:>3}% {:<10} {:<24} known={} in_use={}",

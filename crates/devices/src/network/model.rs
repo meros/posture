@@ -25,6 +25,8 @@ pub struct Snapshot {
     pub bluetooth_powered: Option<bool>,
     pub active: ActiveConnection,
     pub details: Option<Details>,
+    /// The Wi-Fi in use, also while a cable carries the traffic.
+    pub wifi_details: Option<Details>,
     pub connectivity: ConnectivityState,
     /// Where NetworkManager checks for a captive portal; opening it in a
     /// browser is what gets redirected to the login page.
@@ -38,11 +40,6 @@ pub struct Snapshot {
     pub interfaces: Vec<NetworkInterface>,
     /// A Wi-Fi connection on its way up, and how far it got.
     pub activating: Option<Activation>,
-    /// The Wi-Fi device's `NMDeviceState` and the reason it got there. A
-    /// failed join shows as a disconnected device with a failure reason;
-    /// the section knows which network it was joining and names it.
-    pub wifi_state: u32,
-    pub wifi_reason: u32,
     /// When the Wi-Fi device last finished a scan (NetworkManager's
     /// `LastScan`, ms on the boot clock); moves when fresh results land.
     pub last_scan: i64,
@@ -216,12 +213,6 @@ pub fn failure_text(reason: u32) -> String {
     }
 }
 
-/// Whether a failure is one a password fixes, so the row opens its
-/// password field instead of only saying so.
-pub fn wants_password(reason: u32) -> bool {
-    matches!(reason, 7..=10 | 54)
-}
-
 /// The order to draw `fresh` in, given the order the rows had (`prev`, by
 /// SSID). The connected network leads and saved networks come before
 /// strangers; inside those groups a network already on screen keeps its
@@ -255,6 +246,9 @@ pub fn settle(prev: &[String], mut fresh: Vec<WifiNetwork>) -> Vec<WifiNetwork> 
 /// A row's second line: security, band, and "Saved".
 pub fn row_subtitle(n: &WifiNetwork) -> String {
     let mut parts: Vec<String> = Vec::new();
+    if n.in_use {
+        parts.push("Connected".to_string());
+    }
     parts.push(if n.security.is_empty() {
         "Open".to_string()
     } else if is_company(&n.security) {
@@ -388,11 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn password_failures_open_the_field() {
-        for r in [7, 8, 9, 10, 54] {
-            assert!(wants_password(r), "{r}");
-        }
-        assert!(!wants_password(53));
+    fn a_failure_is_said_in_words() {
         assert_eq!(failure_text(8), "Wrong password");
         assert_eq!(failure_text(7), "Password needed");
         assert_eq!(failure_text(999), "Failed (reason 999)");

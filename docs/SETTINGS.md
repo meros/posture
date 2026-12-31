@@ -7,7 +7,7 @@ press Apply.
 - [Open the settings](#open-the-settings)
 - [Undo and reset](#undo-and-reset)
 - [The settings, page by page](#the-settings-page-by-page):
-  [Displays](#displays), [Sound](#sound), [Bluetooth](#bluetooth), [Appearance](#appearance), [Glass](#glass), [Bar](#bar),
+  [Displays](#displays), [Sound](#sound), [Bluetooth](#bluetooth), [Network](#network), [Appearance](#appearance), [Glass](#glass), [Bar](#bar),
   [Launcher](#launcher), [Notifications](#notifications),
   [Keyboard and pointer](#keyboard-and-pointer), [Lock and sleep](#lock-and-sleep),
   [Battery](#battery), [System](#system), [Troubleshooting](#troubleshooting)
@@ -124,6 +124,22 @@ they are not in the settings file.
 
 When Bluetooth cannot be used, the page says why: a switch on the computer, airplane mode, a service that
 has stopped, or a system without `hardware.bluetooth.enable`.
+
+### Network
+
+Prefixes: `:ip`, `:dns`, `:ethernet`, `:saved`. Wi-Fi and airplane mode, the networks in range, cables, VPNs
+and saved networks. The launcher's `:wifi` has what you need quickly, and "Network settings…" there opens
+this page. Posture looks for networks while one of the two is open.
+
+- **Details** of a connection shows its address, router, DNS servers, speed and hardware address, with Copy,
+  and sets "Joins by itself", "Metered" and, for Wi-Fi, "Power saving".
+- **Change addresses and DNS…** opens `nm-connection-editor`, where it is installed.
+- **Block**, under Details of a wired adapter, leaves the adapter alone until you unplug it, so that the
+  computer uses Wi-Fi.
+- **Saved networks**: the switch says whether the computer joins the network by itself. "Forget" removes it.
+
+NetworkManager keeps these, so they are not in the settings file. Without it the page says so, with the line
+for a NixOS configuration (`networking.networkmanager.enable`).
 
 ### Appearance
 

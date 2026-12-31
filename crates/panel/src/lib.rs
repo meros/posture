@@ -79,6 +79,7 @@ pub type OnSettings = Rc<dyn Fn(Open)>;
 pub struct HelmServices {
     pub audio: Rc<posture_audio::AudioService>,
     pub bluetooth: Rc<posture_devices::bluetooth::BluetoothService>,
+    pub network: Rc<posture_devices::network::service::NetworkService>,
     pub mpris: Rc<posture_system::mpris::MprisService>,
     /// What this computer adds, a page each.
     pub modules: Rc<posture_modules::Modules>,
@@ -92,6 +93,7 @@ impl HelmServices {
         HelmServices {
             audio,
             bluetooth: posture_devices::bluetooth::BluetoothService::start(),
+            network: posture_devices::network::service::NetworkService::start(),
             mpris: posture_system::mpris::MprisService::start(),
             modules,
         }
@@ -254,7 +256,6 @@ impl Panel {
         Results {
             cards: cards.clone(),
             pager: Rc::downgrade(&pager),
-            network: sections.network.clone(),
             geometry,
         }
         .follow(&launcher);
@@ -264,6 +265,12 @@ impl Panel {
             sections
                 .display
                 .set_on_arrange(move || on_settings(Open::Pane("displays")));
+        }
+        {
+            let on_settings = on_settings.clone();
+            sections
+                .network
+                .set_on_settings(move || on_settings(Open::Pane("network")));
         }
         {
             let on_settings = on_settings.clone();

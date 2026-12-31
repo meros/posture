@@ -20,7 +20,6 @@ fn everything_on_the_panels_pages_has_a_name() {
         // SAFETY: as in `gtk_test::run`: Rust's own readers take std's lock.
         unsafe {
             std::env::set_var("PSTR_SESSION", "/nonexistent");
-            std::env::set_var("POSTURE_NET_FIXTURE", "connected");
         }
         posture_settings::install_search();
         let app = gtk4::Application::builder()
@@ -31,6 +30,7 @@ fn everything_on_the_panels_pages_has_a_name() {
         let services = HelmServices {
             audio: posture_audio::AudioService::fixture(posture_audio::made_up()),
             bluetooth: posture_devices::bluetooth::BluetoothService::fixture(fixtures::bluetooth()),
+            network: fixtures::network(),
             mpris: posture_system::mpris::MprisService::fixture(None),
             modules: posture_modules::Modules::start(&[]),
         };

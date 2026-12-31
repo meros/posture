@@ -12,7 +12,8 @@ use posture_devices::network::model::{Failure, Snapshot};
 use posture_ui::ui;
 
 use super::company::{CompanyFields, IN_IWD};
-use super::wifi::{Ask, on_escape, password_entry};
+use super::wifi::{on_escape, password_entry};
+use posture_devices::network::service::Ask;
 
 /// The choices of Security, and the label each has on a listed network. A
 /// password's is WPA2's, which takes WPA3 as well (`network::join`).
@@ -50,7 +51,7 @@ fn ask_for(name: &str, password: &str, security: &str, snap: &Snapshot) -> Optio
     let password = if security.is_empty() { "" } else { password };
     let saved = snap.saved.iter().find(|s| s.ssid == name);
     if let (Some(_), Some(saved), "") = (listed, saved, password) {
-        return Some(Ask::Saved(saved.id.clone()));
+        return Some(Ask::Saved(saved.path.clone()));
     }
     Some(Ask::Join {
         ssid: name.into(),
@@ -418,7 +419,9 @@ mod tests {
         // The list knows that it is open.
         assert!(ask("Demo Café", "hunter22") == join("Demo Café", "", "", false));
         // Saved, and nothing new said about it.
-        assert!(ask("Example", "") == Some(Ask::Saved("Example".into())));
+        let saved = snap.saved.iter().find(|n| n.ssid == "Example");
+        let path = saved.expect("it is saved").path.clone();
+        assert!(ask("Example", "") == Some(Ask::Saved(path)));
         // Already there.
         assert!(ask("Example 5G", "hunter22").is_none());
     }

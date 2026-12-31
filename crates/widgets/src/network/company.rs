@@ -15,7 +15,8 @@ use posture_devices::network::model::{Failure, Snapshot};
 use posture_ui::ui;
 
 use super::hidden::revealer_in_view;
-use super::wifi::{Ask, on_escape, password_entry};
+use super::wifi::{on_escape, password_entry};
+use posture_devices::network::service::Ask;
 
 /// What stands on the row of a network that nobody has to prove to be.
 pub const ANYONE: &str = "Anyone can pretend to be this network and read your password.";

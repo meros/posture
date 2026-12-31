@@ -222,7 +222,9 @@ it by both. A pane is built the first time it is shown, by its `build`, which ge
 What the launcher shows too is one widget with two places (`SoundControls`, `Place`): the service holds
 the state, and what costs is counted (`Demand`, [LEAKS.md](LEAKS.md#subscriptions-to-services)).
 `POSTURE_AUDIO_FIXTURE=1` starts the shell with made-up sound devices, for pictures, and
-`POSTURE_FAKE_BLUETOOTH=<name>` with a state of `crates/devices/src/bluetooth/made_up.rs`.
+`POSTURE_FAKE_BLUETOOTH=<name>` with a state of `crates/devices/src/bluetooth/made_up.rs`, and
+`POSTURE_NET_FIXTURE=<name>` with one of `crates/devices/src/network/fixture.rs` (`POSTURE_DEMO_DETAILS=1`
+folds the details of its connections out).
 The pane on screen when settings close is kept in `~/.local/state/posture/settings-page`, and is the
 first to open.
 

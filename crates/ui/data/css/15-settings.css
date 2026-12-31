@@ -297,3 +297,15 @@ entry.ui-entry.settings-search {
 .settings-devices > .device-act {
     margin: var(--space-2) var(--space-3);
 }
+
+/* ── Network (crates/widgets/src/network) ── the lines under a connection,
+   under its name. */
+.settings-devices .network-hero-line {
+    padding: 0 var(--space-3);
+}
+.settings-devices .network-details {
+    padding-left: calc(var(--space-6) + var(--space-4));
+}
+.settings-devices .network-actions {
+    padding: var(--space-1) var(--space-1) var(--space-2);
+}

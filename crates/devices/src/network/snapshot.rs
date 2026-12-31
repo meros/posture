@@ -98,8 +98,8 @@ fn missing(root: &Path) -> Missing {
         "usr/lib/systemd/system",
         "lib/systemd/system",
     ];
-    let there = |dir: &&str| root.join(dir).join("NetworkManager.service").exists();
-    if UNITS.iter().any(|dir| there(&dir)) {
+    let there = |dir: &str| root.join(dir).join("NetworkManager.service").exists();
+    if UNITS.iter().any(|dir| there(dir)) {
         Missing::Answer
     } else {
         Missing::Service
@@ -157,11 +157,7 @@ pub fn read() -> Snapshot {
     };
 
     if let Some(dev) = wifi {
-        let (state, reason) =
-            nm::prop::<(u32, u32)>(&conn, &dev.path, nm::IFACE_DEVICE, "StateReason")
-                .unwrap_or((dev.state, 0));
-        s.wifi_state = state;
-        s.wifi_reason = reason;
+        let state = dev.state;
         s.last_scan =
             nm::prop::<i64>(&conn, &dev.path, nm::IFACE_WIRELESS, "LastScan").unwrap_or(-1);
 
@@ -201,11 +197,15 @@ pub fn read() -> Snapshot {
         }
     }
 
+    s.wifi_details = wifi
+        .filter(|d| d.state == nm::DEVICE_STATE_ACTIVATED)
+        .map(|d| details(&conn, d));
     s.details = match &s.active {
-        ActiveConnection::Wifi { device, .. } | ActiveConnection::Ethernet { device } => devices
-            .iter()
-            .find(|d| d.interface == *device)
-            .map(|d| details(&conn, d)),
+        ActiveConnection::Wifi { .. } => s.wifi_details.clone(),
+        ActiveConnection::Ethernet { device } => {
+            let on = s.interfaces.iter().find(|i| i.device == *device);
+            on.and_then(|i| i.details.clone())
+        }
         ActiveConnection::Disconnected => None,
     };
     s.saved = {
@@ -330,10 +330,6 @@ fn acting(f: impl FnOnce(&Connection) -> Result<(), String>) -> NmResult {
         Ok(conn) => f(&conn).into(),
         Err(e) => NmResult::Failure(e),
     }
-}
-
-fn find_stored(conn: &Connection, pred: impl Fn(&SavedNetwork) -> bool) -> Option<Stored> {
-    stored_wifi(conn).into_iter().find(|s| pred(&s.saved))
 }
 
 /// Replace a stored connection's settings (`Update` takes the whole set).

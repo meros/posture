@@ -1,0 +1,136 @@
+//! The Network page: everything the launcher's Wi-Fi page has, each part as a
+//! group, and what is needed less often: cables, saved networks and what a
+//! connection is made of.
+//!
+//! The controls are `posture_widgets::network::NetworkControls`, a second
+//! time. NetworkManager keeps everything set here, so the page has no Reset:
+//! nothing of it is in the settings file.
+
+use std::rc::Rc;
+
+use posture_devices::network::service::NetworkService;
+use posture_settings_kit::form;
+use posture_settings_kit::search::{Entry, row};
+use posture_widgets::Place;
+use posture_widgets::network::NetworkControls;
+
+use gtk4::prelude::*;
+
+use super::{View, frame};
+
+pub struct NetworkPane {
+    root: gtk4::Box,
+    controls: Option<NetworkControls>,
+}
+
+impl NetworkPane {
+    pub fn new(service: Option<Rc<NetworkService>>) -> Self {
+        let root = form::pane();
+        let controls = service.map(|s| NetworkControls::new(s, Place::Settings, &root));
+        if let Some(c) = &controls {
+            root.append(&frame("Network", "", &c.trouble));
+            root.append(&frame("Wi-Fi", "", &c.wifi));
+            root.append(&frame(
+                "Networks in range",
+                "Posture looks for them while this page is open.",
+                &c.networks,
+            ));
+            if let Some(rest) = &c.rest {
+                root.append(&frame("Wired", "", &rest.wired));
+                root.append(&frame("Other adapters", "", &rest.others));
+            }
+            root.append(&frame("VPN", "", &c.vpn));
+            if let Some(rest) = &c.rest {
+                root.append(&frame(
+                    "Saved networks",
+                    "With the switch on, the computer joins the network by itself.",
+                    &rest.saved,
+                ));
+            }
+        }
+        NetworkPane { root, controls }
+    }
+}
+
+impl View for NetworkPane {
+    fn widget(&self) -> &gtk4::Box {
+        &self.root
+    }
+
+    fn refresh(&self) {
+        if let Some(controls) = &self.controls {
+            controls.refresh();
+        }
+    }
+}
+
+pub const SEARCH: &[Entry] = &[
+    row(
+        "Wi-Fi",
+        "",
+        "Turn Wi-Fi on or off, and see the network in use",
+        &[
+            "airplane mode",
+            "flight mode",
+            "details",
+            "ip address",
+            "address",
+            "router",
+            "gateway",
+            "dns",
+            "mac address",
+            "hardware address",
+            "speed",
+            "metered",
+            "wifi power saving",
+        ],
+    ),
+    row(
+        "Networks in range",
+        "",
+        "Join a Wi-Fi network",
+        &[
+            "join wifi",
+            "connect to wifi",
+            "hidden network",
+            "company network",
+            "eduroam",
+            "wifi password",
+        ],
+    ),
+    row(
+        "Wired",
+        "",
+        "Cables and their adapters",
+        &[
+            "ethernet",
+            "cable",
+            "lan",
+            "network adapter",
+            "ip address",
+            "dns",
+            "block adapter",
+            "rename adapter",
+        ],
+    ),
+    row(
+        "VPN",
+        "",
+        "Turn a VPN on or off",
+        &["wireguard", "openvpn", "tailscale", "exit node", "tunnel"],
+    ),
+    row(
+        "Saved networks",
+        "",
+        "Forget a network, or stop joining it by itself",
+        &[
+            "forget wifi",
+            "forget network",
+            "known networks",
+            "auto join",
+            "autoconnect",
+            "join by itself",
+            "connection editor",
+        ],
+    ),
+];
