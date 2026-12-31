@@ -24,16 +24,20 @@ pub struct Entry {
     pub exec: Vec<String>,
     pub dir: String,
     pub terminal: bool,
+    /// `MimeType`: what it says it can open.
+    pub types: Vec<String>,
+    /// It is a terminal, by its category.
+    pub is_terminal: bool,
 }
 
 /// What of the session decides which entries show, and in which language.
 pub struct Session {
     /// The `applications` directories, the most important first.
-    dirs: Vec<PathBuf>,
+    pub dirs: Vec<PathBuf>,
     /// `XDG_CURRENT_DESKTOP`'s names.
-    desktops: Vec<String>,
+    pub desktops: Vec<String>,
     /// The locale's suffixes, the most exact first: `sv_SE`, `sv`.
-    locales: Vec<String>,
+    pub locales: Vec<String>,
     pub path: Vec<PathBuf>,
 }
 
@@ -228,6 +232,9 @@ fn parse(text: &str, id: &str, file: &Path, session: &Session) -> Option<Entry> 
         exec,
         dir: plain("Path"),
         terminal: on("Terminal"),
+        types: get("MimeType").map(list).unwrap_or_default(),
+        is_terminal: get("Categories")
+            .is_some_and(|c| list(c).iter().any(|c| c == "TerminalEmulator")),
     })
 }
 
@@ -317,12 +324,15 @@ mod tests {
         let a = read(
             "Name=Files\nName[sv]=Filer\nGenericName=File Manager\nIcon=files\n\
              Keywords=folder;disk;\nExec=files --new-window %U\n\
+             MimeType=inode/directory;\nCategories=System;TerminalEmulator;\n\
              [Desktop Action new]\nName=New Window\nExec=other\n",
         )
         .unwrap();
         assert_eq!(a.name, "Filer");
         assert_eq!(a.exec, ["files", "--new-window"]);
         assert_eq!(a.keywords, ["folder", "disk", "Files"]);
+        assert_eq!(a.types, ["inode/directory"]);
+        assert!(a.is_terminal);
         assert_eq!(
             (a.id.as_str(), a.generic.as_str()),
             ("x.desktop", "File Manager")

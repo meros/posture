@@ -79,6 +79,9 @@ Tested together with Poise 0.10.0.
   the real one before it sends your password.
 - **VPN from a file**: Add a WireGuard or an OpenVPN file on the Network page, which says what is in it
   first and runs nothing from it. Details of a VPN has its server, and Remove.
+- **Default apps**: Settings › Apps chooses the browser and the apps for email, folders, pictures, videos,
+  music, PDF, text and the terminal. Other lines in `mimeapps.list` stay as they are, and a reset takes
+  back only what you chose there.
 - **Apps that open at login**: An app's own "open at login" switch works. Posture asks once, and
   [opens them from your next login](INSTALL.md#apps-that-open-at-login).
 - **On Poise**: Glass, transitions, and live pictures drawn by the compositor. The titles of tabs stay

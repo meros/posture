@@ -228,10 +228,12 @@ fn row(state: &Rc<State>, saved: &Saved, now: i64) -> gtk4::Box {
     {
         let (state, dir) = (Rc::downgrade(state), saved.dir.clone());
         open.connect_clicked(move |_| {
-            if let (Err(e), Some(state)) = (report::open(&dir), state.upgrade()) {
-                log::warn!("quality: {e}");
-                say(&state, &e, false);
-            }
+            let state = state.clone();
+            report::open(&dir, move |why| {
+                if let Some(state) = state.upgrade() {
+                    say(&state, why, false);
+                }
+            });
         });
     }
     {

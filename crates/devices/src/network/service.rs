@@ -25,6 +25,7 @@ use std::time::Duration;
 use posture_base_core::logring::unnamed;
 use posture_base_core::service::{Changes, Demand, Observed, Wanted};
 use posture_base_core::spawn::{Timeout, spawn_work};
+use posture_system::apps::defaults;
 
 use super::company::Company;
 use super::model::{Failure, Missing, Snapshot};
@@ -507,7 +508,7 @@ impl NetworkService {
             Command::SignIn => {
                 let page = self.state.with(|s| s.snap.portal_uri.clone());
                 let page = page.unwrap_or_else(|| "http://nmcheck.gnome.org/".into());
-                open("xdg-open", &[page]);
+                defaults::open(defaults::Kind::Web, &page, |_| {});
             }
             Command::Editor(uuid) => open(
                 EDITOR,

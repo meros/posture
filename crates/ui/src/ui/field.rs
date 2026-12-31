@@ -100,7 +100,85 @@ pub fn dropdown(choices: &[&str]) -> gtk4::DropDown {
 }
 
 pub mod dropdown {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
     use gtk4::prelude::*;
+
+    /// A name, and the icon it goes with.
+    pub type Choice = (String, Option<String>);
+
+    /// A dropdown over apps, each with its icon. The names must differ.
+    pub struct Icons {
+        pub root: gtk4::DropDown,
+        choices: Rc<RefCell<Vec<Choice>>>,
+    }
+
+    impl Default for Icons {
+        fn default() -> Self {
+            let choices: Rc<RefCell<Vec<Choice>>> = Rc::default();
+            let factory = gtk4::SignalListItemFactory::new();
+            factory.connect_setup(|_, item| {
+                let Some(item) = item.downcast_ref::<gtk4::ListItem>() else {
+                    return;
+                };
+                let line = super::hbox(3);
+                let icon = gtk4::Image::new();
+                icon.set_pixel_size(16);
+                crate::ui::a11y::unspoken(&icon);
+                line.append(&icon);
+                let name = gtk4::Label::new(None);
+                name.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                name.set_max_width_chars(28);
+                line.append(&name);
+                item.set_child(Some(&line));
+            });
+            let icons = choices.clone();
+            factory.connect_bind(move |_, item| {
+                let Some(item) = item.downcast_ref::<gtk4::ListItem>() else {
+                    return;
+                };
+                let line = item.child();
+                let icon = line.as_ref().and_then(|l| l.first_child());
+                let name = line.as_ref().and_then(|l| l.last_child());
+                let (Some(icon), Some(name), Some(text)) = (
+                    icon.and_downcast::<gtk4::Image>(),
+                    name.and_downcast::<gtk4::Label>(),
+                    item.item().and_downcast::<gtk4::StringObject>(),
+                ) else {
+                    return;
+                };
+                let text = text.string();
+                name.set_text(&text);
+                let choices = icons.borrow();
+                let with = choices.iter().find(|(n, _)| *n == *text);
+                let with = with.and_then(|(_, icon)| icon.as_deref());
+                icon.set_visible(with.is_some());
+                if let Some(with) = with {
+                    crate::ui::set_app_icon(&icon, with);
+                }
+            });
+            let root = gtk4::DropDown::builder()
+                .factory(&factory)
+                .valign(gtk4::Align::Center)
+                .build();
+            adopt(&root);
+            Icons { root, choices }
+        }
+    }
+
+    impl Icons {
+        /// Offer `choices`, each a name with an icon or without.
+        pub fn set(&self, choices: Vec<Choice>) {
+            if *self.choices.borrow() == choices {
+                return;
+            }
+            let names: Vec<&str> = choices.iter().map(|(n, _)| n.as_str()).collect();
+            let model = gtk4::StringList::new(&names);
+            self.choices.replace(choices.clone());
+            self.root.set_model(Some(&model));
+        }
+    }
 
     /// Style a dropdown the caller built (over its own model) as a control
     /// on the card.

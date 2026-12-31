@@ -8,7 +8,7 @@ press Apply.
 - [Undo and reset](#undo-and-reset)
 - [The settings, page by page](#the-settings-page-by-page):
   [Displays](#displays), [Sound](#sound), [Bluetooth](#bluetooth), [Network](#network), [Appearance](#appearance), [Glass](#glass), [Bar](#bar),
-  [Launcher](#launcher), [Notifications](#notifications),
+  [Launcher](#launcher), [Apps](#apps), [Notifications](#notifications),
   [Keyboard and pointer](#keyboard-and-pointer), [Lock and sleep](#lock-and-sleep),
   [Battery](#battery), [System](#system), [Troubleshooting](#troubleshooting)
 - [Apps that open at login](#apps-that-open-at-login)
@@ -307,6 +307,25 @@ Prefix: `:launch`. A switch for each kind of result, and ranking by use.
 
 "Forget history" deletes what the launcher has learned. The history is not a setting, so a reset
 leaves it alone.
+
+### Apps
+
+Prefixes: `:apps`, `:default`, `:browser`. Which app opens a link, an email address, a folder, a
+picture, a video, a sound file, a PDF, a text file and, where `xdg-terminal-exec` is installed, a
+program that needs a terminal. Each menu has the installed apps that say they can open it.
+
+Every app goes by this choice, also one in a sandbox, and so does Posture: the launcher's web search
+opens your browser, and "Show in folder" your file manager.
+
+These are not in Posture's settings file. They are where other programs look, `~/.config/mimeapps.list`
+and `~/.config/xdg-terminals.list`, and only the lines you choose here change. So:
+
+- "Reset default apps" takes back what you chose on this page and nothing else. "Undo reset" brings it
+  back.
+- **A file for one desktop wins**: with a `sway-mimeapps.list` beside it that names another app, the row
+  says that this file decides.
+- **Home Manager**: when it keeps the file, the page shows the apps and changes nothing. "Copy as Nix"
+  copies all of them as `xdg.mimeApps` options.
 
 ### Notifications
 

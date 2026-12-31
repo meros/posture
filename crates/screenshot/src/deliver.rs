@@ -20,6 +20,7 @@ use gtk4::{gdk, gdk_pixbuf};
 use posture_base_core::paths;
 use posture_notifyd::store::{StoreRef, store_add};
 use posture_notifyd::{ImageData, ImageSource, Notification, Urgency};
+use posture_system::apps::defaults;
 
 use super::capture::Image;
 
@@ -304,15 +305,9 @@ pub fn load_png(path: &Path) -> Result<Image, String> {
     })
 }
 
-/// Open a saved shot in whatever handles PNGs.
+/// Open a saved shot in the app that opens pictures.
 pub fn open(path: &Path) {
-    let file = gtk4::gio::File::for_path(path);
-    if let Err(e) = gtk4::gio::AppInfo::launch_default_for_uri(
-        &file.uri(),
-        None::<&gtk4::gio::AppLaunchContext>,
-    ) {
-        log::warn!("screenshot: could not open {}: {e}", path.display());
-    }
+    defaults::open(defaults::Kind::Pictures, &path.to_string_lossy(), |_| {});
 }
 
 /// Remove a saved shot. The card offers this because the moment you know a

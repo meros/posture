@@ -117,6 +117,7 @@ Paths are below `crates/`.
 | what a module can say or do | `modules/src`; its page is `widgets/src/module.rs`, its icon `bar/src/modules.rs`, the format is in [MODULES.md](../MODULES.md) |
 | a page of the panel | `widgets/src`, one module for each; the list of pages is in `panel/src/pages.rs` |
 | what the search finds | `launcher/src/sources.rs`; how it ranks is in [LAUNCHER.md](../LAUNCHER.md) |
+| which app opens a link or a file | `system/src/apps/defaults.rs`: open everything through its `open`, so one place decides |
 | a setting | its field in `model/src/schema`, its row in `settings/src/panes`; the steps are in [SETTINGS_STORE.md](SETTINGS_STORE.md) |
 | the lock screen, or the password card | `ui/src/auth_field.rs`, `auth-card`, `lock`, `polkit`; [AUTH_CARD.md](AUTH_CARD.md) and [LOCK_TRANSITION.md](LOCK_TRANSITION.md) |
 | the live pictures of windows | `jump/src/jump`; [LIVE_PICTURES.md](LIVE_PICTURES.md) |

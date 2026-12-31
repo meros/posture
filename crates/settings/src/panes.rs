@@ -3,6 +3,7 @@
 use gtk4::prelude::*;
 
 pub mod alerts;
+pub mod apps;
 pub mod audio;
 pub mod bar;
 pub mod battery;

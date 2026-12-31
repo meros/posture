@@ -22,7 +22,8 @@
 #   that is not the default is the caller's own, and is kept.
 # - The panel's settings, as a copy: a render shows the user's, and a key it
 #   sends (PSTR_KEYS) can change one, which the running panel would follow.
-#   The rest of ~/.config is linked. An XDG_CONFIG_HOME that is not the
+#   The lists of default apps and the apps that open at login are copies too:
+#   Settings writes them. The rest of ~/.config is linked. An XDG_CONFIG_HOME that is not the
 #   default is the caller's own, and is kept.
 #
 # PSTR_LIVE=1 links the session's sound server and elephant into the
@@ -78,7 +79,19 @@ XML
   if [ "${XDG_CONFIG_HOME:-$_ps_config}" = "$_ps_config" ]; then
     mkdir "$PSTR_SESSION/user-config"
     for _ps_d in "$_ps_config"/* "$_ps_config"/.[!.]*; do
-      [ -e "$_ps_d" ] && [ "${_ps_d##*/}" != posture ] && ln -s "$_ps_d" "$PSTR_SESSION/user-config/"
+      [ -e "$_ps_d" ] || continue
+      case "${_ps_d##*/}" in
+        posture) ;;
+        *mimeapps.list | *xdg-terminals.list | autostart)
+          # A link into the Nix store stays one, since the page says so. It
+          # cannot be written; any other link could be, so what it leads to
+          # is copied.
+          case "$(realpath "$_ps_d")" in
+            /nix/store/*) ln -s "$(realpath "$_ps_d")" "$PSTR_SESSION/user-config/${_ps_d##*/}" ;;
+            *) cp -rL "$_ps_d" "$PSTR_SESSION/user-config/" || exit 2 ;;
+          esac ;;
+        *) ln -s "$_ps_d" "$PSTR_SESSION/user-config/" ;;
+      esac
     done
     if [ -e "$_ps_config/posture" ]; then
       cp -rL "$_ps_config/posture" "$PSTR_SESSION/user-config/" || exit 2

@@ -203,9 +203,63 @@ fn shown(cmd: &str) -> String {
     }
 }
 
+/// `cmd` as one word of a POSIX shell line: single-quoted, with each
+/// single quote closed, escaped and reopened.
+pub fn sh_quote(cmd: &str) -> String {
+    format!("'{}'", cmd.replace('\'', r"'\''"))
+}
+
+/// The sway command that runs `cmd` in `shell`, in the home folder. Sway
+/// leaves an `exec` line's quotes alone and hands it to `sh -c`; the command
+/// is then the compositor's child, not the panel's, and outlives a panel
+/// restart.
+///
+/// Before that it splits its command list at `;` and `,` and fills in its
+/// own `$variables`, and it does not read an escaped quote as a shell does:
+/// `'it'\''s; x'` became two commands. A line with any of that in it goes
+/// as octal escapes, which `printf` turns back in the shell.
+pub fn exec_line(shell: &str, cmd: &str) -> String {
+    use std::fmt::Write as _;
+    let run = format!("cd && exec {} -c {}", sh_quote(shell), sh_quote(cmd));
+    if !cmd.contains(['\'', '"', '\\', '$', '\n']) {
+        return format!("exec {run}");
+    }
+    let mut octal = String::with_capacity(run.len() * 5);
+    for b in run.bytes() {
+        let _ = write!(octal, "\\0{b:03o}");
+    }
+    format!("exec eval \"$(printf %b '{octal}')\"")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_reaches_the_shell_as_typed() {
+        assert_eq!(sh_quote("it's"), r"'it'\''s'");
+        assert_eq!(
+            exec_line("/bin/zsh", "make; ls"),
+            "exec cd && exec '/bin/zsh' -c 'make; ls'"
+        );
+        // Nothing the compositor would split at or fill in is left, and the
+        // shell it hands the line to runs the command as typed.
+        let line = exec_line("sh", "x='a; b, å'; printf '%s|%s' \"$x\" 'it'\\''s'");
+        let line = line.strip_prefix("exec ").unwrap();
+        assert!(!line.contains([';', ',']) && !line.contains("$x"), "{line}");
+        let ran = std::process::Command::new("sh")
+            .args(["-c", line])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), "a; b, å|it's");
+        // What sh makes of the quoted word is the command, byte for byte.
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("printf %s {}", sh_quote("a 'b' $HOME \"c\"")))
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "a 'b' $HOME \"c\"");
+    }
 
     #[test]
     fn a_logged_command_says_neither_what_it_runs_nor_what_it_names() {

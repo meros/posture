@@ -38,6 +38,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gtk4::prelude::*;
+use posture_system::apps::defaults;
 
 use elephant::{Daemon, SearchResult};
 
@@ -553,13 +554,9 @@ fn way_forward(item: &SearchResult, entry: &gtk4::SearchEntry, on_activate: &OnA
                     None => log::warn!("launcher: no web search is set up"),
                 },
                 Err(e) if Daemon::from_error(&e) == Daemon::Absent => {
-                    let open = format!(
-                        "xdg-open {}",
-                        sources::sh_quote(&sources::web_search_url(&text))
-                    );
-                    let cmd = sources::exec_line("sh", &open);
-                    if let Err(e) = posture_base_core::sway::ipc::run_command_blocking(&cmd) {
-                        log::warn!("launcher: web search failed: {e}");
+                    let url = sources::web_search_url(&text);
+                    if let Err(e) = defaults::open_now(defaults::Kind::Web, &url) {
+                        log::warn!("launcher: web search: {e}");
                     }
                 }
                 Err(e) => log::warn!("launcher: web search failed: {e}"),

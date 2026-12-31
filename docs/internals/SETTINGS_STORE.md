@@ -342,7 +342,7 @@ when every word of the query starts a word of the app's name (`apps::namesake`).
 `POSTURE_PANEL_*` and `POSTURE_DEMO_*` variables work only inside it.
 
 ```sh
-# one pane: displays, look, glass, bar, launcher, alerts, input, idle, battery, system, quality
+# one pane: displays, look, glass, bar, launcher, apps, alerts, input, idle, battery, system, quality
 dev/render.sh --mode preview:settings.idle
 
 # settings opened by a prefix, as Enter does
