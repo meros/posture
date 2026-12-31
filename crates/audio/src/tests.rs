@@ -336,3 +336,128 @@ fn one_application_recording_twice_is_named_once() {
     };
     assert_eq!(state.recorder_names(), vec!["Chrome", "Zoom"]);
 }
+
+fn profile(name: &str, records: bool, priority: u32) -> Profile {
+    Profile {
+        name: name.into(),
+        description: name.into(),
+        available: true,
+        plays: true,
+        records,
+        priority,
+    }
+}
+
+/// A made-up headset, used for music.
+fn headset() -> AudioState {
+    AudioState {
+        connected: true,
+        sources: vec![device(&sink_info("built-in"), "built-in", true)],
+        cards: vec![Card {
+            index: 9,
+            name: "bluez_card.00_1A_7D_DA_71_01".into(),
+            title: "Headset".into(),
+            profiles: vec![
+                profile("a2dp-sink-sbc", false, 18),
+                profile("a2dp-sink", false, 20),
+                profile("headset-head-unit-cvsd", true, 1),
+                profile("headset-head-unit", true, 3),
+            ],
+            active: Some("a2dp-sink-sbc".into()),
+        }],
+        ..AudioState::default()
+    }
+}
+
+fn microphone(state: &AudioState, id: &str, card: Option<u32>) -> AudioState {
+    let mut mic = device(&sink_info(id), "", true);
+    mic.card = card;
+    let mut state = state.clone();
+    state.sources.push(mic);
+    state
+}
+
+#[test]
+fn a_headset_is_for_music_or_for_calls_and_keeps_its_codec() {
+    let state = headset();
+    let mut card = state.cards[0].clone();
+    assert_eq!(card.used_for(), Some(HeadsetUse::Music));
+    assert!(card.has_both_uses());
+    let named = |c: &Card, what| c.profile_for(what).map(|p| p.name.clone()).unwrap();
+    assert_eq!(named(&card, HeadsetUse::Music), "a2dp-sink-sbc");
+    assert_eq!(named(&card, HeadsetUse::Calls), "headset-head-unit");
+    card.active = Some("headset-head-unit".into());
+    assert_eq!(card.used_for(), Some(HeadsetUse::Calls));
+    assert_eq!(named(&card, HeadsetUse::Music), "a2dp-sink");
+    card.profiles.retain(|p| !p.records);
+    assert!(!card.has_both_uses());
+}
+
+#[test]
+fn a_headsets_microphone_is_hidden_until_the_server_has_it() {
+    let state = headset();
+    assert_eq!(state.hidden_microphones().count(), 1);
+    let by_card = microphone(&state, "bluez_input", Some(9));
+    assert_eq!(by_card.hidden_microphones().count(), 0);
+    // WirePlumber's own input, which names no card.
+    let by_address = microphone(&state, "bluez_input.00:1A:7D:DA:71:01", None);
+    assert_eq!(by_address.hidden_microphones().count(), 0);
+    let anothers = microphone(&state, "bluez_input.00:1A:7D:DA:71:02", None);
+    assert_eq!(anothers.hidden_microphones().count(), 1);
+}
+
+/// One press: the headset changes to calls, and its microphone is selected
+/// when it comes.
+#[test]
+fn the_microphone_of_a_headset_that_plays_music_is_used_in_one_go() {
+    let to_calls = || Command::SetCardProfile {
+        card: 9,
+        profile: "headset-head-unit".into(),
+    };
+    let choose = |id: &str| Command::SetDefaultSource(id.into());
+    let audio = AudioService::fixture(headset());
+    let drawn = Rc::new(Cell::new(0));
+    let _drawn = audio.changes().subscribe({
+        let drawn = drawn.clone();
+        move || drawn.set(drawn.get() + 1)
+    });
+    audio.use_headset_microphone(9);
+    assert_eq!(audio.sent(), [to_calls()]);
+    assert_eq!(audio.awaited_microphone(), Some(9));
+    assert!(drawn.get() > 0, "the page hears that it changes");
+
+    let mut calls = headset();
+    calls.cards[0].active = Some("headset-head-unit".into());
+    audio.set_fixture(calls.clone());
+    assert_eq!(audio.sent(), []);
+    audio.set_fixture(microphone(&calls, "bluez_input.1", Some(9)));
+    assert_eq!(audio.sent(), [choose("bluez_input.1")]);
+    assert_eq!(audio.awaited_microphone(), None);
+
+    // It is there now: chosen at once.
+    audio.use_headset_microphone(9);
+    assert_eq!(audio.sent(), [choose("bluez_input.1")]);
+
+    // Another input chosen meanwhile stands.
+    audio.set_fixture(headset());
+    audio.use_headset_microphone(9);
+    audio.send(choose("built-in"));
+    audio.set_fixture(microphone(&headset(), "bluez_input.1", Some(9)));
+    assert_eq!(audio.sent(), [to_calls(), choose("built-in")]);
+
+    // The headset goes away before it changed.
+    audio.set_fixture(headset());
+    audio.use_headset_microphone(9);
+    audio.set_fixture(AudioState::default());
+    assert_eq!(audio.awaited_microphone(), None);
+}
+
+#[test]
+fn the_level_is_recorded_until_the_last_who_looks_has_gone() {
+    let audio = AudioService::fixture(AudioState::default());
+    let (launcher, settings) = (audio.want_level(), audio.want_level());
+    drop(launcher);
+    assert_eq!(audio.sent(), [Command::Meter(true)]);
+    drop(settings);
+    assert_eq!(audio.sent(), [Command::Meter(false)]);
+}

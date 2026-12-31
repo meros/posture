@@ -41,6 +41,9 @@ leaves. Each way in states how long it stays:
   disposed. Use it for anything that is built more than once.
 - `subscribe(f)` returns a `Subscription` that ends when it is dropped. Use it when the subscriber is
   not a widget. `.bind(&w)` ties it to one.
+- `Demand::want()` returns a `Wanted`, and what was wanted (a recording of the microphone, a search for
+  devices) goes on until the last one is dropped. Keep it in the widget's state only while the widget is
+  on screen. Never start and stop such a thing directly: another page may want it too.
 - `.forever(f)` and `observe_forever(f)` never end. Use them only for something built once per
   process, such as the OSD or the notification daemon.
 

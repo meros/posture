@@ -92,6 +92,8 @@ Tested together with Poise 0.10.0.
   Input is Keyboard & pointer, Idle & Lock is Lock & sleep, and Quality is Troubleshooting. A search
   finds them by the old names too, and the settings file, the prefixes and the `posture` commands are
   as before. The settings open on the page you had open last.
+- **Sound in the settings**: A page with your speakers, microphones, apps and volume keys. The microphone of a
+  Bluetooth headset is in the list also while the headset plays music, and one press changes it to calls.
 - **Reports**: Crash and problem reports stay on your computer. Their logs do not name your computer,
   your networks or who wrote to you.
 - **Copy as Nix**: Rounds your place to whole degrees, and says when the serial numbers of your screens

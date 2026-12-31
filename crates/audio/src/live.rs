@@ -9,7 +9,7 @@ fn read_the_session() {
     let (atx, arx) = async_channel::unbounded();
 
     let (ltx, _lrx) = async_channel::bounded(2);
-    std::thread::spawn(move || super::run(&atx, &ltx, &cmd_rx, None));
+    std::thread::spawn(move || super::run(&atx, &ltx, &cmd_rx, None, &Default::default()));
     std::thread::spawn(move || {
         let _ = tx.send(arx.recv_blocking());
     });
@@ -62,7 +62,9 @@ fn a_volume_command_reaches_the_server_promptly() {
     wake_rx.set_nonblocking(true).expect("nonblocking");
 
     let (ltx, _lrx) = async_channel::bounded(2);
-    std::thread::spawn(move || super::run(&atx, &ltx, &cmd_rx, Some(&wake_rx)));
+    std::thread::spawn(move || {
+        super::run(&atx, &ltx, &cmd_rx, Some(&wake_rx), &Default::default())
+    });
 
     let first = arx
         .recv_blocking()

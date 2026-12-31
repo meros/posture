@@ -388,7 +388,7 @@ pub fn run(component: &str) {
             // once, and nothing a click in the preview could change on the
             // real sound server or adapter.
             "audio" => {
-                let service = posture_audio::AudioService::fixture(fixtures::audio());
+                let service = posture_audio::AudioService::fixture(posture_audio::made_up());
                 service.set_fixture_level(0.42);
                 let s = Box::leak(Box::new(AudioSection::new(service)));
                 s.expand_for_preview();
@@ -413,7 +413,7 @@ pub fn run(component: &str) {
                 if c == "settings.input" {
                     posture_devices::input::follow();
                 }
-                let s = Box::leak(Box::new(posture_settings::SettingsSection::new(&posture_settings::Services::default())));
+                let s = Box::leak(Box::new(posture_settings::SettingsSection::new(&fixtures::services())));
                 if let Some(tab) = c.strip_prefix("settings.") {
                     s.show(tab);
                 }
@@ -615,83 +615,16 @@ pub fn run(component: &str) {
 
 /// Made-up states for the previews: every row state at once.
 pub(crate) mod fixtures {
-    use posture_audio::{AudioState, Card, Device, DeviceKind, Profile, Stream, VolumeState};
     use posture_devices::bluetooth::{BtState, Op};
     use posture_devices::bluetooth::{blocking as bluez, blocking::Snapshot};
 
-    fn vol(volume: f64, muted: bool) -> VolumeState {
-        VolumeState { volume, muted }
-    }
-
-    fn device(i: u32, name: &str, kind: DeviceKind, detail: &str, default: bool) -> Device {
-        Device {
-            id: format!("fixture.{i}"),
-            index: i,
-            name: name.into(),
-            description: name.into(),
-            bluetooth: false,
-            is_default: default,
-            channels: 2,
-            volume: vol(0.64, false),
-            kind,
-            detail: detail.into(),
-            card: (kind == DeviceKind::Headphones).then_some(7),
-            available: kind != DeviceKind::Hdmi,
-        }
-    }
-
-    fn stream(i: u32, name: &str, icon: &str, volume: f64, muted: bool) -> Stream {
-        Stream {
-            index: i,
-            name: name.into(),
-            channels: 2,
-            volume: vol(volume, muted),
-            recording: false,
-            icon: Some(icon.into()),
-            pid: None,
-            paused: false,
-        }
-    }
-
-    pub fn audio() -> AudioState {
-        let sinks = vec![
-            device(1, "Headphones", DeviceKind::Headphones, "Bluetooth", true),
-            device(2, "Speakers", DeviceKind::Speakers, "Built-in", false),
-            device(3, "HDMI display", DeviceKind::Hdmi, "HDMI", false),
-            device(4, "USB DAC", DeviceKind::Usb, "USB", false),
-        ];
-        let sources = vec![
-            device(11, "Microphone", DeviceKind::Microphone, "Built-in", true),
-            device(12, "Webcam", DeviceKind::Webcam, "USB", false),
-        ];
-        AudioState {
-            sink: Some(vol(0.64, false)),
-            source: Some(vol(0.8, false)),
-            sinks,
-            sources,
-            streams: vec![
-                stream(21, "Spotify", "spotify-client", 0.9, false),
-                stream(22, "Firefox", "firefox", 0.5, true),
-                stream(23, "Slack", "com.slack.Slack", 0.3, false),
-            ],
-            recorders: Vec::new(),
-            cards: vec![Card {
-                index: 7,
-                profiles: vec![
-                    Profile {
-                        name: "a2dp-sink".into(),
-                        description: "High Fidelity Playback (A2DP Sink)".into(),
-                        available: true,
-                    },
-                    Profile {
-                        name: "headset-head-unit".into(),
-                        description: "Headset Head Unit (HSP/HFP)".into(),
-                        available: true,
-                    },
-                ],
-                active: Some("a2dp-sink".into()),
-            }],
-            connected: true,
+    /// What settings show, with nothing of this computer's in it.
+    pub fn services() -> posture_settings::Services {
+        posture_settings::Services {
+            audio: Some(posture_audio::AudioService::fixture(
+                posture_audio::made_up(),
+            )),
+            bluetooth: None,
         }
     }
 

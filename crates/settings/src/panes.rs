@@ -1,6 +1,7 @@
 //! The panes, one module each. No pane uses another.
 
 pub mod alerts;
+pub mod audio;
 pub mod bar;
 pub mod battery;
 pub mod displays;

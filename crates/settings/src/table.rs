@@ -1,4 +1,4 @@
-//! The eleven panes: their names, prefixes and search rows, and how each is built.
+//! The panes: their names, prefixes and search rows, and how each is built.
 
 use std::rc::Rc;
 
@@ -56,7 +56,7 @@ pub(super) struct Pane {
     pub(super) build: fn(&Services) -> Rc<dyn View>,
 }
 
-pub(super) static PANES: [Pane; 11] = [
+pub(super) static PANES: [Pane; 12] = [
     Pane {
         name: "displays",
         title: "Displays",
@@ -66,6 +66,16 @@ pub(super) static PANES: [Pane; 11] = [
         prefixes: &[":monitor", ":output", ":arrange"],
         search: panes::displays::SEARCH,
         build: |_| Rc::new(panes::displays::DisplaysPane::new()),
+    },
+    Pane {
+        name: "audio",
+        title: "Sound",
+        also: &["Audio"],
+        glyph: posture_ui::ui::icons::SPEAKER_HIGH,
+        group: Group::Connections,
+        prefixes: &[":headset", ":speaker"],
+        search: panes::audio::SEARCH,
+        build: |s| Rc::new(panes::audio::SoundPane::new(s.audio.clone())),
     },
     Pane {
         name: "look",

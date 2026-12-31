@@ -1,12 +1,13 @@
-//! The Keyboard & pointer page: the keyboard, the touchpad and the mouse, and what the
-//! volume and brightness keys do.
+//! The Keyboard & pointer page: the keyboard, the touchpad and the mouse, and
+//! how far the brightness keys go.
 //!
-//! Two sections: `input`, which `posture_devices::input` sends to sway by device
-//! type the moment it changes, and `keys`, read per press by the OSD. Every
+//! The section `input`, which `posture_devices::input` sends to sway by device
+//! type the moment it changes, and one field of `keys`, read per press by the
+//! OSD; its others are on the Sound page (`audio.rs`). Every
 //! `input` field is optional, and a row nobody touched stays as the sway
 //! config sets it: the row shows the value the devices report
 //! (`get_inputs`, read when the tab is refreshed), and only an edit makes it
-//! an override. Reset drops both sections, and sway reads its config again
+//! an override. Reset drops the section, and sway reads its config again
 //! to put the dropped `input` values back.
 //!
 //! Devices are listed so per-device rows can come later; today everything
@@ -170,15 +171,10 @@ fn overlay(over: &Input, under: &Input) -> Input {
     }
 }
 
-fn describe_default(keys: &Keys) -> String {
+fn describe_default(system: &Keys) -> String {
     format!(
-        "System default: the sway config's input blocks; {}% key steps{}",
-        keys.volume_step,
-        if keys.volume_boost {
-            ", boost allowed"
-        } else {
-            ""
-        },
+        "System default: the sway config's input blocks; {}% key steps",
+        system.brightness_step
     )
 }
 
@@ -204,9 +200,7 @@ struct State {
     m_speed: gtk4::Scale,
     m_profile: gtk4::DropDown,
     m_natural: gtk4::Switch,
-    volume_step: gtk4::Scale,
     brightness_step: gtk4::Scale,
-    boost: gtk4::Switch,
     devices: gtk4::Box,
     /// The last list sway gave, redrawn when a device is renamed.
     shown: RefCell<Vec<Device>>,
@@ -249,7 +243,7 @@ impl State {
     fn draw(self: &Rc<Self>) {
         let settings = store::current();
         let shown = overlay(&settings.input(), &self.reported.borrow());
-        let keys = settings.keys();
+        let (keys, system) = (settings.keys(), store::system().keys());
 
         self.fill_layouts(&shown.layouts.clone().unwrap_or_default());
         self.switch
@@ -291,15 +285,13 @@ impl State {
         self.m_natural
             .set_active(shown.mouse_natural_scroll.unwrap_or(false));
 
-        self.volume_step.set_value(f64::from(keys.volume_step));
         self.brightness_step
             .set_value(f64::from(keys.brightness_step));
-        self.boost.set_active(keys.volume_boost);
 
         form::set_source(
             &self.status,
-            settings.input.is_some() || settings.keys.is_some(),
-            &describe_default(&keys),
+            settings.input.is_some() || keys.brightness_step != system.brightness_step,
+            &describe_default(&system),
         );
     }
 
@@ -486,7 +478,6 @@ impl InputPane {
         let catalogue = xkb::catalogue();
         let settings = store::current();
         let input = settings.input();
-        let keys = settings.keys();
 
         // ── Keyboard ──
         let keyboard = section_box(
@@ -644,17 +635,7 @@ impl InputPane {
         mouse.append(&row_mn);
 
         // ── Keys ──
-        let keys_group = section_box(
-            "Keys",
-            "The volume and brightness keys: how far a press goes.",
-        );
-        let (row_vol, volume_step) = scale_row(
-            "Volume step",
-            "Percent per press of a volume key.",
-            (1.0, 25.0, 1.0),
-            |v| format!("{v:.0}%"),
-        );
-        keys_group.append(&row_vol);
+        let keys_group = section_box("Brightness keys", "What a press of a brightness key does.");
         let (row_bri, brightness_step) = scale_row(
             "Brightness step",
             "Percent per press of a brightness key.",
@@ -662,12 +643,6 @@ impl InputPane {
             |v| format!("{v:.0}%"),
         );
         keys_group.append(&row_bri);
-        let (row_boost, boost) = switch_row(
-            "Volume past 100%",
-            "Louder than 100 %, up to 150 %. It can sound worse.",
-            keys.volume_boost,
-        );
-        keys_group.append(&row_boost);
 
         // ── Devices ──
         let devices_group = section_box(
@@ -678,7 +653,7 @@ impl InputPane {
         devices_group.append(&devices);
 
         let reset = form::ResetButtons::new(
-            "Put the system's keyboard, touchpad and mouse settings and key steps back.",
+            "Put the system's keyboard, touchpad, mouse and brightness keys back.",
         );
         let (footer, status) = form::reset_footer(
             &reset,
@@ -708,9 +683,7 @@ impl InputPane {
             m_speed: m_speed.clone(),
             m_profile: m_profile.clone(),
             m_natural: m_natural.clone(),
-            volume_step: volume_step.clone(),
             brightness_step: brightness_step.clone(),
-            boost: boost.clone(),
             devices,
             shown: RefCell::default(),
             reported: RefCell::new(Input::default()),
@@ -842,23 +815,9 @@ impl InputPane {
         }
         {
             let state = state.clone();
-            volume_step.connect_value_changed(move |s| {
-                let step = s.value().round() as u8;
-                state.edit_keys(|k| k.volume_step = step);
-            });
-        }
-        {
-            let state = state.clone();
             brightness_step.connect_value_changed(move |s| {
                 let step = s.value().round() as u8;
                 state.edit_keys(|k| k.brightness_step = step);
-            });
-        }
-        {
-            let state = state.clone();
-            boost.connect_active_notify(move |s| {
-                let on = s.is_active();
-                state.edit_keys(|k| k.volume_boost = on);
             });
         }
         {
@@ -867,7 +826,8 @@ impl InputPane {
             reset.connect(
                 move || {
                     store::reset::<Input>();
-                    store::reset::<Keys>();
+                    let step = store::system().keys().brightness_step;
+                    store::edit(|k: &mut Keys| k.brightness_step = step);
                     state.sync();
                     // The reload the reset causes changes what the devices
                     // say.
@@ -1053,26 +1013,12 @@ pub const SEARCH: &[Entry] = &[
     )
     .keys(&["input.mouse_natural_scroll"]),
     row(
-        "Keys",
-        "Volume step",
-        "Percent per volume key press",
-        &["volume", "increment", "sound"],
-    )
-    .keys(&["keys.volume_step"]),
-    row(
-        "Keys",
+        "Brightness keys",
         "Brightness step",
         "Percent per brightness key press",
         &["brightness", "backlight", "increment"],
     )
     .keys(&["keys.brightness_step"]),
-    row(
-        "Keys",
-        "Volume past 100%",
-        "Let the volume go to 150%",
-        &["boost", "overamplification", "loud", "louder", "amplify"],
-    )
-    .keys(&["keys.volume_boost"]),
     row(
         "Devices",
         "",
