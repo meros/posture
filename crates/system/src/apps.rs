@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+pub mod defaults;
 pub mod entries;
 
 use entries::{Entry, Session};
@@ -55,6 +56,11 @@ impl Apps {
     /// The apps that menus show, by name.
     pub fn shown(&self) -> &[Entry] {
         &self.entries[..self.shown]
+    }
+
+    /// Every app, also those that menus do not show.
+    pub fn all(&self) -> &[Entry] {
+        &self.entries
     }
 
     /// The app a window is of, by its `app_id` or its X11 class: the one with

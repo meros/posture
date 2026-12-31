@@ -74,6 +74,9 @@ fn every_block_is_freed_with_its_last_handle() {
         assert_freed("window_mark", button);
         assert_freed("window_tile", window_tile());
         assert_freed("dropdown", dropdown(&["a", "b"]));
+        let apps = dropdown::Icons::default();
+        apps.set(vec![("A".into(), Some("a".into())), ("None".into(), None)]);
+        assert_freed("dropdown with icons", apps.root);
         assert_freed("switch", switch());
         assert_freed("reset_button", reset_button("Name", "Put it back"));
         let (Row { root, .. }, _) = switch_row("Title", "Sub");

@@ -6179,6 +6179,10 @@ rec {
             packageId = "posture-screenshot";
           }
           {
+            name = "posture-system";
+            packageId = "posture-system";
+          }
+          {
             name = "posture-tokens";
             packageId = "posture-tokens";
           }
@@ -6255,6 +6259,10 @@ rec {
           {
             name = "posture-notifyd";
             packageId = "posture-notifyd";
+          }
+          {
+            name = "posture-system";
+            packageId = "posture-system";
           }
           {
             name = "posture-tokens";

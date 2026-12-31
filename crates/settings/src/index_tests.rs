@@ -73,6 +73,13 @@ fn synonyms_find_their_row() {
         ("openvpn", "Network › VPN"),
         ("add vpn", "Network › VPN"),
         ("accent colour", "Appearance › Accent"),
+        ("default browser", "Apps › Default apps › Web"),
+        ("browser", "Apps › Default apps › Web"),
+        ("open with", "Apps › Default apps"),
+        ("default apps", "Apps › Default apps"),
+        ("pdf", "Apps › Default apps › PDF"),
+        ("terminal", "Apps › Default apps › Terminal"),
+        ("file manager", "Apps › Default apps › Folders"),
         // Words people type that named nothing before.
         ("font", "Displays › Display › Scale"),
         ("font size", "Displays › Display › Scale"),
@@ -126,18 +133,20 @@ fn a_terminals_colours_are_found_and_called_so() {
     }
 }
 
-/// "reset" and "default" name no row: every pane has one. The empty
-/// search says where it is instead of "try another word".
+/// "reset" names no row: every pane has one. The empty search says where it is
+/// instead of "try another word". "default" is the start of "default browser".
 #[test]
 fn reset_finds_no_row_but_says_where_it_is() {
     super::install_search();
-    assert!(search::find("reset").is_empty() && search::find("default").is_empty());
+    assert!(search::find("reset").is_empty() && search::find("defaults").is_empty());
+    let default = search::find("default");
+    assert!(default.iter().all(|h| h.path.starts_with("Apps › Default")));
     assert_eq!(
         search::no_match_hint("Reset"),
         "Every pane has Reset to system at its foot"
     );
     assert_eq!(
-        search::no_match_hint("default"),
+        search::no_match_hint("defaults"),
         "Every pane has Reset to system at its foot"
     );
     assert_eq!(search::no_match_hint("zzzq"), "Try another word");

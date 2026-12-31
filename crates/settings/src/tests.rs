@@ -174,6 +174,7 @@ fn the_pages_are_in_the_order_people_look_for_them() {
         "Look / Glass (glass)",
         "Desktop / Bar (bar)",
         "Desktop / Launcher (launcher)",
+        "Desktop / Apps (apps)",
         "Desktop / Notifications (alerts)",
         "Desktop / Keyboard & pointer (input)",
         "This computer / Lock & sleep (idle)",

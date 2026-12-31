@@ -57,7 +57,7 @@ pub(super) struct Pane {
     pub(super) build: fn(&Services) -> Rc<dyn View>,
 }
 
-pub(super) static PANES: [Pane; 14] = [
+pub(super) static PANES: [Pane; 15] = [
     Pane {
         name: "displays",
         title: "Displays",
@@ -139,6 +139,16 @@ pub(super) static PANES: [Pane; 14] = [
         prefixes: &[":launch", ":search"],
         search: panes::launcher::SEARCH,
         build: |_| Rc::new(panes::launcher::LauncherPane::new()),
+    },
+    Pane {
+        name: "apps",
+        title: "Apps",
+        also: &[],
+        glyph: "󰀻",
+        group: Group::Desktop,
+        prefixes: &[":apps", ":default", ":browser"],
+        search: panes::apps::SEARCH,
+        build: |_| Rc::new(panes::apps::AppsPane::new()),
     },
     Pane {
         name: "alerts",
@@ -241,6 +251,7 @@ impl Pane {
 
     pub(super) fn search(&self, host: Host) -> &'static [posture_settings_kit::search::Entry] {
         match self.name {
+            "apps" => panes::apps::search(host),
             "bar" => panes::bar::search(host),
             "idle" => panes::idle::search(host),
             "look" => panes::look::search(host),

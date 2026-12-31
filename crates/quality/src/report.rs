@@ -21,6 +21,7 @@ use gtk4::prelude::*;
 use posture_notifyd::store::{StoreRef, store_add};
 use posture_notifyd::{Notification, Urgency};
 use posture_screenshot::capture::Image;
+use posture_system::apps::defaults;
 use posture_ui::shell::{Namespace, Surface};
 use posture_ui::{
     ui,
@@ -78,20 +79,16 @@ pub fn install(store: &StoreRef) {
             if key != "open-report" {
                 return;
             }
-            if let Some(dir) = FOLDERS.with(|f| f.borrow().get(&id).cloned())
-                && let Err(e) = open(&dir)
-            {
-                log::warn!("report: {e}");
+            if let Some(dir) = FOLDERS.with(|f| f.borrow().get(&id).cloned()) {
+                open(&dir, |_| {});
             }
         })
         .forever();
 }
 
-/// Show a report's folder in the file manager.
-pub fn open(dir: &Path) -> Result<(), String> {
-    let uri = gtk4::gio::File::for_path(dir).uri();
-    gtk4::gio::AppInfo::launch_default_for_uri(&uri, None::<&gtk4::gio::AppLaunchContext>)
-        .map_err(|e| format!("Could not open {}: {e}", dir.display()))
+/// Show a report's folder in the file manager. `failed` hears why it did not.
+pub fn open(dir: &Path, failed: impl FnOnce(&str) + 'static) {
+    defaults::open(defaults::Kind::Folders, &dir.to_string_lossy(), failed);
 }
 
 /// Capture, then the card.

@@ -38,7 +38,8 @@ pub(super) use ask::version_json;
 pub use ask::{config_from, config_text, inputs_json, tree_json};
 pub use bindings::watch_panel_bindings;
 pub use command::{
-    OrderedQueue, run_command, run_command_blocking, run_command_then, run_commands, sway_refuses,
+    OrderedQueue, exec_line, run_command, run_command_blocking, run_command_then, run_commands,
+    sh_quote, sway_refuses,
 };
 pub(super) use connect::connect_stream;
 pub use connect::{compositor_var, connect, live_socket};

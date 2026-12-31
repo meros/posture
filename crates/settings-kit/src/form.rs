@@ -154,6 +154,30 @@ pub fn subtitle(row: &gtk4::Box, text: &str) {
     column.append(&line);
 }
 
+/// The line under a row's name ([`subtitle`]) for a row that has one only at
+/// times: hidden until [`set_subtitle`] gives it words.
+pub fn subtitle_later(row: &gtk4::Box) -> gtk4::Label {
+    subtitle(row, "");
+    let line = row
+        .first_child()
+        .and_then(|column| column.last_child())
+        .and_downcast::<gtk4::Label>()
+        .unwrap_or_default();
+    set_subtitle(row, &line, None);
+    line
+}
+
+/// Show `text` on `line`, or no line.
+pub fn set_subtitle(row: &gtk4::Box, line: &gtk4::Label, text: Option<&str>) {
+    line.set_text(text.unwrap_or_default());
+    line.set_visible(text.is_some());
+    if text.is_some() {
+        row.add_css_class("settings-row-two-line");
+    } else {
+        row.remove_css_class("settings-row-two-line");
+    }
+}
+
 /// Put `mark` on the line of a row's `name`, right after it. The name keeps
 /// its x and the row its height and its control, with the mark shown or
 /// not: the two stand in a box that takes the name's place, and its gutter
