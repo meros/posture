@@ -97,6 +97,10 @@
             inherit pkgs;
             inherit (posturePkg) devices;
           };
+          password-test = import ./nix/password-test.nix {
+            inherit pkgs;
+            module = self.nixosModules.default;
+          };
           # Their scripts alone, in a minute: nix build -L .#test-scripts
           test-scripts = import ./nix/test-scripts.nix {
             inherit pkgs;
@@ -107,6 +111,7 @@
                 autostart-test
                 wifi-test
                 vpn-test
+                password-test
                 ;
               pair-test = import ./nix/pair-test.nix {
                 inherit pkgs;

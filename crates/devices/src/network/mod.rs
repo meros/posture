@@ -9,6 +9,7 @@
 use crate::DeviceKey;
 use posture_base_core::dbus;
 
+pub mod agent;
 pub mod blocked;
 pub mod company;
 pub mod fixture;

@@ -3,13 +3,14 @@
 //! connection is made of.
 //!
 //! The controls are `posture_widgets::network::NetworkControls`, a second
-//! time. NetworkManager keeps everything set here, so the page has no Reset:
-//! nothing of it is in the settings file.
+//! time. NetworkManager keeps what is set there, so the page has no Reset. The
+//! one switch in the settings file is who asks for passwords.
 
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use posture_devices::network::service::NetworkService;
+use posture_model::store::{self, Network};
 use posture_settings_kit::search::{Entry, row};
 use posture_settings_kit::{away, form};
 use posture_widgets::Place;
@@ -51,8 +52,39 @@ impl NetworkPane {
                 ));
             }
         }
+        let passwords = passwords();
+        root.append(&passwords);
         NetworkPane { root, controls }
     }
+}
+
+const ASKS: form::Toggle<Network> = form::Toggle {
+    label: "Ask when a network or a VPN needs a password",
+    hint: "Turn it off to have another program ask. Posture leaves it to nm-applet, GNOME and Plasma by itself.",
+    line: None,
+    get: |n| n.ask_passwords,
+    set: |n, on| n.ask_passwords = on,
+};
+
+/// The switch of the agent (`posture polkit-agent`).
+fn passwords() -> gtk4::Box {
+    let group = form::section_box("Passwords", "");
+    let (row, switch) = ASKS.row(&store::current().network());
+    group.append(&row);
+    switch.connect_active_notify(|s| {
+        let on = s.is_active();
+        if store::current().network().ask_passwords != on {
+            store::edit::<Network>(|n| (ASKS.set)(n, on));
+        }
+    });
+    store::watch_section(
+        &switch,
+        |s| s.network(),
+        |switch, n| {
+            switch.set_active(n.ask_passwords);
+        },
+    );
+    group
 }
 
 /// Ask for a VPN's file.
@@ -167,4 +199,19 @@ pub const SEARCH: &[Entry] = &[
             "connection editor",
         ],
     ),
+    row(
+        "Passwords",
+        "Ask when a network or a VPN needs a password",
+        "Posture's own card, or another program's",
+        &[
+            "nm-applet",
+            "secret agent",
+            "vpn password",
+            "wifi password",
+            "ask for password",
+            "keyring",
+        ],
+    )
+    .keys(&["network.ask_passwords"])
+    .toggle("network.ask_passwords"),
 ];

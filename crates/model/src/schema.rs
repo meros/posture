@@ -28,6 +28,7 @@ mod look;
 mod messages;
 mod modules;
 mod names;
+mod network;
 mod night;
 mod pins;
 mod startup;
@@ -46,6 +47,7 @@ pub use look::*;
 pub use messages::*;
 pub use modules::*;
 pub use names::*;
+pub use network::*;
 pub use night::*;
 pub use pins::*;
 pub use startup::*;
@@ -173,12 +175,14 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub startup: Option<Startup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<Network>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub devices: Option<Devices>,
 }
 
 impl Settings {
     /// The section names, in the order the file and the pane list them.
-    pub const SECTIONS: [&'static str; 20] = [
+    pub const SECTIONS: [&'static str; 21] = [
         "wallpaper",
         "look",
         "idle",
@@ -198,13 +202,14 @@ impl Settings {
         "displays",
         "input",
         "startup",
+        "network",
         "devices",
     ];
 
     /// The sections with a system layer, which is every one but the
     /// wallpaper (its system default is the sway config's `bg` line) and the
     /// device names (a person's own).
-    pub const NIX_SECTIONS: [&'static str; 18] = [
+    pub const NIX_SECTIONS: [&'static str; 19] = [
         "look",
         "idle",
         "bar",
@@ -223,6 +228,7 @@ impl Settings {
         "displays",
         "input",
         "startup",
+        "network",
     ];
 
     /// The section in force: the user's, else the system's, else the
@@ -303,6 +309,9 @@ impl Settings {
     pub fn startup(&self) -> Startup {
         self.startup.or(system().startup).unwrap_or_default()
     }
+    pub fn network(&self) -> Network {
+        self.network.or(system().network).unwrap_or_default()
+    }
     /// User layer only, like the wallpaper.
     pub fn devices(&self) -> Devices {
         self.devices.clone().unwrap_or_default()
@@ -336,6 +345,7 @@ impl Settings {
             displays: Some(self.displays()),
             input: Some(self.input()),
             startup: Some(self.startup()),
+            network: Some(self.network()),
             devices: self.devices.clone(),
         }
     }
@@ -372,6 +382,7 @@ impl Settings {
             displays: Some(Displays::default()),
             input: Some(Input::default()),
             startup: Some(Startup::default()),
+            network: Some(Network::default()),
             devices: Some(Devices::default()),
         }
     }
@@ -586,6 +597,7 @@ section!(BatterySaver, battery_saver, battery_saver);
 section!(Displays, displays, displays);
 section!(Input, input, input);
 section!(Startup, startup, startup);
+section!(Network, network, network);
 section!(Devices, devices, devices);
 
 /// Every `section` or `section.field` in `value` that the structs do not

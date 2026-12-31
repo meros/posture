@@ -13,6 +13,7 @@ use futures_util::{FutureExt, StreamExt};
 use zbus::blocking::Connection;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
+use super::agent::{self, OwnJoin};
 use super::company::{Company, is_company};
 use super::snapshot::{Settings, owned, stored_wifi, update};
 use super::{NmResult, model, nm};
@@ -30,6 +31,8 @@ const WIRELESS: &str = "802-11-wireless";
 const SECURITY: &str = "802-11-wireless-security";
 /// `NM_SETTINGS_UPDATE2_FLAG_TO_DISK`.
 const TO_DISK: u32 = 0x1;
+/// `NM_DEVICE_STATE_NEED_AUTH`: somebody is asked for a password.
+const DEVICE_ASKS: u32 = 60;
 /// `NM_DEVICE_STATE_FAILED`.
 const DEVICE_FAILED: u32 = 120;
 /// `NM_DEVICE_STATE_REASON_NO_SECRETS` and `..._SUPPLICANT_DISCONNECT`.
@@ -172,6 +175,7 @@ fn join_on(
             if hide {
                 update(conn, &st.path, &st.settings)?;
             }
+            let _own = answers_for(conn, &st.settings);
             return nm::activate(conn, &st.path, stop);
         }
         let mut settings = copy_of(&st.settings)?;
@@ -189,6 +193,12 @@ fn join_on(
     .map_err(|e| said_to_a_typed_password(e, password))
 }
 
+/// The form that joins a saved network says itself that the password is wrong.
+/// A password that is asked for each time has the card (`posture polkit-agent`).
+pub(super) fn answers_for<'a>(conn: &'a Connection, settings: &Settings) -> Option<OwnJoin<'a>> {
+    (!agent::asked_each_time(settings)).then(|| OwnJoin::of(conn, settings))
+}
+
 /// Join a network that is not saved, and save it once it is up.
 fn add(conn: &Connection, settings: &Settings, stop: &AtomicBool) -> Result<(), String> {
     let device = nm::devices(conn)
@@ -200,6 +210,7 @@ fn add(conn: &Connection, settings: &Settings, stop: &AtomicBool) -> Result<(), 
     let root = ObjectPath::try_from("/").map_err(|e| e.to_string())?;
     let options = HashMap::from([("persist", Value::from("volatile"))]);
 
+    let _own = OwnJoin::of(conn, settings);
     let states = DeviceStates::of(conn, &device)?;
     if stop.load(Ordering::Relaxed) {
         return Err(GIVEN_UP.into());
@@ -298,7 +309,7 @@ fn said_to_a_typed_password(error: String, password: &str) -> String {
 /// The states a device goes through, from the moment this is made. A failed
 /// device is back at rest at once, with its reason gone, so the reason has
 /// to come from the signal.
-pub(super) struct DeviceStates(Option<zbus::MessageStream>);
+pub(super) struct DeviceStates(Option<zbus::MessageStream>, String);
 
 /// A stream ends its subscription as it goes, for which it needs zbus's
 /// runtime around it.
@@ -323,7 +334,7 @@ impl DeviceStates {
             conn.inner(),
             Some(64),
         ))
-        .map(|s| DeviceStates(Some(s)))
+        .map(|s| DeviceStates(Some(s), device.to_string()))
         .map_err(|e| e.to_string())
     }
 
@@ -351,7 +362,7 @@ pub(super) fn until_up(
     mut states: DeviceStates,
     stop: &AtomicBool,
 ) -> Result<(), String> {
-    let deadline = Instant::now() + PATIENCE;
+    let mut deadline = Instant::now() + PATIENCE;
     let mut why = None;
     while Instant::now() < deadline {
         let state = nm::prop::<u32>(conn, active, nm::IFACE_ACTIVE, "State");
@@ -369,6 +380,10 @@ pub(super) fn until_up(
             // It may have come up or ended by itself since.
             let _ = nm::deactivate(conn, active);
             return Err(GIVEN_UP.into());
+        }
+        // NetworkManager waits two minutes for an answer, and then ends it.
+        if nm::prop::<u32>(conn, &states.1, nm::IFACE_DEVICE, "State") == Some(DEVICE_ASKS) {
+            deadline = Instant::now() + PATIENCE;
         }
         std::thread::sleep(LOOK_EVERY);
     }

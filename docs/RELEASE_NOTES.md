@@ -101,6 +101,8 @@ Tested together with Poise 0.10.0.
   Bluetooth headset is in the list also while the headset plays music, and one press changes it to calls.
 - **Bluetooth in the settings**: A page to pair, rename and forget devices, and to say which ones connect by
   themselves. When Bluetooth cannot be used it says why, with a button for what can be done.
+- **Passwords for networks and VPNs**: When one needs a password, Posture asks on a card. With `nm-applet`
+  running it does not. To turn it off: `network.ask_passwords`.
 - **Network in the settings**: Saved networks, cables and adapters moved there from the launcher's Wi-Fi
   page, beside each connection's addresses and DNS servers to copy. The page follows NetworkManager when
   it stops and starts, and the Wi-Fi in use stays in view beside a cable.

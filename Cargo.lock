@@ -1773,6 +1773,7 @@ dependencies = [
  "libc",
  "log",
  "posture-base-core",
+ "posture-devices",
  "posture-model",
  "posture-tokens",
  "posture-ui",

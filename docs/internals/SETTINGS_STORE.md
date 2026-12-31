@@ -96,6 +96,7 @@ failing, so read what a worker needs before you start it.
 | `input` | `crates/devices` | See [below](#input) |
 | `displays` | `crates/displays` | See [below](#display-profiles) |
 | `elevate` | `posture polkit-agent` | Its own process. It follows the file and reads the section for every request |
+| `network` | `posture polkit-agent` | It follows the file, and registers with NetworkManager or takes that back |
 | `idle` | `posture idle` | See [below](#idle) |
 | `startup` | `system::autostart` | Read once in a session, by its first shell. A change counts from the next login |
 

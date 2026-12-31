@@ -430,7 +430,7 @@ fn left_out(kind: Kind, text: &str) -> (Vec<String>, Vec<String>) {
 
 /// `text` without what could draw something else than it is, and no longer
 /// than `most`.
-fn clean(text: &str, most: usize) -> String {
+pub(super) fn clean(text: &str, most: usize) -> String {
     let fine = |c: &char| {
         !c.is_control()
             && !matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{2028}' | '\u{2029}' | '\u{e0000}'..='\u{e007f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
