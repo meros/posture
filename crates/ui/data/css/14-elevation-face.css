@@ -33,18 +33,14 @@
 /* Fixed width, shared by the lock screen's indicator and the elevate cue.
    The wording changes as the check proceeds -- "Looking for you", "Hold
    still", "Didn't recognise you" -- and a pill sized to its own text would
-   grow and shrink around a ring the user is watching. One box, one place,
+   grow and shrink around a face the user is watching. One box, one place,
    the words change inside it.
 
-   Exactly the width of the lock card's rows below it: the 360 card less its
-   two --space-6 paddings and its 1px border each side is a 310px content
-   column, and this pill's padding (2 x --space-4) and border (2 x 1) come
-   off that. */
+   The padding is the bar's inset less the border, on the face's three sides:
+   the pill is then a capsule of the bar's height, and the face stands as far
+   from its edge at the top and the bottom as at the round end. */
 .face-pill {
-    /* Compact, jewel-like capsule pinned close under the camera bezel:
-       fixed width keeps every wording ("Looking for you", "Didn't recognise
-       you") in one tightly tailored box without crowding the eyebrow date. */
-    padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-4) var(--space-2) var(--space-2);
     min-width: 204px;
     margin-top: var(--space-5);
 }

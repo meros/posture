@@ -8,7 +8,7 @@
 //! lock screen uses.
 //!
 //! Reusing that surface rather than inventing a second one is the point. A
-//! user who has learned that the ring by the camera means "hold still" has
+//! user who has learned that the face by the camera means "hold still" has
 //! learned it once, and it means the same thing whether they are unlocking
 //! the session or authorising `sudo`.
 //!
@@ -37,7 +37,7 @@ pub struct Cue {
     /// replay it. See `.ui-face-enter` in crates/ui/data/css/components/face.css.
     strip: gtk4::Box,
     pill: gtk4::Box,
-    ring: gtk4::Box,
+    mark: posture_ui::ui::FaceMark,
     label: gtk4::Label,
 }
 
@@ -76,9 +76,9 @@ impl Cue {
         let posture_ui::ui::FacePill {
             wrap: strip,
             pill,
-            ring,
+            mark,
             label,
-        } = posture_ui::ui::face_pill(38);
+        } = posture_ui::ui::face_pill();
         pill.add_css_class("face-pill");
 
         // The wrapper is a fixed strip. Height is the pill's offset plus its
@@ -93,7 +93,7 @@ impl Cue {
             surface,
             strip,
             pill,
-            ring,
+            mark,
             label,
         }
     }
@@ -115,7 +115,7 @@ impl Cue {
             self.surface.window().set_visible(false);
             return;
         }
-        posture_ui::ui::set_face_state(&self.ring, Some(&self.pill), state);
+        posture_ui::ui::set_face_state(&self.mark, Some(&self.pill), state);
         self.label.set_label(text);
         if self.surface.window().is_visible() {
             // Already up: this is a state change, not an arrival. Touching the

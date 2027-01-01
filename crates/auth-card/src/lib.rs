@@ -121,7 +121,7 @@ struct Surface {
     /// the face on-axis to the lens, which is worth real match accuracy on a
     /// sensor with no depth channel.
     face_pill: gtk4::Box,
-    face_ring: gtk4::Box,
+    face_mark: ui::FaceMark,
     face_label: gtk4::Label,
     /// Two reserved lines that are never empty. The resting sentence is the
     /// floor; errors, the Caps Lock edge and fingerprint hints take the line
@@ -400,13 +400,13 @@ impl SurfaceSet {
         overlay.add_overlay(&commit_pixel);
 
         // Face unlock indicator, pinned top-centre under the camera.
-        // Built like the fingerprint pill and for the same reason: the ring
+        // Built like the fingerprint pill and for the same reason: the face
         // is what the eye tracks, so it is pinned to the left edge and the
         // wording changes underneath a shape that does not. `.face-pill`
         // carries a fixed width in the stylesheet, shared with the elevate
         // cue, so "Looking for you" and "Didn't recognise you" occupy exactly
-        // the same box. The face in the ring (`ui::face_ring`) glances while
-        // looking, stills when found, smiles on a match and frowns on a miss.
+        // the same box. The face (`ui::FaceMark`) glances while looking,
+        // stills when found, smiles on a match and frowns on a miss.
         //
         // The entrance rides on the wrapper rather than on the pill.
         // `animation` is a single property, so an entrance on the pill would
@@ -420,9 +420,9 @@ impl SurfaceSet {
         let ui::FacePill {
             wrap: face_wrap,
             pill: face_pill,
-            ring: face_ring,
+            mark: face_mark,
             label: face_label,
-        } = ui::face_pill(32);
+        } = ui::face_pill();
         face_pill.add_css_class("face-pill");
         face_pill.set_visible(false);
 
@@ -534,7 +534,7 @@ impl SurfaceSet {
             entry,
             field,
             face_pill,
-            face_ring,
+            face_mark,
             face_label,
             caption,
             clock,
@@ -930,7 +930,7 @@ impl SurfaceSet {
                 });
             }
             s.face_label.set_label(label);
-            ui::set_face_state(&s.face_ring, Some(&s.face_pill), state);
+            ui::set_face_state(&s.face_mark, Some(&s.face_pill), state);
         }
     }
 

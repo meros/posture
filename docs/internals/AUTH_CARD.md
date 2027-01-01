@@ -212,9 +212,13 @@ What the camera sees is reported in a pill at the top centre of the built-in scr
 on the lock screen and for `sudo` alike. It is always in the same place, so
 looking at it turns the face towards the camera, which has no depth sensor.
 
-The pill has one fixed width, so its words change inside a still shape. The face in it glances while
-the camera looks, closes its eyes when there is too little light, holds still when a face is found,
-smiles on a match and frowns on a miss.
+The pill has one fixed width, so its words change inside a still shape. The face in it is one line and
+two eyes (`crates/ui/src/ui/face_mark.rs`). While the camera looks, a short arc of the head runs from
+side to side with the eyes. It closes into a ring when a face is found, and on a match the same line
+crawls in and becomes the smile, which has landed when the lock opens. The eyes close when there is too
+little light, and a miss is a frown while the eyes shake. The line lies on a track and only its ends
+move along it (`face_line.rs`); the eyes are free. Each state has its own shape, so it reads without
+its colour and with motion turned off. `dev/render.sh --mode preview:face --res 300x330` draws all five.
 
 ## Two GTK traps
 
