@@ -57,6 +57,7 @@ screenshot|screenshot|1200x800|
 lock|preview:lock|1280x800|
 lock-error|preview:lock|1280x800|POSTURE_PREVIEW_LOCK_STATE=error
 lock-face|preview:lock|1280x800|POSTURE_PREVIEW_LOCK_STATE=face
+face|preview:face|300x330|POSTURE_ANIM_SCALE=100
 polkit|preview:polkit|1280x800|
 polkit-error|preview:polkit|1280x800|POSTURE_PREVIEW_POLKIT_STATE=fp,prompt,error
 tiles|preview:tiles|1200x1000|

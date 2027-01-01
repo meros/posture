@@ -475,7 +475,7 @@ API has three shapes:
 | `progress` | `progress(fraction)` | `progress::adopt`, `set_progress_status` |
 | `bar` | `segmented`, `bar_divider`, `dot`, `mark`, `window_mark(&face)`, `window_tile`, `rail` | `segment::adopt`, `hazard::adopt`, `mark::adopt`, `meter::adopt`, `WindowMark::set(on_screen, Corner)`, `set_category`, `set_selection` |
 | `media` | `thumb`, `icon_well`, `pick_thumb`, `swatch` | `thumb::adopt`, `choice_grid::adopt`, `placeholder::adopt`, `lifted::adopt` |
-| `face`, `avatar` | `face_pill(size)`, `avatar(..)` | `set_face_state`, `set_avatar_active` |
+| `face`, `avatar` | `face_pill()`, `avatar(..)` | `set_face_state`, `set_avatar_active` |
 | `motion` | `revealer(transition, motion)`, `page_stack(transition, motion)` | `set_breathing`, `shake`, `highlight` |
 | `helm` | the cards of the panel's phases | |
 

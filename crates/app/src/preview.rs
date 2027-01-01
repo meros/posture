@@ -218,6 +218,38 @@ pub fn run(component: &str) {
             return;
         }
 
+        // The face indicator in every state at once, on the lock's glass.
+        if component == "face" {
+            use posture_ui::ui::{self, FaceState};
+            posture_ui::theme::reload();
+            posture_ui::glass::apply_saved();
+            let surface =
+                posture_ui::shell::Surface::builder(app, posture_ui::shell::Namespace::SessionLock)
+                    .fill()
+                    .no_card()
+                    .build();
+            let sheet = ui::vbox(0);
+            sheet.set_halign(gtk4::Align::Center);
+            sheet.set_valign(gtk4::Align::Start);
+            for (state, words) in [
+                (FaceState::Looking, "Looking for you"),
+                (FaceState::Found, "Hold still"),
+                (FaceState::Dark, "Too dark to see you"),
+                (FaceState::Ok, "Recognised you"),
+                (FaceState::Fail, "Didn't recognise you"),
+            ] {
+                let face = ui::face_pill();
+                face.pill.add_css_class("face-pill");
+                face.label.set_label(words);
+                ui::set_face_state(&face.mark, Some(&face.pill), Some(state));
+                sheet.append(&face.wrap);
+            }
+            surface.root().append(&sheet);
+            surface.window().present();
+            std::mem::forget(surface);
+            return;
+        }
+
         // Polkit dialog: present the real layer-shell dialog (works under the
         // nested-sway harness) with a fake request. Both auth affordances are
         // shown so one screenshot covers fingerprint pill + password entry.

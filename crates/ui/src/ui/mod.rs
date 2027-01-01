@@ -36,6 +36,8 @@ mod class;
 pub mod escape;
 mod expander;
 mod face;
+mod face_line;
+mod face_mark;
 mod field;
 mod helm;
 pub mod icons;
@@ -73,6 +75,7 @@ pub use chip::{
 };
 pub use expander::{Disclosure, Section, disclosure, section};
 pub use face::{FacePill, FaceState, face_pill, set_face_enter, set_face_state};
+pub use face_mark::FaceMark;
 pub use field::{
     AuthInput, FieldSize, FieldState, auth_input, dropdown, entry, field, set_field_state,
     text_area,

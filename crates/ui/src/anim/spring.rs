@@ -85,6 +85,14 @@ impl Spring {
         }
     }
 
+    /// Push it: `velocity` a second more, and the way back is the spring's.
+    /// The start of a hop or a shake, which has nowhere to go.
+    pub fn kick(&mut self, velocity: f64) {
+        if velocity.is_finite() {
+            self.velocity += velocity;
+        }
+    }
+
     /// Jump straight to `value` at rest (cancels velocity).
     pub fn snap(&mut self, value: f64) {
         if value.is_finite() {

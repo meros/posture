@@ -57,8 +57,8 @@ use posture_ui::auth_field::Tone;
 
 /// How long a matched face stays on screen before the session unlocks.
 ///
-/// The length of the animation rather than picked: the verdict (the ring's
-/// punch, the smile and the pill's glow, `.ui-face-ring.ok` in
+/// The length of the animation rather than picked: the verdict (the hop and
+/// the smile in crates/ui/src/ui/face_mark.rs, and the pill's glow in
 /// components/face.css) is one `--motion-enter`, the same token, so holding
 /// for it is the whole gesture as far as the eye is concerned. The face
 /// channel is already polled every 200 ms, so this is under two ticks and is

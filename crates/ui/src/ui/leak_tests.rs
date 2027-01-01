@@ -147,7 +147,7 @@ fn the_other_blocks_are_freed_too() {
         };
         assert_freed("level", root);
         let root = {
-            let FacePill { wrap, .. } = face_pill(24);
+            let FacePill { wrap, .. } = face_pill();
             wrap
         };
         assert_freed("face_pill", root);
