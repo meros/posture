@@ -1,7 +1,7 @@
 # Face protocol, version 2
 
-> **Draft.** Nothing speaks this yet, and it can still change in any way. What Posture speaks today is
-> [version 1](FACE.md). The plan is in [#345](https://github.com/meros/posture/issues/345).
+> **Not in use yet.** Nothing speaks this, and it can still change until something does. What Posture speaks
+> today is [version 1](FACE.md). The plan is in [#345](https://github.com/meros/posture/issues/345).
 
 Between a **service** that knows faces and a **client** that wants to know whether somebody is there: a lock
 screen, a login screen, a PAM module, a settings page. The service owns the camera, the saved faces, the
@@ -84,6 +84,7 @@ refuses method calls that no policy allows.
 
 **Time limits.** D-Bus libraries often give up on a call after 25 seconds. A client must set a limit of its
 own for `Verify`, `Detect` and `AddLook`: the try's `timeoutMs` plus 5 seconds, and 20 more for `approve`.
+Where polkit can show a dialog first, 125 seconds more, also for `RemoveLooks` and `ResetLockout`.
 When it runs out the client calls `Cancel`, and the try is a no, whatever comes later (C6).
 
 **What the other side does not know does no harm.** Unknown keys in an `a{sv}`, unknown feedback and unknown
@@ -100,7 +101,7 @@ a wrong type counts as missing. Codes are written like `noMatch`, to agree with
 | `Verify` with `unlock` or `app`, `Detect` | In an active local session | No | No |
 | `Verify` with `login` or `approve` | No | No | Yes |
 | `GetStatus`, `ListLooks` | Yes | No | Yes |
-| `AddLook`, `RemoveLooks`, `ResetLockout` | No | No | Yes |
+| `AddLook`, `RemoveLooks`, `ResetLockout` | In an active local session, after [the dialog for administrators](#looks-adding-listing-removing) | No | Yes |
 | `RegisterApprover`, `Decline` | In an active local session | No | No |
 
 - "An active local session" is what logind says: the user's session is on a seat, in front, and not remote
@@ -109,8 +110,8 @@ a wrong type counts as missing. Codes are written like `noMatch`, to agree with
 - The answer to somebody who may not ask must be the same whether that user exists, has a face here or not
   (S5).
 - uid 0, system accounts and uids without an account must be refused as `uid`, whoever asks (S6).
-- Root that asks for a user is a small part of the system that runs as root, such as a PAM module. There is
-  no way through polkit: [why](#left-out-and-why).
+- Root that asks for a user is a small part of the system that runs as root, such as a PAM module.
+  For another user's name there is no way through polkit: nobody needs one.
 
 ## Errors
 
@@ -119,7 +120,7 @@ can happen in the world is an *outcome* and not an error.
 
 | `se.meros.Face2.Error.…` | When |
 |---|---|
-| `NotAllowed` | See the table above |
+| `NotAllowed` | See the table above. Also when polkit said no or its dialog was closed |
 | `InvalidArgument` | An unknown purpose, a nonce or token with a wrong form, a nonce for the second time |
 | `InUse` | The token names a try that is still open; or this user has an approver already |
 | `TooMany` | More than 4 open requests from one connection |
@@ -180,8 +181,9 @@ after *scanning*, with the camera off.
 ### Outcomes
 
 Every try must end with exactly one answer (S9), within `timeoutMs` plus 2 seconds, and 17 more for
-`approve`. Also when it is cancelled, the computer goes to sleep, the camera is pulled out, or the service is
-stopped in an orderly way. The camera must be off within 1 second after the end of a try (S10).
+`approve`. For `AddLook` that time starts after polkit's dialog. It holds also when the try is cancelled, the
+computer goes to sleep, the camera is pulled out, or the service is stopped in an orderly way. The camera must
+be off within 1 second after the end of a try (S10).
 
 | `outcome` | Meaning | `details` | Counts as a failure | What a client does |
 |---|---|---|---|---|
@@ -275,16 +277,21 @@ none to offer: if it had, leaving the card and coming back would start it again.
   service stop saves nothing. A try is at most one failure. The count must be on disk before the answer is
   sent.
 - **How many (S14).** After at most 5 failures in a row: locked for at least 30 seconds, and at least twice
-  as long after each further failure, up to an hour. After at most 20 in a row: locked until root ends it. A
-  system's owner may make this stricter.
+  as long after each further failure, up to an hour. After at most 20 in a row: locked until
+  `ResetLockout`. A system's owner may make this stricter.
 - **How long it holds (S15).** Over a new caller, a restart of the service and a restart of the computer. A
   change of the clock must not shorten it. After a restart of the computer a timed lock starts again in full.
 - **What ends it.** Time, for a timed one, and then the count stays. A `match` sets the count to 0.
-  `ResetLockout(uid)` ends any lock and sets the count to 0. Only root may call it (S16), and must do so only
-  after the right *password* was given (M1). A face or a finger is not enough.
-- A lock screen without root cannot call it after a password. The next login or `sudo` with a password can,
-  through a PAM module.
-- `lockedFor` is the time left in seconds, rounded up. 0 means until root ends it. It is a length and not a
+  `ResetLockout(uid)` ends any lock and sets the count to 0. The user calls it through
+  [the dialog for administrators](#looks-adding-listing-removing), or root calls it (S16). Removing and adding
+  looks changes neither the lock nor the count.
+- **Never by a face (S31).** From the moment the service asks polkit about `ResetLockout` until it has the
+  answer, it must end every `approve` that runs (`cancelled` by `preempted`) and answer every new one with
+  `busy`, whoever it is for. So no face can answer that dialog, also if a timed lock runs out meanwhile. The
+  password can, and a finger where the dialog takes one. Root must not call it because of a face (M1).
+- Opening a lock screen with the password does not end a lock by itself, as a lock screen is not root. A PAM
+  module that is root can do it at the next login or `sudo` with a password.
+- `lockedFor` is the time left in seconds, rounded up. 0 means until `ResetLockout`. It is a length and not a
   time of day, so a wrong clock does not matter.
 
 A stranger in front of the camera can lock the face out. That costs the owner one password.
@@ -308,13 +315,55 @@ A client takes the state as a hint for what to show. What counts is the answer t
 
 ## Looks: adding, listing, removing
 
-Whoever can add a face can open the computer for good. So adding and removing are for root alone (S16), and
-that root must have checked the user's **password** for this one change, just before it (M1). A known face or
-finger does not count: a stolen minute at an open computer would become a key that lasts.
+Whoever can add a face can open the computer for good. So for a user's own account, `AddLook`, `RemoveLooks`
+and `ResetLockout` go through the computer's normal dialog for administrators, which is polkit's (S16). Root
+needs no dialog. For another user's account only root may call them.
 
-The service cannot see how root got its proof. So a settings page needs a small helper that runs as root, asks
-PAM with a service file in which *only the password* counts, makes one change and ends. Do not use `pkexec` in
-front of it where a finger or a face can answer `pkexec`.
+| Action of polkit's | For | Default |
+|---|---|---|
+| `se.meros.face2.add-look` | `AddLook` | `auth_admin`, in an active local session only |
+| `se.meros.face2.remove-looks` | `RemoveLooks` | the same |
+| `se.meros.face2.reset-lockout` | `ResetLockout` | the same |
+
+The service ships them in `/usr/share/polkit-1/actions/se.meros.face2.policy`. Each looks like this:
+
+```xml
+<action id="se.meros.face2.add-look">
+  <description>Add a face</description>
+  <message>Authentication is needed to add a face that can unlock this computer</message>
+  <defaults>
+    <allow_any>no</allow_any>
+    <allow_inactive>no</allow_inactive>
+    <allow_active>auth_admin</allow_active>
+  </defaults>
+  <annotate key="org.freedesktop.policykit.owner">unix-user:example-face</annotate>
+</action>
+```
+
+Without the last line polkit answers only a service that runs as root.
+
+**What this means.** The dialog accepts whatever this computer accepts for administrators:
+
+- **A finger is enough to add a face** where a finger can answer the dialog.
+- **A face is enough to add another face**, with a press on Allow, where `approve` is turned on. It is off
+  unless the system's owner turned it on.
+- Somebody who is not an administrator needs one to add their own face.
+- polkit does not tell a service how somebody proved who they are. So neither the service nor a rule of
+  polkit's can ask for the password alone for these actions. An owner who wants it stricter can write a rule
+  that refuses them, which leaves them to root, or that allows them to one group. Or they can take the finger
+  and the face out of the dialog, in the PAM file `polkit-1`, for everything it is used for.
+
+**Each time anew (S30).** The service must ask polkit for every call, about the connection that called
+(`system-bus-name`), and never keep a yes for a later one. The defaults are `auth_admin` and not
+`auth_admin_keep`, with which polkit itself would remember it for some minutes.
+
+- The service lets polkit show the dialog only if the call has the D-Bus flag `ALLOW_INTERACTIVE_AUTHORIZATION`.
+  A client sets it when a person pressed something. Without it, and when a dialog is needed, the error is
+  `org.freedesktop.DBus.Error.InteractiveAuthorizationRequired`.
+- A no, a closed dialog, a polkit that does not answer and 2 minutes without an answer are all `NotAllowed`.
+- The camera is off until the yes, and the call does not yet count as having it: the dialog could need it.
+  `timeoutMs` starts with the yes. If the caller cancels or is gone, the service takes the question back
+  (`CancelCheckAuthorization`), and a yes that comes later counts for nothing.
 
 `AddLook(uid, name, token, options)` → `(outcome, details)` works like a try: the same request object,
 `Cancel`, feedback, priority and limits.
@@ -504,7 +553,8 @@ The approver:
   password
 
 **What this does not stop.** A program that already runs as the user can register first, draw no card, and
-answer true. It then needs the user's face in view, and `sudo` to be set up for this. The press keeps out the
+answer true. It then needs the user's face in view, and `sudo` or `pkexec` to be set up for this. It could
+also add a face that way, which stays. The press keeps out the
 pipe, the remote login and the person walking by, and not the malware that is already in. That is why
 `approve` is off until the owner turns it on.
 
@@ -530,9 +580,9 @@ root to restart the service or the computer. *reading*: no test can show it, som
 | S11 | let feedback and `notLive` say nothing about how close a face was, and put that number in no answer, log or file | log: picture; the rest: reading |
 | S12 | end all tries before sleep, and never match after it for a try from before | bus, with a made-up logind |
 | S13 | count a failed comparison however the try ends, and save it before the answer | picture |
-| S14 | lock after at most 5 failures, and until root ends it after at most 20 | picture |
+| S14 | lock after at most 5 failures, and until `ResetLockout` after at most 20 | picture |
 | S15 | keep count and lock over callers, restarts and changes of the clock | picture, restart |
-| S16 | let only root add, remove and reset | bus |
+| S16 | let only root, or the user themself after a yes from polkit, add, remove and reset | bus, with a made-up polkit |
 | S17 | save a look whole or not at all, and not for a caller that is gone | picture |
 | S18 | have a removed look gone, also for the try that runs | picture |
 | S19 | use a look only with its camera | picture, two cameras |
@@ -546,6 +596,8 @@ root to restart the service or the computer. *reading*: no test can show it, som
 | S27 | set `confirmed` only for a yes to `Confirm` that came after the match | picture |
 | S28 | refuse a nonce that this connection has used before | bus |
 | S29 | never send a key or password. The name `secret` is kept for that and not used | bus |
+| S30 | ask polkit for each call, about the calling connection, and never keep a yes | bus, with a made-up polkit |
+| S31 | answer no `approve` with a match while polkit is asked about `ResetLockout` | bus, with a made-up polkit |
 
 S28 needs no list on disk: a connection's unique name is never used again. Remembering its last 256 nonces is
 enough, and the check that counts is the client's.
@@ -568,7 +620,7 @@ enough, and the check that counts is the client's.
 
 | Rule | A client that is root must … | Test |
 |---|---|---|
-| M1 | add, remove and reset only right after the password, and for this one change | client |
+| M1 | not end a lock because of a face | client |
 | M2 | never carry the press itself | reading |
 | M3 | accept `approve` only with `confirmed` | client |
 | M4 | go on to the password after anything else, and never deny because of a face | client |
@@ -604,7 +656,10 @@ enough, and the check that counts is the client's.
 | A gadget that says it is a camera | Not used (S22) |
 | Trying photos one by one, leaving the card each time | The count is the service's (S13 to S15). No number says "closer" (S11) |
 | A restart, or setting the clock, to end a lock | The lock holds (S15) |
-| A minute at your open computer, to add a face | Needs the password (M1) |
+| A minute at your open computer, to add a face | Needs the dialog for administrators each time (S16, S30). It takes the password, and a finger or a face [where the computer lets them answer it](#looks-adding-listing-removing) |
+| A program asks for the dialog and hopes that you say yes | The dialog says that a face is to be added. Posture tells you when one was |
+| A yes for one face, used for a second | polkit is asked again (S30) |
+| Ending a lock with the face that is locked, or by adding a new one | Not with a face (S31), and a new look does not end it |
 | Your account is deleted, and somebody gets its number | The name does not fit (S20) |
 | `yes \| sudo -S id` with your face in view | There is no question to answer (M2) |
 | A very good photo, mask or film | Depends on the camera and the model alone. This is what `iapar` is for |
@@ -661,10 +716,11 @@ Each stands for itself. `⇢` is a call from the service to the approver, `⇠` 
                           ⇢ Ended("r8", "match")
 ```
 
-**5. A face is added,** by a helper that has just checked the password:
+**5. A face is added** from a settings page:
 
 ```
-→ AddLook(1000, "With glasses", "a1", {})
+→ AddLook(1000, "With glasses", "a1", {})    with ALLOW_INTERACTIVE_AUTHORIZATION
+                                             polkit shows its dialog, and says yes
 ~ Progress("recenter", {"step": 0, "steps": 3})
 ~ Progress("turnLeft", {"step": 1, "steps": 3})
 ~ Progress("turnRight", {"step": 2, "steps": 3})
@@ -688,7 +744,7 @@ Each stands for itself. `⇢` is a call from the service to the approver, `⇠` 
 | Watching all the time | The camera is on for a try, and then off. When to look is the client's choice |
 | Text for the person | It would be in the wrong language |
 | A key or password after a match | Without hardware that checks the face itself it would promise what it cannot hold. So a keyring stays with its password. `secret` is the name kept for it (S29) |
-| polkit | It would say yes for adding a face after a finger or a face, and cannot tell which it was. Root can be sure |
+| Adding a face only with the password | It would need a program of its own beside the computer's normal dialog, with a second set of rules. [What the dialog means](#looks-adding-listing-removing) is said instead |
 | "A lock screen is there", as version 1 has it | A program of the user's could say so as well. It kept nobody out |
 | Changing the name of a look | Remove it and add it again |
 
@@ -704,7 +760,7 @@ Where each has what. "–" means that the interface read for this page has nothi
 | Who counts failures | The service | The caller (`max-tries` of `pam_fprintd`) | The system, `RetriesExhausted` | The service, `onLockoutTimed`, `onLockoutPermanent` | The system, `biometryLockout` | The authenticator, `antiBruteFource` |
 | Not a real face | `notLive` | – | `WINBIO_FACE_SPOOF_DETECTED` | – | – | – |
 | A press for a face | Needed but for `unlock` | – | – | `setConfirmationRequired`, a hint, on by default | – | – |
-| Adding needs | Root, after the password | A polkit action | – | A token made from the password | – | – |
+| Adding needs | A polkit action, each time anew | A polkit action | – | A token made from the password | – | – |
 | A face was added since | `looksId` | – | – | `getAuthenticatorId` | `evaluatedPolicyDomainState` | – |
 | How good it is | `Claims` | – | Asked of the maker | Three classes | – | – |
 | Gives a key | No | No | – | Strongest class only | – | An idea in its second part |
@@ -725,6 +781,7 @@ Read for this page:
 - Apple's [error codes](https://developer.apple.com/documentation/localauthentication/laerror-swift.struct/code) and
   [LAContext](https://developer.apple.com/documentation/localauthentication/lacontext)
 - FIDO's [requirements for biometrics, 3.0](https://fidoalliance.org/specs/biometric/requirements/Biometrics-Requirements-v3.0-fd-20230111.html)
+- [polkit](https://www.freedesktop.org/software/polkit/docs/latest/polkit.8.html), on actions, defaults and who may ask
 - the [request object of the portals](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Request.html)
 
 ### What fprintd's faults taught
@@ -749,7 +806,7 @@ on what it hears. It is a draft, and this table follows its text of November 202
 | `match`, and for `login` the act, for `approve` `confirmed` | `authenticationSuccessful` | the same |
 | `noMatch`, `notLive` | `faceFailed`, `retrying` true if the client asks again | `authenticationFailed`, `incorrect` |
 | `lockedOut` with a time | `faceFailed`, `retrying` false | `authenticationFailed`, `antiBruteFource` with `until` = now + `lockedFor`. Its `attempts` is not known here |
-| `lockedOut` until root ends it | the same | `authenticationFailed`, `custom`. Not `accountLocked`: the password still works |
+| `lockedOut` until `ResetLockout` | the same | `authenticationFailed`, `custom`. Not `accountLocked`: the password still works |
 | `timeout`, `noFace`, `tooDark`, `lost`, `error`, `busy` | `faceFailed`, `retrying` true if the client asks again | `authenticationFailed`, `custom` |
 | `notEnrolled`, `notAvailable`, an error | `face` is not offered, or `faceFailed` with `retrying` false | `authenticationFailed`, `custom` |
 | `cancelled` by `caller` | nothing, the client knows | nothing |

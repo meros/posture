@@ -1,7 +1,7 @@
 <!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
  "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
 <!--
-  Face protocol, version 2. DRAFT. The meaning of everything here, and the rules that security depends on,
+  Face protocol, version 2. Not in use yet. The meaning of everything here, and the rules that security depends on,
   are in FACE2.md. This file alone is not enough to write a service or a client.
 
   Every interface is listed once. Where each one lives:
@@ -29,7 +29,7 @@
       <arg name="outcome" type="s" direction="out"/>
       <arg name="details" type="a{sv}" direction="out"/>
     </method>
-    <!-- Root only. Feature "manage". Answered once, when it is over. -->
+    <!-- Polkit: se.meros.face2.add-look. Feature "manage". Answered once, when it is over. -->
     <method name="AddLook">
       <arg name="uid" type="u" direction="in"/>
       <arg name="name" type="s" direction="in"/>
@@ -38,12 +38,12 @@
       <arg name="outcome" type="s" direction="out"/>
       <arg name="details" type="a{sv}" direction="out"/>
     </method>
-    <!-- Root only. Feature "manage". -->
+    <!-- Polkit: se.meros.face2.remove-looks. Feature "manage". -->
     <method name="RemoveLooks">
       <arg name="uid" type="u" direction="in"/>
       <arg name="ids" type="as" direction="in"/>
     </method>
-    <!-- Root only. -->
+    <!-- Polkit: se.meros.face2.reset-lockout. -->
     <method name="ResetLockout">
       <arg name="uid" type="u" direction="in"/>
     </method>

@@ -34,7 +34,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and [Architecture](internals/AR
 | [Bar](internals/BAR.md) | The rules for what the bar shows |
 | [Password card](internals/AUTH_CARD.md) | The card shared by the lock screen, login screen and password dialog |
 | [Face protocol](protocols/FACE.md), [sudo card protocol](protocols/SUDO_CARD.md) | Writing a face service, or a PAM module that uses the card |
-| [Face protocol 2, a draft](protocols/FACE2.md) | What comes after version 1. Nothing speaks it yet |
+| [Face protocol 2](protocols/FACE2.md) | What comes after version 1. Nothing speaks it yet |
 | [Lock transition](internals/LOCK_TRANSITION.md) | The cross-fade between desktop and lock screen |
 | [Live pictures](internals/LIVE_PICTURES.md) | Windows shown live, and what keeps them cheap |
 | [Leaks](internals/LEAKS.md) | Keeping a long-running GTK program from growing |
