@@ -63,6 +63,12 @@ pub enum Open {
     Search(String),
 }
 
+/// Whether `id` names a row that the settings have ([`Open::Row`]).
+pub fn has_row(id: &str) -> bool {
+    install_search();
+    posture_settings_kit::search::Target::from_id(id).is_some()
+}
+
 type OnPage = Rc<RefCell<Option<Box<dyn Fn(&str)>>>>;
 
 pub struct SettingsSection {

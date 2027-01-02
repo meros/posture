@@ -478,8 +478,20 @@ on. A brightness or a power profile you choose yourself while it saves stays as 
 
 ### System
 
-Prefix: `:host`. Facts about the computer: host name, system, kernel, uptime, disk space and memory.
-There is nothing to set here.
+Prefixes: `:host`, `:disk`. Facts about the computer: host name, system, kernel, uptime, disk space and
+memory.
+
+| Name | Default | What it does |
+|---|---|---|
+| `storage.warn` | `true` | A card when a disk of the system or the home folder is nearly full |
+
+The card comes when less than 5 % is left, and on a large disk less than 20 GiB. It comes again when
+less than 1 GiB is left. Posture looks every ten minutes while a screen is on. It does not look at the
+boot partition or at network folders.
+
+"Look inside…" opens Disk Usage Analyzer, Filelight or `ncdu`, if one is installed. On NixOS the page
+also works out what the old versions of the system take, and copies the command that deletes them.
+Posture deletes nothing.
 
 ### Troubleshooting
 

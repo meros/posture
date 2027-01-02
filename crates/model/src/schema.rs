@@ -32,6 +32,7 @@ mod network;
 mod night;
 mod pins;
 mod startup;
+mod storage;
 #[cfg(test)]
 mod tests;
 
@@ -51,6 +52,7 @@ pub use network::*;
 pub use night::*;
 pub use pins::*;
 pub use startup::*;
+pub use storage::*;
 
 /// Maximum output volume with the volume boost on, as a fraction of nominal.
 /// Above 1.0 is software amplification (`posture_audio` clamps to it).
@@ -175,6 +177,8 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub startup: Option<Startup>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage: Option<Storage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<Network>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub devices: Option<Devices>,
@@ -182,7 +186,7 @@ pub struct Settings {
 
 impl Settings {
     /// The section names, in the order the file and the pane list them.
-    pub const SECTIONS: [&'static str; 21] = [
+    pub const SECTIONS: [&'static str; 22] = [
         "wallpaper",
         "look",
         "idle",
@@ -202,6 +206,7 @@ impl Settings {
         "displays",
         "input",
         "startup",
+        "storage",
         "network",
         "devices",
     ];
@@ -209,7 +214,7 @@ impl Settings {
     /// The sections with a system layer, which is every one but the
     /// wallpaper (its system default is the sway config's `bg` line) and the
     /// device names (a person's own).
-    pub const NIX_SECTIONS: [&'static str; 19] = [
+    pub const NIX_SECTIONS: [&'static str; 20] = [
         "look",
         "idle",
         "bar",
@@ -228,6 +233,7 @@ impl Settings {
         "displays",
         "input",
         "startup",
+        "storage",
         "network",
     ];
 
@@ -309,6 +315,9 @@ impl Settings {
     pub fn startup(&self) -> Startup {
         self.startup.or(system().startup).unwrap_or_default()
     }
+    pub fn storage(&self) -> Storage {
+        self.storage.or(system().storage).unwrap_or_default()
+    }
     pub fn network(&self) -> Network {
         self.network.or(system().network).unwrap_or_default()
     }
@@ -345,6 +354,7 @@ impl Settings {
             displays: Some(self.displays()),
             input: Some(self.input()),
             startup: Some(self.startup()),
+            storage: Some(self.storage()),
             network: Some(self.network()),
             devices: self.devices.clone(),
         }
@@ -382,6 +392,7 @@ impl Settings {
             displays: Some(Displays::default()),
             input: Some(Input::default()),
             startup: Some(Startup::default()),
+            storage: Some(Storage::default()),
             network: Some(Network::default()),
             devices: Some(Devices::default()),
         }
@@ -597,6 +608,7 @@ section!(BatterySaver, battery_saver, battery_saver);
 section!(Displays, displays, displays);
 section!(Input, input, input);
 section!(Startup, startup, startup);
+section!(Storage, storage, storage);
 section!(Network, network, network);
 section!(Devices, devices, devices);
 

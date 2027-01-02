@@ -273,6 +273,23 @@ fn terminal(path: &[PathBuf], preferred: Option<&str>) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Start a program in a terminal. Blocking, for a worker.
+pub fn launch_in_terminal(program: &str, args: &[&str]) -> Result<(), String> {
+    let exec = std::iter::once(program).chain(args.iter().copied());
+    let app = App {
+        exec: exec.map(str::to_string).collect(),
+        terminal: true,
+        ..App::default()
+    };
+    start(&app, program)
+}
+
+/// Whether there is a terminal to start a program in.
+pub fn has_terminal() -> bool {
+    let preferred = std::env::var("TERMINAL").ok();
+    !terminal(&Session::current().path, preferred.as_deref()).is_empty()
+}
+
 /// Start the app `id`. Blocking, for a worker.
 pub fn launch(id: &str) -> Result<(), String> {
     let of = |apps: &[App]| apps.iter().find(|a| a.id == id).cloned();
@@ -280,6 +297,10 @@ pub fn launch(id: &str) -> Result<(), String> {
         .and_then(|apps| of(apps.shown()))
         .or_else(|| of(apps::refresh().shown()))
         .ok_or_else(|| format!("no application {id}"))?;
+    start(&app, id)
+}
+
+fn start(app: &App, id: &str) -> Result<(), String> {
     let preferred = std::env::var("TERMINAL").ok();
     let terminal = terminal(&Session::current().path, preferred.as_deref());
     if app.terminal && terminal.is_empty() {
@@ -287,7 +308,7 @@ pub fn launch(id: &str) -> Result<(), String> {
     }
     posture_base_core::sway::ipc::run_command_blocking(&sources::exec_line(
         "sh",
-        &command_line(&app, &terminal),
+        &command_line(app, &terminal),
     ))
 }
 

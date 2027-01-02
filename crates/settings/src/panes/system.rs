@@ -6,6 +6,7 @@
 //! backup) is not here but a module (`posture_modules`).
 
 mod facts;
+mod storage;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -17,6 +18,7 @@ use facts::Facts;
 use posture_base_core::fmt;
 use posture_base_core::spawn::{Timeout, spawn_work};
 use posture_host::Host;
+use posture_settings_kit::search::{Entry, row};
 use posture_settings_kit::{form, form::section_box};
 
 use super::View;
@@ -94,6 +96,7 @@ impl SystemPane {
         let refresh = form::action_button("Refresh", "Read everything again now.");
         let (footer, checked) = form::footer(&[&refresh]);
         root.append(&machine);
+        root.append(&storage::group(host));
         root.append(&footer);
 
         let pane = Rc::new(Pane {
@@ -200,23 +203,86 @@ impl Pane {
     }
 }
 
-// What the launcher's settings search finds (`settings::search`): no
-// settings rows here, only the page's group.
-pub const SEARCH: &[posture_settings_kit::search::Entry] = &[posture_settings_kit::search::row(
-    "This machine",
-    "",
-    "Host, version, kernel, uptime, disk and memory",
-    &[
-        "about",
-        "system info",
-        "version",
-        "kernel",
-        "uptime",
-        "disk space",
-        "memory",
-        "ram",
-    ],
-)];
+// What the launcher's settings search finds (`settings::search`).
+pub const SEARCH: &[Entry] = &[
+    row(
+        "This machine",
+        "",
+        "Host, version, kernel, uptime, disk and memory",
+        &[
+            "about",
+            "system info",
+            "version",
+            "kernel",
+            "uptime",
+            "memory",
+            "ram",
+        ],
+    ),
+    row(
+        "Storage",
+        "Warn when it is nearly full",
+        "A notification while there is still room",
+        &[
+            "disk",
+            "storage",
+            "disk space",
+            "disk full",
+            "low space",
+            "drive",
+        ],
+    )
+    .keys(&["storage.warn"])
+    .toggle("storage.warn"),
+    row(
+        "Storage",
+        "What takes the space",
+        "Look inside the disk",
+        &[
+            "disk",
+            "disk usage",
+            "full",
+            "baobab",
+            "filelight",
+            "ncdu",
+            "large files",
+        ],
+    ),
+    row(
+        "Storage",
+        OLD_VERSIONS,
+        "How much they take, and the command that deletes them",
+        &[
+            "disk",
+            "space",
+            "full",
+            "nixos",
+            "generations",
+            "garbage",
+            "clean up",
+        ],
+    ),
+];
 
-/// The omnibox prefix that opens this tab.
-pub const PREFIXES: &[&str] = &[":host"];
+const OLD_VERSIONS: &str = "Old versions of the system";
+
+/// [`SEARCH`] without the rows `host` does not have.
+pub fn search(host: Host) -> &'static [Entry] {
+    posture_settings_kit::search::only(SEARCH, |e| host.nixos || e.title != OLD_VERSIONS)
+}
+
+/// The omnibox prefixes that open this tab.
+pub const PREFIXES: &[&str] = &[":host", ":disk"];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_versions_of_the_system_are_for_nixos_alone() {
+        assert_eq!(search(Host::FULL).len(), SEARCH.len());
+        let bare = search(Host::BARE);
+        assert_eq!(bare.len(), SEARCH.len() - 1);
+        assert!(bare.iter().all(|e| e.title != OLD_VERSIONS));
+    }
+}

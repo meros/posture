@@ -222,7 +222,7 @@ pub(super) static PANES: [Pane; 15] = [
     },
 ];
 
-/// The part of a pane that depends on the machine: only System's glyph, Bar's,
+/// The part of a pane that depends on the machine: only System's, Bar's,
 /// Lock & sleep's and Appearance's do, and whether there is a Battery or a
 /// Bluetooth at all.
 impl Pane {
@@ -255,6 +255,7 @@ impl Pane {
             "bar" => panes::bar::search(host),
             "idle" => panes::idle::search(host),
             "look" => panes::look::search(host),
+            "system" => panes::system::search(host),
             // The index is made once and an adapter can come later: the
             // search leaves the page out itself (`install_search`).
             posture_settings_kit::search::BLUETOOTH => self.search,
