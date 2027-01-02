@@ -36,7 +36,7 @@ while IFS= read -r path; do
     README.md | CONTRIBUTING.md | SECURITY.md | LICENSE | .gitignore | .gitattributes | .github/*) ;;
     .githooks/*) ;;
     dev/check.sh | dev/test-beside.sh) tests=1 ;;
-    dev/leak-soak.sh | dev/private-session.sh) soak=1 ;;
+    dev/leak-soak.sh | dev/private-session.sh | dev/test-private-session.sh) soak=1 ;;
     dev/*) ;;
     # Only the Nix package reads these.
     Cargo.nix | nix/cargo-nix.stamp | nix/package.nix) ;;

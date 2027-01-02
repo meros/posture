@@ -131,6 +131,9 @@ jobs:
               || { echo "::error::$test failed"; failed=1; }
           done
           exit "$failed"
+      # Ubuntu keeps namespaces from programs it does not know; the leak soak's bubblewrap needs them.
+      - if: ${{ !cancelled() && matrix.flake }}
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       # All of the flake's checks, so that a new one is never left out.
       - if: ${{ !cancelled() && matrix.flake }}
         run: nix flake check --print-build-logs
