@@ -105,7 +105,7 @@ draws on the GPU, and the tools that time frames or count GPU buffers do that by
   `dev/hidden-buffers.sh` counts the GPU memory that hidden surfaces hold: [LEAKS.md](LEAKS.md).
 
 **Worktrees.** A fresh worktree's `target/` starts from the output of one whose `dev/check.sh`
-passed (`dev/warm.sh`; the check saves it, the dev shell loads it). This is safe only while no code
+passed (`dev/warm.sh`; the check saves what it used of it, the dev shell loads it). This is safe only while no code
 compiles its worktree's path in: read `CARGO_MANIFEST_DIR` with `std::env::var` when the test runs.
 `crates/posture/tests/layering.rs` checks that.
 

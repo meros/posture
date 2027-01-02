@@ -2,7 +2,7 @@
 # A new worktree starts from the output of one that passed its checks, not from
 # an empty target/: cargo then builds only the crates whose files differ.
 #
-#   dev/warm.sh save       keep this worktree's target/debug
+#   dev/warm.sh save       keep what the last dev/check.sh here used of target/debug
 #   dev/warm.sh refresh    the same, when this branch starts from a newer main
 #                          than what is kept (dev/check.sh, when it passed)
 #   dev/warm.sh load       fill an empty target/debug from it (the dev shell, so
@@ -18,6 +18,10 @@
 # makes this work, and also why no such path may be compiled into a crate:
 # crates/posture/tests/layering.rs checks that.
 #
+# Only what that check used is kept. Cargo never removes the output of an older
+# Cargo.lock or other features: in January 2027 that was 11 of 13 GB, which
+# every new worktree copied.
+#
 # The incremental state stays behind: it is the larger half, and rustc drops
 # it in another directory anyway.
 set -euo pipefail
@@ -31,20 +35,37 @@ sources() {
                     paste -d" " "$0.h" "$0.t"; rm "$0.h" "$0.t"' "$1"
 }
 
-# copy FROM TO: a debug directory without its incremental state. The crates.io
-# libraries are hard links: cargo writes one once, under a name that holds
-# everything it was built from, and never again. All else is a real copy,
+# The directories in build/ that the last dev/check.sh used, as PACKAGE/HASH.
+# For a program cargo names only its hard link in target/debug or examples/.
+used() {
+  local said=(target/check-used-{tests,clippy}.json)
+  [ -s "${said[0]}" ] && [ -s "${said[1]}" ] || return 1
+  {
+    grep -ohE '/debug/build/[^/"]+/[0-9a-f]{16}/' "${said[@]}" | cut -d/ -f4,5
+    find target/debug target/debug/examples -maxdepth 1 -type f -perm -u+x -printf '%i\n' | sort >target/.programs
+    find target/debug/build -mindepth 4 -maxdepth 4 -type f -links +1 -perm -u+x -printf '%i %P\n' | sort |
+      join target/.programs - | cut -d' ' -f2- | cut -d/ -f1,2
+    rm target/.programs
+  } | sort -u
+}
+
+# copy FROM TO USED: of a debug directory, the directories of build/ that the
+# file USED names. What lies beside build/ are links to what is in it, and
+# cargo makes them again each time. The crates.io libraries are hard links:
+# cargo writes one once, under a name that holds everything it was built from,
+# and never again. All else is a real copy,
 # since a build here must not write into the saved one or another worktree's.
-# `deps` and `.fingerprint` are what cargo before 1.100 left; it reads neither now.
 copy() {
-  local from=$1 to=$2
+  local from=$1 to=$2 used=$3
   mkdir -p "$to"
+  sed 's|^|build/|' "$used" >"$to.used"
   (cd "$from" && find build -mindepth 4 -maxdepth 4 -path '*/out/*' -type f -name 'lib*' ! -name 'libposture*' \
-    \( -name '*.rlib' -o -name '*.rmeta' -o -name '*.so' \) -print0) >"$to.libs"
+    \( -name '*.rlib' -o -name '*.rmeta' -o -name '*.so' \) -print) |
+    awk -F/ 'NR == FNR { used[$0]; next } ($1 "/" $2 "/" $3) in used' "$to.used" - | tr '\n' '\0' >"$to.libs"
   (cd "$from" && xargs -0 -r cp -l --parents -t "$to" <"$to.libs") 2>/dev/null ||
     (cd "$from" && xargs -0 -r cp -a --parents -t "$to" <"$to.libs")   # another file system
-  rm "$to.libs"
-  rsync -a --ignore-existing --exclude=/{incremental,examples,deps,.fingerprint} "$from/" "$to/"
+  rsync -ar --ignore-existing --files-from="$to.used" "$from/" "$to/"
+  rm "$to.libs" "$to.used"
 }
 
 # The commit on main that this branch starts from.
@@ -68,7 +89,8 @@ case "${1:-}" in
     rm -rf "$new"
     mkdir -p "$new"
     sources "$new/.s" >"$new/sources"
-    copy "$PWD/target/debug" "$new/debug"
+    used >"$new/used" || { echo "warm: run dev/check.sh here first" >&2; exit 1; }
+    copy "$PWD/target/debug" "$new/debug" "$new/used"
     echo "$base" >"$new/base"
     rm -rf "$store/old"
     [ ! -d "$store/current" ] || mv "$store/current" "$store/old"
@@ -84,7 +106,10 @@ case "${1:-}" in
     mkdir -p target
     part="$PWD/target/.warm.$$"
     trap 'rm -rf "$part"*' EXIT
-    copy "$store/current/debug" "$part"
+    # A store from before `used` was written: all of it, this once.
+    [ -e "$store/current/used" ] || \
+      find "$store/current/debug/build" -mindepth 2 -maxdepth 2 -printf '%P\n' >"$store/current/used"
+    copy "$store/current/debug" "$part" "$store/current/used"
     sources "$part.s" >"$part.now"
     # "same<TAB>time<TAB>path" or "new<TAB>-<TAB>path"
     awk '{ p = $0; sub(/^[^ ]+ [^ ]+ /, "", p) }
@@ -94,6 +119,9 @@ case "${1:-}" in
     while IFS=$'\t' read -r what time path; do
       if [ "$what" = same ]; then touch -d "@$time" -- "$path"; else touch -- "$path"; fi
     done <"$part.plan"
+    # Git knows its files by their dates: without this the next `git checkout .`
+    # writes every one of them again, and then all is built again.
+    git update-index -q --refresh || true
     # Last, so an interrupted load leaves no target/debug that looks whole.
     mv "$part" target/debug
     echo "warm: target/ starts from saved output; $(grep -c '^new' "$part.plan" || true) files differ" >&2
