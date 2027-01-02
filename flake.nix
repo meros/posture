@@ -162,6 +162,8 @@
             shellcheck
             libnotify
             dbus
+            # dev/check-features.py
+            python3
             # dev/private-session.sh
             bubblewrap
           ];

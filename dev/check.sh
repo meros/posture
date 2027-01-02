@@ -7,9 +7,8 @@
 #   dev/check.sh --tests    the tests alone
 #
 # Always the whole workspace: cargo compiles only the crates an edit reaches,
-# and running all the tests takes a few seconds. `cargo test -p one-crate` is
-# the slow way, because cargo then picks other features for the dependencies
-# and compiles about sixty crates again.
+# and running all the tests takes a few seconds. dev/check-features.py sees to
+# it that `cargo test -p one-crate` uses the same build.
 #
 # The widget tests get a headless sway of their own (nix/headless-session.sh),
 # never the session's, and a home of their own.
@@ -46,6 +45,8 @@ status=0
 if [ -z "$tests_only" ] && ! cargo fmt --all --check >/dev/null 2>&1; then
   echo "check: not formatted (cargo fmt --all)"; status=1
 fi
+# Nothing to do while the manifests are as at its last pass.
+if [ -z "$tests_only" ] && ! dev/check-features.py >/dev/null; then status=1; fi
 
 SECONDS=0
 if ! cargo test --workspace --no-run --quiet --message-format=json-render-diagnostics \

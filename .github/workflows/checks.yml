@@ -139,6 +139,10 @@ jobs:
       - name: Clippy
         if: steps.changed.outputs.tests
         run: nix develop .#ci -c cargo clippy --workspace --all-targets -- -D warnings
+      # Here, as it reads the manifests of the libraries, which clippy has downloaded.
+      - name: The same features with -p
+        if: ${{ !cancelled() && steps.changed.outputs.tests }}
+        run: nix develop .#ci -c dev/check-features.py
 
   tests:
     needs: tested

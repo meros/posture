@@ -23,6 +23,7 @@ wayland-client.workspace = true
 wayland-protocols.workspace = true
 
 [dev-dependencies]
+posture-same-features.workspace = true
 # A compositor for the tests that answers late, or never.
 wayland-server.workspace = true
 wayland-protocols = { workspace = true, features = ["server"] }

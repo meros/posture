@@ -19,6 +19,7 @@ log.workspace = true
 swayipc.workspace = true
 
 [dev-dependencies]
+posture-same-features.workspace = true
 # Only the ignored `live_device_names` test reads audio's naming rules.
 posture-audio.workspace = true
 
