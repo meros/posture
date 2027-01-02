@@ -199,26 +199,14 @@ fn pretty_mods(mods: &[String]) -> String {
     out
 }
 
+/// The keys whose sign says nothing, and those without one, have a name here.
+/// Any other shows what it writes.
 fn pretty_key(key: &str) -> String {
     let named = match key {
         "Return" | "KP_Enter" => "↵",
         "BackSpace" => "⌫",
         "Escape" => "⎋",
         "space" => "Space",
-        "backslash" => "\\",
-        "bracketleft" => "[",
-        "bracketright" => "]",
-        "comma" => ",",
-        "period" => ".",
-        "minus" => "-",
-        "equal" => "=",
-        "semicolon" => ";",
-        "apostrophe" => "'",
-        "grave" => "`",
-        "slash" => "/",
-        "question" => "?",
-        "plus" => "+",
-        "section" => "§",
         "Prior" => "PgUp",
         "Next" => "PgDn",
         "Super_L" | "Super_R" => "⌘",
@@ -245,9 +233,71 @@ fn pretty_key(key: &str) -> String {
         "Caps_Lock" => "CapsLock",
         "Num_Lock" => "NumLock",
         "Scroll_Lock" => "ScrollLock",
-        other => other.strip_prefix("XF86").unwrap_or(other),
+        other => {
+            return sign(other)
+                .unwrap_or_else(|| other.strip_prefix("XF86").unwrap_or(other).to_string());
+        }
     };
     named.to_string()
+}
+
+/// What the key writes, where that can be read: `§` for `section`.
+fn sign(key: &str) -> Option<String> {
+    if let Some(accent) = key.strip_prefix("dead_") {
+        return accent_of(accent);
+    }
+    // The name says which of two keys it is.
+    if key.starts_with("KP_") {
+        return None;
+    }
+    // sway reads a name in any case.
+    let sign = gtk4::gdk::Key::from_name(key)
+        .or_else(|| gtk4::gdk::Key::from_name(key.to_ascii_lowercase()))
+        .and_then(|key| key.to_unicode())
+        .or_else(|| by_number(key))?;
+    let unseen = sign.is_whitespace()
+        || sign.is_control()
+        || matches!(sign, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    match sign {
+        _ if unseen => None,
+        // An accent that goes on the letter before it.
+        '\u{300}'..='\u{36f}' => Some(format!("◌{sign}")),
+        _ => Some(sign.to_string()),
+    }
+}
+
+/// xkb names a character without a name of its own by its number: `U0142`.
+fn by_number(key: &str) -> Option<char> {
+    let digits = key.strip_prefix('U').filter(|d| d.len() >= 4)?;
+    char::from_u32(u32::from_str_radix(digits, 16).ok()?)
+}
+
+/// The accent of a dead key. One that is never written alone is shown under
+/// or over a circle.
+fn accent_of(name: &str) -> Option<String> {
+    let sign = match name {
+        "grave" => "`",
+        "acute" => "´",
+        "circumflex" => "^",
+        "tilde" | "perispomeni" => "~",
+        "macron" => "¯",
+        "breve" => "˘",
+        "abovedot" => "˙",
+        "diaeresis" => "¨",
+        "abovering" => "˚",
+        "doubleacute" => "˝",
+        "caron" => "ˇ",
+        "cedilla" => "¸",
+        "ogonek" => "˛",
+        "iota" => "ͺ",
+        "belowdot" => "◌\u{323}",
+        "hook" => "◌\u{309}",
+        "horn" => "◌\u{31b}",
+        "stroke" => "◌\u{338}",
+        "belowcomma" => "◌\u{326}",
+        _ => return None,
+    };
+    Some(sign.to_string())
 }
 
 /// Drop the `/nix/store/<hash>-` noise so a command reads as the script it is.
@@ -1022,5 +1072,75 @@ bindsym XF86ScreenSaver exec loginctl lock-session
         let config = "bindsym Mod4+b workspace number 19:music\n";
         let rows = &sheet(&parse(config), &Names::default(), false)[0].1;
         assert_eq!(rows[0].label, "19:music");
+    }
+
+    #[test]
+    fn a_key_shows_its_own_sign_whatever_the_layout() {
+        for (name, sign) in [
+            // US, and the signs next to Return.
+            ("a", "a"),
+            ("B", "B"),
+            ("7", "7"),
+            ("comma", ","),
+            ("backslash", "\\"),
+            ("apostrophe", "'"),
+            ("minus", "-"),
+            // Swedish, and in any case, as sway reads it.
+            ("section", "§"),
+            ("Section", "§"),
+            ("aring", "å"),
+            ("adiaeresis", "ä"),
+            ("Odiaeresis", "Ö"),
+            // German, French, Greek, Russian, and one named by its number.
+            ("ssharp", "ß"),
+            ("eacute", "é"),
+            ("ccedilla", "ç"),
+            ("EuroSign", "€"),
+            ("Greek_alpha", "α"),
+            ("Cyrillic_ya", "я"),
+            ("U0142", "ł"),
+        ] {
+            assert_eq!(pretty_key(name), sign, "{name}");
+        }
+        let sheet = sheet(
+            &parse("bindsym Mod4+section exec alacritty"),
+            &Names::default(),
+            false,
+        );
+        assert_eq!(sheet[0].1[0].keys, ["⌘ §"]);
+    }
+
+    #[test]
+    fn a_dead_key_shows_the_accent_it_makes() {
+        assert_eq!(pretty_key("dead_acute"), "´");
+        assert_eq!(pretty_key("dead_diaeresis"), "¨");
+        assert_eq!(pretty_key("dead_circumflex"), "^");
+        // No sign of its own: under the letter it would go to.
+        assert_eq!(pretty_key("dead_belowdot"), "◌\u{323}");
+        assert_eq!(pretty_key("dead_greek"), "dead_greek");
+    }
+
+    #[test]
+    fn a_key_without_a_sign_to_read_keeps_a_name() {
+        for (name, shown) in [
+            ("Return", "↵"),
+            ("Escape", "⎋"),
+            ("Left", "←"),
+            ("space", "Space"),
+            ("F5", "F5"),
+            ("Home", "Home"),
+            ("XF86Calculator", "Calculator"),
+            // On the number pad it is another key than the 1 above the letters.
+            ("KP_1", "KP_1"),
+            // Blank or not there to see.
+            ("nobreakspace", "nobreakspace"),
+            ("hyphen", "hyphen"),
+            ("U200C", "U200C"),
+            // Not in xkb.
+            ("nosuchkey", "nosuchkey"),
+            ("Undo", "Undo"),
+        ] {
+            assert_eq!(pretty_key(name), shown, "{name}");
+        }
     }
 }
