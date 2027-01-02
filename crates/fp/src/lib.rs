@@ -244,6 +244,34 @@ const CLAIM_RETRY: Duration = Duration::from_millis(500);
 const CLAIM_RETRY_SLOW: Duration = Duration::from_secs(2);
 const CLAIM_QUIET_ATTEMPTS: u32 = 6;
 
+/// A reader that is still somebody else's after this many refusals in a row
+/// (about a minute) is not in a handover, and from here each wait is twice
+/// the one before, up to [`CLAIM_RETRY_MAX`]. fprintd itself can be that
+/// holder: when a cancel gets no answer from the sensor, the claim of a
+/// client that is long gone stays, and a lock screen asked for it 3,247 times
+/// in two hours (2027-01-01).
+const CLAIM_BUSY_PATIENCE: u32 = 30;
+/// The longest wait, and so the longest the reader can stay unused after it
+/// comes free.
+const CLAIM_RETRY_MAX: Duration = Duration::from_secs(30);
+
+/// fprintd's Claim error while another client has the reader.
+fn is_busy(err: &str) -> bool {
+    err.contains("AlreadyInUse") || err.contains("already claimed")
+}
+
+/// How long to wait before the next Claim, after `attempts` failures of which
+/// the last `busy` said that another client has the reader. Only those back
+/// off: every other failure is a reader that settles or a wedge with a cure,
+/// and both want the next answer soon.
+fn claim_backoff(attempts: u32, busy: u32, resetting: bool) -> Duration {
+    if attempts < CLAIM_QUIET_ATTEMPTS && !resetting {
+        return CLAIM_RETRY;
+    }
+    let doublings = busy.saturating_sub(CLAIM_BUSY_PATIENCE).min(8);
+    (CLAIM_RETRY_SLOW * (1 << doublings)).min(CLAIM_RETRY_MAX)
+}
+
 /// Cooldown between fprintd restarts for a wedged device (see
 /// [`is_wedged_claim`]). "Already open" cannot self-resolve — fprintd
 /// accepted the claim, so no other holder exists and no release is coming —
@@ -457,6 +485,7 @@ pub async fn verify_engine(
             // below, so suspend proceeds with the reader idle.
             let mut inhibitor: Option<zbus::zvariant::OwnedFd> = None;
             let mut attempts: u32 = 0;
+            let mut busy: u32 = 0;
             loop {
                 if !targeted(&target, &user) || !*active.borrow() || *sleeping.borrow() {
                     continue 'outer;
@@ -473,6 +502,7 @@ pub async fn verify_engine(
                     Ok(()) => break,
                     Err(e) => {
                         attempts += 1;
+                        busy = if is_busy(&e) { busy + 1 } else { 0 };
                         // A couple of misses is the normal handover shape (the
                         // other side is still releasing). Past that the reader
                         // is held by something that isn't letting go on its
@@ -504,12 +534,7 @@ pub async fn verify_engine(
                         // design (2–4 s re-init), and every Open against it
                         // is another chance to wedge the device — go
                         // straight to the gentle poll.
-                        let backoff = if attempts < CLAIM_QUIET_ATTEMPTS && !is_device_resetting(&e)
-                        {
-                            CLAIM_RETRY
-                        } else {
-                            CLAIM_RETRY_SLOW
-                        };
+                        let backoff = claim_backoff(attempts, busy, is_device_resetting(&e));
                         tokio::select! {
                             _ = tokio::time::sleep(backoff) => {}
                             r = target.changed() => if r.is_err() { return },
@@ -807,6 +832,47 @@ mod tests {
         // Empty string (the old null-deref bug class) → safe fallthrough.
         assert_eq!(parse_verify_status("", true), Verify::Error);
         assert_eq!(parse_verify_status("", false), Verify::Hint(None));
+    }
+
+    /// The seconds waited, all in all, over `n` refusals by a busy reader.
+    fn busy_wait(n: u32) -> f32 {
+        (1..=n)
+            .map(|i| claim_backoff(i, i, false).as_secs_f32())
+            .sum()
+    }
+
+    #[test]
+    fn a_handover_is_polled_as_before() {
+        assert_eq!(claim_backoff(1, 1, false), CLAIM_RETRY);
+        assert_eq!(claim_backoff(5, 5, false), CLAIM_RETRY);
+        assert_eq!(claim_backoff(6, 6, false), CLAIM_RETRY_SLOW);
+        assert_eq!(
+            claim_backoff(CLAIM_BUSY_PATIENCE, CLAIM_BUSY_PATIENCE, false),
+            CLAIM_RETRY_SLOW
+        );
+    }
+
+    #[test]
+    fn a_reader_held_for_hours_is_asked_for_rarely() {
+        let max = claim_backoff(u32::MAX, u32::MAX, false);
+        assert_eq!(max, CLAIM_RETRY_MAX);
+        // 2027-01-01: 108 minutes took 3,247 claims.
+        assert!(busy_wait(260) > 108.0 * 60.0);
+    }
+
+    #[test]
+    fn only_a_busy_reader_backs_off() {
+        // The refusal ended and the reader fails in another way: soon again.
+        assert_eq!(claim_backoff(500, 0, false), CLAIM_RETRY_SLOW);
+        assert_eq!(claim_backoff(1, 0, true), CLAIM_RETRY_SLOW);
+        assert!(is_busy(
+            "net.reactivated.Fprint.Error.AlreadyInUse: Device was already claimed"
+        ));
+        assert!(!is_busy(
+            "net.reactivated.Fprint.Error.Internal: Open failed with error: \
+             The device has already been opened"
+        ));
+        assert!(!is_busy("Device 06cb:019d is already open"));
     }
 
     #[test]
