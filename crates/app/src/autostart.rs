@@ -395,6 +395,8 @@ mod tests {
         fn drop(&mut self) {
             self.end();
             let _ = std::fs::remove_dir_all(&self.folder);
+            // What hears of it late fails here, and not in another test.
+            gtk_test::settle(100);
         }
     }
 
@@ -444,13 +446,20 @@ mod tests {
             gtk_test::settle(100);
             assert_eq!(went.get(), 0);
             let tray = bus.connect();
-            let _name = gio::bus_own_name_on_connection(
-                &tray,
-                TRAY,
-                gio::BusNameOwnerFlags::NONE,
-                |_, _| {},
-                |_, _| {},
-            );
+            // Not `gio::bus_own_name_on_connection`, which panics when its bus
+            // ends, as the watch does.
+            tray.call_sync(
+                Some("org.freedesktop.DBus"),
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "RequestName",
+                Some(&(TRAY, 0u32).to_variant()),
+                None,
+                gio::DBusCallFlags::NONE,
+                1000,
+                gio::Cancellable::NONE,
+            )
+            .unwrap();
             until(|| went.get() > 0);
             // And where it is there already.
             let second = wait(Some(&conn), NEVER);
