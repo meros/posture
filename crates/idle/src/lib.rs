@@ -4,7 +4,7 @@
 //! deliberately NOT inside the panel daemon: the lock lifecycle must not die
 //! with a panel crash. Three sources feed one event loop on this thread:
 //!
-//!   - wayland.rs   ext-idle-notify-v1 timeouts (dim / lock / lock-idle / suspend)
+//!   - wayland.rs   ext-idle-notify-v1 timeouts (dim / lock / lock-idle)
 //!   - logind.rs    PrepareForSleep + sleep delay-inhibitor, session Lock/Unlock
 //!   - locker.rs    supervised `posture lock` child (relaunch-while-locked)
 //!
@@ -21,7 +21,8 @@
 //!    15 m  power outputs off after this much idle time *while locked*;
 //!          any input disarms it and re-powers
 //!     5 m  the same, on battery, when shorter (`Idle::blank_after_on`)
-//!  1200 s  suspend, only on battery
+//!  1200 s  suspend on battery; never while plugged in. The screen dims for the
+//!          last 30 s. Counted here, from the last input (`policy`'s `Nap`)
 //!
 //! The pane is another process, so an edit reaches here as a file: an
 //! inotify watch on `~/.config/posture/settings.json` (`posture_base_core::watch`)
@@ -33,8 +34,8 @@
 //! set of dim / lock / screen-off tiers for a time range, typically the
 //! evening. The same once-a-second check resolves it, so the window opening
 //! and an edit in the pane arrive by one path and re-arm by one comparison.
-//! Suspend is not part of the window: it is battery-only, and cutting an
-//! overnight job short is worse than a late suspend. Crossing INTO the
+//! Suspend is not part of the window: cutting an overnight job short is worse
+//! than a late suspend. Crossing INTO the
 //! window while already idle past its shorter lock tier locks at once, which
 //! is `ext-idle-notify` behaving correctly — the seat has been idle longer
 //! than the timeout being armed.
@@ -181,6 +182,10 @@ impl World for Machine {
     }
     fn idle_inhibited(&self) -> bool {
         posture_system::inhibit::idle_inhibited()
+    }
+    fn remote_login(&self) -> bool {
+        // Not knowing, it stays awake: it asks again in a minute.
+        posture_base_core::logind::remote_login(Duration::from_secs(1)).unwrap_or(true)
     }
 }
 

@@ -415,7 +415,8 @@ timer on battery.
 | `idle.lock_dim_after_s` | `30` | Dim the lock screen |
 | `idle.blank_after_s` | `900` | Turn the screen off while locked |
 | `idle.battery_blank_after_s` | `300` | The same on battery, when it is shorter |
-| `idle.suspend_after_s` | `1200` | Suspend, on battery only |
+| `idle.suspend_after_s` | `1200` | Suspend, on battery |
+| `idle.suspend_after_ac_s` | `0` | Suspend while plugged in, and on a computer without a battery |
 | `idle.night` | `false` | Use the night timers below between two times |
 | `idle.night_from_h`, `idle.night_from_m` | `21`, `0` | When the night timers start |
 | `idle.night_to_h`, `idle.night_to_m` | `7`, `0` | When they end |
@@ -429,6 +430,10 @@ the screen locks at once.
 
 The timers count from your last key press or pointer movement. Closing the lid is not one of them.
 Posture also locks before every sleep.
+
+Before the computer suspends by itself the backlight dims for 30 seconds, and any key stops it. A film,
+a call and No Sleep keep it awake, and so does somebody who is logged in over SSH while it is plugged
+in. When you plug the charger in or out, the other time counts, from your last key press too.
 
 Some rows show up only on a computer that has the part:
 

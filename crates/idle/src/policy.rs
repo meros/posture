@@ -49,6 +49,27 @@ const AWAY_HOLD: Duration = Duration::from_secs(3);
 /// (2026-12-24), and locked a session five seconds after its unlock.
 const AWAY_QUIET: Duration = Duration::from_secs(10);
 
+/// How long the screen is dim before the computer sleeps by itself.
+const SLEEP_WARNING: Duration = Duration::from_secs(30);
+
+/// When to ask again after a login from outside kept the computer awake.
+const SLEEP_RETRY: Duration = Duration::from_secs(60);
+
+/// The way to the sleep that comes from leaving the computer alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Nap {
+    /// Time passes ([`State::sleep_due`]).
+    Counting,
+    /// The warning is on, and the computer sleeps at `at`. `dimmed` when the
+    /// warning is what dimmed the screen.
+    Warned { at: Instant, dimmed: bool },
+    /// Something that can end by itself kept it awake: look again then.
+    Held(Instant),
+    /// Slept, or kept awake. Nothing more until somebody is here again or
+    /// the charger comes or goes.
+    Done,
+}
+
 /// What the rules read from the machine, at the moment they read it.
 pub(crate) trait World {
     fn now(&self) -> Instant;
@@ -62,6 +83,8 @@ pub(crate) trait World {
     fn no_sleep(&self) -> bool;
     /// A compositor idle inhibitor is up.
     fn idle_inhibited(&self) -> bool;
+    /// Somebody is logged in from another computer.
+    fn remote_login(&self) -> bool;
 }
 
 /// What a step asks of the world, in order.
@@ -145,9 +168,9 @@ pub(crate) struct State {
     /// still rescues a dark screen without spamming `output * power on` on
     /// every 2 s pause while unlocked.
     pub blanked: bool,
-    /// The power source as last read, for the blank tier. Read again at every
-    /// arm and on the minute check rather than watched: a minute's lag on an
-    /// unplug costs at most a minute of lit lock screen.
+    /// The power source as last read, for the blank tier and the sleep. Read
+    /// again at every arm and on the minute check: a minute's lag on an
+    /// unplug that was not announced costs at most a minute.
     pub battery: bool,
     /// Why the current locker was started ("idle" | "manual" | "sleep" |
     /// "switch"); decides whether LockerUp blanks the outputs.
@@ -168,6 +191,7 @@ pub(crate) struct State {
     /// The last sign of someone at the machine: the end of input, or an
     /// unlock (a fingerprint or a face is no input to the compositor).
     pub last_input: Option<Instant>,
+    pub nap: Nap,
 }
 
 impl State {
@@ -195,6 +219,28 @@ impl State {
             away_since: None,
             input_active: false,
             last_input: None,
+            nap: Nap::Counting,
+        }
+    }
+
+    /// When the computer has been left alone for long enough to sleep, as
+    /// the power source is now. `None` is never, and while somebody types or
+    /// something holds idle off: both look the same here.
+    fn sleep_due(&self) -> Option<Instant> {
+        let secs = self.cfg.suspend_after_on(self.battery);
+        if secs == 0 || self.input_active {
+            return None;
+        }
+        Some(self.last_input? + Duration::from_secs(u64::from(secs)))
+    }
+
+    /// When the way to sleep goes on.
+    fn nap_at(&self) -> Option<Instant> {
+        let due = self.sleep_due()?;
+        match self.nap {
+            Nap::Counting => Some(due.checked_sub(SLEEP_WARNING).unwrap_or(due)),
+            Nap::Warned { at, .. } | Nap::Held(at) => Some(at),
+            Nap::Done => None,
         }
     }
 
@@ -222,6 +268,7 @@ impl State {
             self.lock_dim_at,
             self.blank_at,
             self.away_lock_at(),
+            self.nap_at(),
         ]
         .into_iter()
         .flatten()
@@ -462,11 +509,12 @@ fn settings(
         );
     }
     let old_lock_dim = s.cfg.lock_dim_after_s;
+    let old_suspend = s.cfg.suspend_after_on(was_battery);
     let cfg_changed = fresh != s.cfg;
     let tier_changed = cfg_changed || s.battery != was_battery;
     if cfg_changed {
         log::info!(
-            "idle: {} — dim {}s to {}%, lock {}s, lock dim {}s, blank {}s, suspend {}s (0 is never)",
+            "idle: {} — dim {}s to {}%, lock {}s, lock dim {}s, blank {}s, suspend {}s on battery and {}s plugged in (0 is never)",
             if reloaded {
                 "settings changed"
             } else if s.saved.in_night(minute) {
@@ -479,10 +527,14 @@ fn settings(
             fresh.lock_after_s,
             fresh.lock_dim_after_s,
             fresh.blank_after_s,
-            fresh.suspend_after_s
+            fresh.suspend_after_s,
+            fresh.suspend_after_ac_s
         );
         s.cfg = fresh;
         out.push(Effect::Retime(s.cfg));
+    }
+    if s.battery != was_battery || s.cfg.suspend_after_on(s.battery) != old_suspend {
+        count_to_sleep(s, out);
     }
     // A blank already counting down was armed against the old tier, or the
     // old power source. Shorten it to the new one, never extend it: the
@@ -574,6 +626,86 @@ fn deadlines(s: &mut State, w: &impl World, out: &mut Vec<Effect>) {
             log::info!("lock.dim: skipped (session inactive, locker gone, dimmed or blanked)");
         }
     }
+    nap(s, w, out);
+}
+
+/// Count to the sleep from the start, and take a warning back.
+fn count_to_sleep(s: &mut State, out: &mut Vec<Effect>) {
+    if let Nap::Warned { dimmed, .. } = s.nap {
+        log::info!("idle.suspend: called off");
+        if dimmed && std::mem::take(&mut s.dimmed) {
+            out.push(Effect::Brightness("idle.suspend.off", Light::Restore));
+        }
+    }
+    s.nap = Nap::Counting;
+}
+
+/// The computer sleeps when nobody has touched it for the time that the power
+/// source has, and the screen dims for the last [`SLEEP_WARNING`] of it. A
+/// charger that comes or goes changes the time and not where it counts from,
+/// so unplugging can find the time over: then the warning starts there.
+fn nap(s: &mut State, w: &impl World, out: &mut Vec<Effect>) {
+    let passed = |s: &State| s.nap_at().is_some_and(|at| w.now() >= at);
+    if !passed(s) {
+        return;
+    }
+    // Nobody may have said that the charger went.
+    let battery = w.on_battery();
+    if battery != s.battery {
+        s.battery = battery;
+        count_to_sleep(s, out);
+        if !passed(s) {
+            return;
+        }
+    }
+    let awake = if !s.session_active {
+        // Never suspend from an inactive session: our idle timers keep
+        // advancing after a VT switch, so an unguarded suspend would sleep
+        // the whole machine out from under the user who is actively on
+        // another VT.
+        Some(("session inactive", Nap::Done))
+    } else if w.no_sleep() {
+        // No Sleep's inhibitor covers logind's *lid* handling, and this tier
+        // is not logind's. Without this the second path wins anyway: shut the
+        // lid on battery, and twenty minutes later the machine this switch
+        // exists to keep awake suspends itself.
+        Some(("No Sleep armed", Nap::Done))
+    } else if !battery && w.remote_login() {
+        Some((
+            "somebody is logged in from outside",
+            Nap::Held(w.now() + SLEEP_RETRY),
+        ))
+    } else {
+        None
+    };
+    if let Some((why, next)) = awake {
+        log::info!("idle.suspend: {why} — skip");
+        count_to_sleep(s, out);
+        s.nap = next;
+        return;
+    }
+    if let Nap::Warned { .. } = s.nap {
+        log::info!(
+            "idle.suspend: {}s idle {}",
+            s.cfg.suspend_after_on(battery),
+            if battery { "on battery" } else { "plugged in" }
+        );
+        s.nap = Nap::Done;
+        out.push(Effect::Suspend);
+        return;
+    }
+    let at = (w.now() + SLEEP_WARNING).max(s.sleep_due().unwrap_or(w.now()));
+    log::info!("idle.suspend: in {}s", (at - w.now()).as_secs());
+    let dimmed = !s.dimmed && !s.blanked;
+    if dimmed {
+        s.dimmed = true;
+        s.lock_dim_at = None;
+        out.push(Effect::Brightness(
+            "idle.suspend.warning",
+            Light::Dim(s.cfg.dim_level),
+        ));
+    }
+    s.nap = Nap::Warned { at, dimmed };
 }
 
 fn event(s: &mut State, ev: Ev, w: &impl World, out: &mut Vec<Effect>) {
@@ -653,6 +785,8 @@ fn event(s: &mut State, ev: Ev, w: &impl World, out: &mut Vec<Effect>) {
         // pause.
         Ev::Resumed(Timeout::LockIdle) => {
             s.input_active = true;
+            // The screen comes back below.
+            s.nap = Nap::Counting;
             if s.blank_at.take().is_some() {
                 log::info!("lock.blank: disarmed (input)");
             }
@@ -678,29 +812,6 @@ fn event(s: &mut State, ev: Ev, w: &impl World, out: &mut Vec<Effect>) {
             }
         }
 
-        Ev::Idled(Timeout::Suspend) => {
-            // Never suspend from an inactive session: our idle timers keep
-            // advancing after a VT switch, so an unguarded suspend would sleep
-            // the whole machine out from under the user who is actively on
-            // another VT.
-            if !s.session_active {
-                log::info!("idle.suspend: session inactive — skip");
-            } else if !w.on_battery() {
-                log::info!("idle.suspend: not on battery — skip");
-            } else if w.no_sleep() {
-                // No Sleep's inhibitor covers logind's *lid* handling, and
-                // this tier is not logind's. Without this the second path
-                // wins anyway: shut the lid on battery, and twenty minutes
-                // later the machine this switch exists to keep awake
-                // suspends itself.
-                log::info!("idle.suspend: No Sleep armed — skip");
-            } else {
-                log::info!("idle.suspend: {}s idle on battery", s.cfg.suspend_after_s);
-                out.push(Effect::Suspend);
-            }
-        }
-        Ev::Resumed(Timeout::Suspend) => {}
-
         Ev::Sleep(true) => {
             log::info!("before-sleep: fire");
             s.sleeping = Some(w.now() + HOLD_MAX);
@@ -725,6 +836,13 @@ fn event(s: &mut State, ev: Ev, w: &impl World, out: &mut Vec<Effect>) {
             out.push(Effect::HoldUnlock(false));
             s.dimmed = false;
             s.blanked = false;
+            // Somebody woke it, so the time counts from here. When it went to
+            // sleep by itself it does so again only after a touch, or when
+            // the charger comes or goes.
+            s.last_input = Some(w.now());
+            if s.nap != Nap::Done {
+                s.nap = Nap::Counting;
+            }
             if s.locker_confirmed {
                 s.battery = w.on_battery();
                 s.blank_at = blank_deadline(&s.cfg, s.battery, w.now(), Duration::ZERO);
@@ -838,6 +956,8 @@ fn event(s: &mut State, ev: Ev, w: &impl World, out: &mut Vec<Effect>) {
         }
         Ev::SessionActive(true) => {
             s.session_active = true;
+            s.last_input = Some(w.now());
+            count_to_sleep(s, out);
             if s.locker_active {
                 // Returning to a locked session: light the outputs so the
                 // lock screen shows instead of a dead panel.
@@ -882,6 +1002,7 @@ fn event(s: &mut State, ev: Ev, w: &impl World, out: &mut Vec<Effect>) {
                 EXIT_UNLOCKED => {
                     log::info!("lock: clean unlock");
                     s.last_input = Some(w.now());
+                    s.nap = Nap::Counting;
                     s.dimmed = false;
                     s.blanked = false;
                     out.push(Effect::SetLockedHint(false));
@@ -922,6 +1043,7 @@ fn event(s: &mut State, ev: Ev, w: &impl World, out: &mut Vec<Effect>) {
         // nothing else would re-arm it). The lock itself is untouched.
         Ev::PowerSource => {
             s.battery = w.on_battery();
+            count_to_sleep(s, out);
             if s.locker_confirmed && s.session_active {
                 log::info!(
                     "lock.blank: power source changed ({}) — lighting outputs",

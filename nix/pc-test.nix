@@ -112,7 +112,8 @@ pkgs.testers.runNixOSTest {
         machine.screenshot("desktop")
 
     with subtest("left alone, it stays awake"):
-        idle_says("idle.suspend: not on battery")
+        # Longer than the time on battery and the warning before it.
+        machine.sleep(60)
         machine.fail("journalctl -b --no-pager | grep -E 'The system will suspend|Performing sleep operation'")
 
     with subtest("an empty password locks and opens"):

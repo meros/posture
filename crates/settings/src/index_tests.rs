@@ -35,7 +35,6 @@ fn synonyms_find_their_row() {
             "Lock & sleep › Idle timers › Screen off after",
         ),
         ("auto lock", "Lock & sleep › Idle timers › Lock after"),
-        ("sleep", "Lock & sleep › Idle timers › Suspend after"),
         ("blur", "Glass › Material › Frost"),
         ("transparency", "Glass › Material › Clarity"),
         ("resolution", "Displays › Display › Resolution"),

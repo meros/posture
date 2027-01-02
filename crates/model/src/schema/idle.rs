@@ -40,9 +40,12 @@ pub struct Idle {
     /// battery override, not "never".
     #[serde(default = "Idle::default_battery_blank_after")]
     pub battery_blank_after_s: u32,
-    /// Suspend after this much idle time, on battery only.
+    /// Suspend after this much idle time on battery.
     #[serde(default = "Idle::default_suspend_after")]
     pub suspend_after_s: u32,
+    /// The same while plugged in, and on a computer without a battery.
+    #[serde(default)]
+    pub suspend_after_ac_s: u32,
     /// Lock when the presence sensor sees you leave. Off, walking away is
     /// no different from sitting still, and the idle tiers do the locking.
     /// Off by default: many laptops have the sensor, and a lock that comes
@@ -182,8 +185,8 @@ impl Idle {
     /// night window out of every consumer — `wayland::Timeouts::from`, the
     /// blank deadline and the log line all take the resolved struct and
     /// never learn that a window exists. Suspend is deliberately not
-    /// substituted: it is battery-only, and a shorter night suspend would
-    /// stop an overnight job on a machine the user left running on purpose.
+    /// substituted: a shorter night suspend would stop an overnight job on a
+    /// machine the user left running on purpose.
     ///
     /// Idempotent, so a resolved struct may be resolved again.
     pub fn resolve(&self, minute_of_day: u16) -> Idle {
@@ -219,6 +222,18 @@ impl Idle {
     }
 }
 
+impl Idle {
+    /// How long until the computer sleeps, in seconds, given the power
+    /// source; zero is "never".
+    pub fn suspend_after_on(&self, on_battery: bool) -> u32 {
+        if on_battery {
+            self.suspend_after_s
+        } else {
+            self.suspend_after_ac_s
+        }
+    }
+}
+
 impl Default for Idle {
     fn default() -> Self {
         Idle {
@@ -229,6 +244,7 @@ impl Default for Idle {
             blank_after_s: Self::default_blank_after(),
             battery_blank_after_s: Self::default_battery_blank_after(),
             suspend_after_s: Self::default_suspend_after(),
+            suspend_after_ac_s: 0,
             walk_away_lock: false,
             face_unlock: true,
             night: false,

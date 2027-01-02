@@ -53,7 +53,7 @@ in
 
     idle.enable =
       lib.mkEnableOption ''
-        the idle manager, which dims, locks, turns the screen off and suspends on battery. It also
+        the idle manager, which dims, locks, turns the screen off and suspends. It also
         locks before every sleep and answers `loginctl lock-session`. Without it nothing does, unless
         a program of yours takes its place
       ''
