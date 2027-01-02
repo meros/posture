@@ -6,6 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
+use gio::prelude::*;
 use gtk4::glib;
 
 use posture_base_core::spawn::{Timeout, spawn_work};
@@ -19,6 +20,9 @@ use posture_system::autostart::{self, Entry, Look};
 const TAG: &str = "posture-startup-apps";
 const YES: &str = "startup-apps-yes";
 const NO: &str = "startup-apps-no";
+
+/// The name the bar's tray takes on the bus.
+const TRAY: &str = "org.kde.StatusNotifierWatcher";
 
 /// How many apps the question names.
 const NAMED: usize = 4;
@@ -48,33 +52,89 @@ pub(crate) fn install(store: &StoreRef) {
 /// starts earlier finds no tray, and many do not look again. Without a tray
 /// they start all the same, a little later.
 fn when_the_tray_is_up(then: impl FnOnce() + 'static) {
-    const WATCHER: &str = "org.kde.StatusNotifierWatcher";
     const LONG_ENOUGH: Duration = Duration::from_secs(10);
-    let late = Rc::new(Timeout::new());
-    let go = {
-        let late = late.clone();
-        let then = Cell::new(Some(then));
-        Rc::new(move || {
-            if let Some(then) = then.take() {
-                late.cancel();
-                then();
-            }
-        })
-    };
-    let on_late = go.clone();
-    late.arm(LONG_ENOUGH, move || {
-        log::warn!("autostart: no tray after {LONG_ENOUGH:?}");
-        on_late();
+    glib::spawn_future_local(async move {
+        let bus = gio::bus_get_future(gio::BusType::Session).await.ok();
+        TrayWait::start(bus.as_ref(), LONG_ENOUGH, then);
     });
-    // Stays for the life of the process: gio does not export the type of its
-    // handle. After the first time it does nothing.
-    gio::bus_watch_name(
-        gio::BusType::Session,
-        WATCHER,
-        gio::BusNameWatcherFlags::NONE,
-        move |_, _, _| go(),
-        |_, _| {},
-    );
+}
+
+/// What [`when_the_tray_is_up`] waits with. Only the clock holds it, so the
+/// wait is over when that is called off.
+struct TrayWait {
+    late: Timeout,
+    /// Follows the owner of the tray's name.
+    tray: RefCell<Option<gio::DBusProxy>>,
+    then: RefCell<Option<Box<dyn FnOnce()>>>,
+}
+
+impl TrayWait {
+    /// `gio::bus_watch_name` is no use here: when the bus goes away it calls
+    /// back without a connection, and the binding panics.
+    fn start(
+        bus: Option<&gio::DBusConnection>,
+        long_enough: Duration,
+        then: impl FnOnce() + 'static,
+    ) {
+        let wait = Rc::new(Self {
+            late: Timeout::new(),
+            tray: RefCell::default(),
+            then: RefCell::new(Some(Box::new(then))),
+        });
+        let on_late = wait.clone();
+        wait.late.arm(long_enough, move || {
+            log::warn!("autostart: no tray after {long_enough:?}");
+            on_late.go();
+        });
+        let Some(bus) = bus else { return };
+        // The session is over, and so are the apps it would have opened.
+        let weak = Rc::downgrade(&wait);
+        bus.connect_local("closed", false, move |_| {
+            if let Some(wait) = weak.upgrade() {
+                wait.end();
+            }
+            None
+        });
+        let weak = Rc::downgrade(&wait);
+        let tray = gio::DBusProxy::new_future(
+            bus,
+            gio::DBusProxyFlags::DO_NOT_LOAD_PROPERTIES
+                | gio::DBusProxyFlags::DO_NOT_CONNECT_SIGNALS
+                | gio::DBusProxyFlags::DO_NOT_AUTO_START,
+            None,
+            Some(TRAY),
+            "/StatusNotifierWatcher",
+            TRAY,
+        );
+        glib::spawn_future_local(async move {
+            let Ok(tray) = tray.await else { return };
+            let Some(wait) = weak.upgrade() else { return };
+            if tray.name_owner().is_some() {
+                wait.go();
+                return;
+            }
+            tray.connect_local("notify::g-name-owner", false, move |_| {
+                if let Some(wait) = weak.upgrade() {
+                    wait.go();
+                }
+                None
+            });
+            wait.tray.replace(Some(tray));
+        });
+    }
+
+    /// What follows when the wait is over, the first time.
+    fn end(&self) -> Option<Box<dyn FnOnce()>> {
+        self.late.cancel();
+        self.tray.take();
+        self.then.take()
+    }
+
+    fn go(&self) {
+        if let Some(then) = self.end() {
+            then();
+        }
+    }
 }
 
 /// Puts the question once there is something to ask about, and takes the
@@ -240,6 +300,7 @@ fn listed(names: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use posture_ui::gtk_test;
 
     #[test]
     fn the_question_names_what_would_open() {
@@ -273,5 +334,141 @@ mod tests {
             "{}",
             q.body
         );
+    }
+
+    /// A session bus of its own, which a test can end.
+    struct Bus {
+        daemon: std::process::Child,
+        folder: std::path::PathBuf,
+    }
+
+    impl Bus {
+        fn start(name: &str) -> Self {
+            let folder = std::env::temp_dir().join(format!("pstr-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&folder).unwrap();
+            let conf = folder.join("bus.conf");
+            let listen = folder.join("bus");
+            std::fs::write(
+                &conf,
+                format!(
+                    "<busconfig><type>session</type><listen>unix:path={}</listen>\
+                     <policy context=\"default\"><allow send_destination=\"*\" eavesdrop=\"true\"/>\
+                     <allow eavesdrop=\"true\"/>\
+                     <allow own=\"*\"/></policy></busconfig>",
+                    listen.display()
+                ),
+            )
+            .unwrap();
+            let daemon = std::process::Command::new("dbus-daemon")
+                .arg("--nofork")
+                .arg("--nopidfile")
+                .arg(format!("--config-file={}", conf.display()))
+                .spawn()
+                .expect("dbus-daemon");
+            for _ in 0..500 {
+                if listen.exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Self { daemon, folder }
+        }
+
+        fn connect(&self) -> gio::DBusConnection {
+            gio::DBusConnection::for_address_sync(
+                &format!("unix:path={}", self.folder.join("bus").display()),
+                gio::DBusConnectionFlags::AUTHENTICATION_CLIENT
+                    | gio::DBusConnectionFlags::MESSAGE_BUS_CONNECTION,
+                None,
+                gio::Cancellable::NONE,
+            )
+            .unwrap()
+        }
+
+        fn end(&mut self) {
+            let _ = self.daemon.kill();
+            let _ = self.daemon.wait();
+        }
+    }
+
+    impl Drop for Bus {
+        fn drop(&mut self) {
+            self.end();
+            let _ = std::fs::remove_dir_all(&self.folder);
+        }
+    }
+
+    /// Waits for the tray, and counts how often the wait led to something.
+    fn wait(bus: Option<&gio::DBusConnection>, long_enough: Duration) -> Rc<Cell<u32>> {
+        let went = Rc::new(Cell::new(0));
+        let count = went.clone();
+        TrayWait::start(bus, long_enough, move || count.set(count.get() + 1));
+        went
+    }
+
+    const NEVER: Duration = Duration::from_secs(3600);
+
+    /// Turn the main loop until `done`, or for five seconds.
+    fn until(done: impl Fn() -> bool) {
+        for _ in 0..500 {
+            if done() {
+                return;
+            }
+            gtk_test::settle(10);
+        }
+        panic!("it never came");
+    }
+
+    #[test]
+    fn the_end_of_the_session_ends_the_wait_for_the_tray() {
+        gtk_test::run("the wait for the tray", || {
+            let mut bus = Bus::start("tray-end");
+            let conn = bus.connect();
+            let went = wait(Some(&conn), Duration::from_millis(600));
+            gtk_test::settle(100);
+            bus.end();
+            until(|| conn.is_closed());
+            // Past the time when the apps start without a tray.
+            gtk_test::settle(800);
+            assert_eq!(went.get(), 0, "nothing starts in a session that has ended");
+            assert_eq!(Rc::strong_count(&went), 1, "the wait is over");
+        });
+    }
+
+    #[test]
+    fn the_wait_ends_once_when_the_tray_comes() {
+        gtk_test::run("the wait for the tray", || {
+            let bus = Bus::start("tray-comes");
+            let conn = bus.connect();
+            let went = wait(Some(&conn), NEVER);
+            gtk_test::settle(100);
+            assert_eq!(went.get(), 0);
+            let tray = bus.connect();
+            let _name = gio::bus_own_name_on_connection(
+                &tray,
+                TRAY,
+                gio::BusNameOwnerFlags::NONE,
+                |_, _| {},
+                |_, _| {},
+            );
+            until(|| went.get() > 0);
+            // And where it is there already.
+            let second = wait(Some(&conn), NEVER);
+            until(|| second.get() > 0);
+            assert_eq!((went.get(), second.get()), (1, 1));
+        });
+    }
+
+    #[test]
+    fn without_a_tray_or_a_bus_it_goes_on_a_little_later() {
+        gtk_test::run("the wait for the tray", || {
+            let bus = Bus::start("tray-never");
+            let conn = bus.connect();
+            for bus in [Some(&conn), None] {
+                let went = wait(bus, Duration::from_millis(50));
+                until(|| went.get() > 0);
+                assert_eq!(went.get(), 1);
+            }
+        });
     }
 }
