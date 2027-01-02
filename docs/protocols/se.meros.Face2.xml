@@ -1,0 +1,120 @@
+<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd">
+<!--
+  Face protocol, version 2. Not in use yet. The meaning of everything here, and the rules that security depends on,
+  are in FACE2.md. This file alone is not enough to write a service or a client.
+
+  Every interface is listed once. Where each one lives:
+    /se/meros/Face2                         Manager, org.freedesktop.DBus.ObjectManager (for the cameras)
+    /se/meros/Face2/camera/<name>           Camera
+    /se/meros/Face2/request/<sender>/<token>  Request
+    a path that the client chooses          Approver, on the client's side
+-->
+<node>
+  <interface name="se.meros.Face2.Manager">
+    <!-- Is this person here? Answered once, when it is over. -->
+    <method name="Verify">
+      <arg name="purpose" type="s" direction="in"/>
+      <arg name="uid" type="u" direction="in"/>
+      <arg name="nonce" type="s" direction="in"/>
+      <arg name="token" type="s" direction="in"/>
+      <arg name="options" type="a{sv}" direction="in"/>
+      <arg name="outcome" type="s" direction="out"/>
+      <arg name="details" type="a{sv}" direction="out"/>
+    </method>
+    <!-- Is somebody here? Feature "presence". Answered once, when it is over. -->
+    <method name="Detect">
+      <arg name="token" type="s" direction="in"/>
+      <arg name="options" type="a{sv}" direction="in"/>
+      <arg name="outcome" type="s" direction="out"/>
+      <arg name="details" type="a{sv}" direction="out"/>
+    </method>
+    <!-- Polkit: se.meros.face2.add-look. Feature "manage". Answered once, when it is over. -->
+    <method name="AddLook">
+      <arg name="uid" type="u" direction="in"/>
+      <arg name="name" type="s" direction="in"/>
+      <arg name="token" type="s" direction="in"/>
+      <arg name="options" type="a{sv}" direction="in"/>
+      <arg name="outcome" type="s" direction="out"/>
+      <arg name="details" type="a{sv}" direction="out"/>
+    </method>
+    <!-- Polkit: se.meros.face2.remove-looks. Feature "manage". -->
+    <method name="RemoveLooks">
+      <arg name="uid" type="u" direction="in"/>
+      <arg name="ids" type="as" direction="in"/>
+    </method>
+    <!-- Polkit: se.meros.face2.reset-lockout. -->
+    <method name="ResetLockout">
+      <arg name="uid" type="u" direction="in"/>
+    </method>
+    <method name="ListLooks">
+      <arg name="uid" type="u" direction="in"/>
+      <arg name="looks" type="aa{sv}" direction="out"/>
+    </method>
+    <method name="GetStatus">
+      <arg name="uid" type="u" direction="in"/>
+      <arg name="status" type="a{sv}" direction="out"/>
+    </method>
+    <!-- Sent only to connections that asked GetStatus for this uid. -->
+    <signal name="StatusChanged">
+      <arg name="uid" type="u"/>
+    </signal>
+    <!-- Feature "approve". The caller's side of a press on Allow. -->
+    <method name="RegisterApprover">
+      <arg name="approver" type="o" direction="in"/>
+    </method>
+    <method name="UnregisterApprover"/>
+    <method name="Decline">
+      <arg name="id" type="s" direction="in"/>
+    </method>
+    <property name="Version" type="u" access="read"/>
+    <property name="Service" type="s" access="read"/>
+    <property name="Passive" type="b" access="read"/>
+    <property name="Purposes" type="as" access="read"/>
+    <property name="Features" type="as" access="read"/>
+    <property name="TemplateProtection" type="s" access="read"/>
+  </interface>
+
+  <interface name="se.meros.Face2.Request">
+    <method name="Cancel"/>
+    <!-- Sent only to the connection that made the request. -->
+    <signal name="Progress">
+      <arg name="feedback" type="s"/>
+      <arg name="details" type="a{sv}"/>
+    </signal>
+  </interface>
+
+  <interface name="se.meros.Face2.Camera">
+    <property name="Name" type="s" access="read"/>
+    <property name="Kinds" type="as" access="read"/>
+    <property name="BuiltIn" type="b" access="read"/>
+    <property name="Allowed" type="b" access="read"/>
+    <property name="Liveness" type="as" access="read"/>
+    <property name="LivenessOn" type="b" access="read"/>
+    <property name="Claims" type="a{sv}" access="read"/>
+  </interface>
+
+  <!-- Implemented by the client that shows the card, called by the service. -->
+  <interface name="se.meros.Face2.Approver">
+    <method name="Asked">
+      <arg name="id" type="s" direction="in"/>
+      <arg name="uid" type="u" direction="in"/>
+      <arg name="details" type="a{sv}" direction="in"/>
+    </method>
+    <method name="Progress">
+      <annotation name="org.freedesktop.DBus.Method.NoReply" value="true"/>
+      <arg name="id" type="s" direction="in"/>
+      <arg name="feedback" type="s" direction="in"/>
+    </method>
+    <!-- The face matched. The answer is the press. -->
+    <method name="Confirm">
+      <arg name="id" type="s" direction="in"/>
+      <arg name="allow" type="b" direction="out"/>
+    </method>
+    <method name="Ended">
+      <annotation name="org.freedesktop.DBus.Method.NoReply" value="true"/>
+      <arg name="id" type="s" direction="in"/>
+      <arg name="outcome" type="s" direction="in"/>
+    </method>
+  </interface>
+</node>
