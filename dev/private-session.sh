@@ -25,7 +25,6 @@
 #   The lists of default apps and the apps that open at login are copies too:
 #   Settings writes them. The rest of ~/.config is linked. An XDG_CONFIG_HOME that is not the
 #   default is the caller's own, and is kept.
-#
 # - Every other service of the computer (bubblewrap). /run is empty, so there is
 #   no system bus and no face login, polkit, logind, NetworkManager or sound
 #   server: posture-polkit-agent once asked the real face login to register it.
@@ -53,8 +52,6 @@
 # In the harness, $PSTR_SESSION is the directory all of this is in.
 
 if [ -z "${PSTR_SESSION:-}" ]; then
-  # Short: a Unix socket's path must fit in 108 bytes, and the longest here
-  # (sway's, the panel's) want about 45 of them.
   _ps_bwrap="${PSTR_BWRAP:-bwrap}"
   if ! command -v "$_ps_bwrap" >/dev/null; then
     echo "private session: needs bubblewrap (bwrap), which keeps the computer's own services out of reach; \`nix develop\` has it" >&2
@@ -66,6 +63,8 @@ if [ -z "${PSTR_SESSION:-}" ]; then
   fi
   # /run is empty in there.
   case "${TMPDIR:-}" in /run/* | /var/run/*) export TMPDIR=/tmp ;; esac
+  # Short: a Unix socket's path must fit in 108 bytes, and the longest here
+  # (sway's, the panel's) want about 45 of them.
   _ps_tmp="${TMPDIR:-/tmp}"
   [ "${#_ps_tmp}" -le 40 ] || _ps_tmp=/tmp
   PSTR_SESSION="$(mktemp -d "$_ps_tmp/pstr-XXXXXX")" || exit 2
@@ -131,13 +130,15 @@ XML
     [ ! -e "$_ps_d" ] || _ps_box+=(--symlink "$(realpath "$_ps_d")" "$_ps_d")
   done
   # What listens (flag 10000) outside /run. Not the other private sessions,
-  # which come and go.
-  while read -r _ _ _ _ps_flags _ _ _ _ps_d; do
-    case "$_ps_flags $_ps_d" in
-      "00010000 /run/"* | "00010000 /var/run/"* | *" "*/pstr-*) ;;
-      "00010000 /"*) [ ! -S "$_ps_d" ] || _ps_box+=(--dev-bind /dev/null "$_ps_d") ;;
+  # which come and go. Read whole and three times: line by line, the kernel's
+  # list leaves out sockets when others open and close meanwhile. An open
+  # connection has the path of its listener, so those go before the sort.
+  while read -r _ _ _ _ _ _ _ _ps_d; do
+    case "$_ps_d" in
+      /run/* | /var/run/* | */pstr-*) ;;
+      /*) [ ! -S "$_ps_d" ] || _ps_box+=(--dev-bind /dev/null "$_ps_d") ;;
     esac
-  done < /proc/net/unix
+  done < <(cat /proc/net/unix /proc/net/unix /proc/net/unix | grep ' 00010000 ' | sort -u -k 8)
   unset DBUS_SYSTEM_BUS_ADDRESS AT_SPI_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET SWAYSOCK I3SOCK \
     PULSE_SERVER PULSE_RUNTIME_PATH PIPEWIRE_REMOTE PIPEWIRE_RUNTIME_DIR SSH_AUTH_SOCK GNOME_KEYRING_CONTROL NOTIFY_SOCKET
 
