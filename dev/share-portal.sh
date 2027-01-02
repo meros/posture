@@ -66,7 +66,7 @@ cfg="$PSTR_SESSION/sway.conf"
   echo "xwayland disable"
   echo "default_border none"
   echo "gaps inner 8"
-  awk '/^[[:space:]]*layer_effects "/{on=1} on{print} on && /^[[:space:]]*}[[:space:]]*$/{on=0}' "$HOME/.config/sway/config" 2>/dev/null
+  awk '/^[[:space:]]*layer_effects "/{on=1} on{print} on && /^[[:space:]]*}[[:space:]]*$/{on=0}' "$HOME/.config/poise/config" 2>/dev/null
 } > "$cfg"
 export SWAYSOCK="$run/sway-ipc.share.sock"
 unset I3SOCK DISPLAY WAYLAND_DISPLAY

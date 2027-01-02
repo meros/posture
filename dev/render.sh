@@ -81,23 +81,23 @@ SOCK="$RUNTIME/sway-render-$$.sock"
 {
   printf 'output %s resolution %sx%s position 0 0 scale %s\n' "$OUTPUT" "$W" "$H" "${PSTR_SCALE:-1}"
   printf 'xwayland disable\n'
-  if [ "${PSTR_COMPOSITOR:-sway}" = poise ]; then
-    LOOK_FROM="${PSTR_GLASS_FROM:-$HOME/.config/poise/config}"
-  else
-    LOOK_FROM="${PSTR_GLASS_FROM:-$HOME/.config/sway/config}"
-  fi
+  LOOK_FROM="${PSTR_GLASS_FROM:-$HOME/.config/poise/config}"
   # PSTR_LOOK=live: the whole look of the session the harness runs in (gaps,
   # corner radius, shadows, fonts, borders, title bars and the glass blocks),
   # so a shot of a window among windows looks like the desktop it documents.
   # What belongs to the machine stays out: no exec, no input or output block
   # (the headless output above and PSTR_WALLPAPER set those), no bindings
   # unless the mode asks for them below, and no workspace pinned to a
-  # connector the nested session does not have.
+  # connector the nested session does not have. Of Poise's own lines only its
+  # look comes along, and only to Poise: poise_keep_ready starts a program,
+  # and sway has an error for each of them.
   if [ "${PSTR_LOOK:-}" = live ] && [ -r "$LOOK_FROM" ]; then
-    awk '
+    awk -v compositor="${PSTR_COMPOSITOR:-sway}" '
       skip && /^[[:space:]]*}[[:space:]]*$/ { skip = 0; next }
       skip { next }
       /^[[:space:]]*(input|output)[[:space:]].*{[[:space:]]*$/ { skip = 1; next }
+      /^[[:space:]]*(input|output)[[:space:]]/ { next }
+      /^[[:space:]]*poise_/ && !(compositor == "poise" && /^[[:space:]]*poise_look[[:space:]]/) { next }
       /^[[:space:]]*(exec|exec_always|bindsym|bindcode|bindswitch)[[:space:]]/ { next }
       /^[[:space:]]*workspace[[:space:]].*[[:space:]]output[[:space:]]/ { next }
       { print }
@@ -145,7 +145,7 @@ SOCK="$RUNTIME/sway-render-$$.sock"
   # sway loaded, so a nested session with no bindings renders a column of
   # dashes and the screenshot misrepresents the feature.
   if [ "$MODE" = "keybinds" ] || [ "$MODE" = "windows" ]; then
-    grep '^bindsym' "${PSTR_KEYBINDS_FROM:-$HOME/.config/sway/config}" 2>/dev/null || true
+    grep '^bindsym' "${PSTR_KEYBINDS_FROM:-$HOME/.config/poise/config}" 2>/dev/null || true
   fi
 } > "$CFG"
 
