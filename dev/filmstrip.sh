@@ -84,11 +84,11 @@ ffmpeg -loglevel error -y -f lavfi \
   # unmatched '}' and the whole rule is dropped, which renders every surface
   # here unfrosted while looking like it worked.
   # PSTR_GLASS=real: the live session's liquid glass (every layer_effects
-  # block of PSTR_GLASS_FROM, default ~/.config/sway/config), as
+  # block of PSTR_GLASS_FROM, default ~/.config/poise/config), as
   # dev/render.sh takes it, for judging a transition against the real
   # material rather than a stand-in blur. Needs a sway with the glass patch
   # (--sway).
-  GLASS_FROM="${PSTR_GLASS_FROM:-$HOME/.config/sway/config}"
+  GLASS_FROM="${PSTR_GLASS_FROM:-$HOME/.config/poise/config}"
   if [ "${PSTR_GLASS:-}" = real ]; then
     # Asked for the real glass and not finding it is an error, not a quiet
     # stand-in: a film judged against the wrong material is worse than none.
