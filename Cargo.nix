@@ -313,6 +313,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "posture-same-features" = rec {
+      packageId = "posture-same-features";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "posture-same-features";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "posture-screenshot" = rec {
       packageId = "posture-screenshot";
       build = internal.buildRustCrateWithFeatures {
@@ -4579,6 +4589,10 @@ rec {
             packageId = "libc";
           }
           {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+          {
             name = "toml";
             packageId = "toml";
           }
@@ -4654,6 +4668,12 @@ rec {
             name = "wayland-protocols-wlr";
             packageId = "wayland-protocols-wlr";
             features = [ "client" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -4795,6 +4815,12 @@ rec {
             packageId = "serde_json";
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-audio" = rec {
@@ -4823,6 +4849,12 @@ rec {
           {
             name = "posture-model";
             packageId = "posture-model";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -4870,6 +4902,12 @@ rec {
           {
             name = "posture-ui";
             packageId = "posture-ui";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -4965,6 +5003,12 @@ rec {
             features = [ "data" ];
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-base-core" = rec {
@@ -5029,6 +5073,12 @@ rec {
             features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-base-gtk" = rec {
@@ -5076,6 +5126,12 @@ rec {
             name = "wayland-protocols";
             packageId = "wayland-protocols";
             features = [ "client" "staging" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -5158,6 +5214,10 @@ rec {
             name = "posture-audio";
             packageId = "posture-audio";
           }
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
         ];
 
       };
@@ -5196,6 +5256,12 @@ rec {
             name = "wayland-protocols-wlr";
             packageId = "wayland-protocols-wlr";
             features = [ "client" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -5250,6 +5316,12 @@ rec {
             packageId = "serde_json";
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-fp" = rec {
@@ -5299,6 +5371,12 @@ rec {
             packageId = "zbus";
             usesDefaultFeatures = false;
             features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -5370,6 +5448,12 @@ rec {
             features = [ "rt" "net" "time" "macros" "io-util" "sync" ];
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-host" = rec {
@@ -5386,6 +5470,12 @@ rec {
           {
             name = "posture-system";
             packageId = "posture-system";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -5441,6 +5531,12 @@ rec {
             packageId = "zbus";
             usesDefaultFeatures = false;
             features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -5529,6 +5625,12 @@ rec {
             features = [ "client" "staging" ];
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-label" = rec {
@@ -5570,6 +5672,12 @@ rec {
           {
             name = "serde_json";
             packageId = "serde_json";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -5638,6 +5746,12 @@ rec {
           {
             name = "swayipc";
             packageId = "swayipc";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -5732,6 +5846,12 @@ rec {
             features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-model" = rec {
@@ -5765,6 +5885,12 @@ rec {
           {
             name = "serde_json";
             packageId = "serde_json";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -5808,6 +5934,12 @@ rec {
           {
             name = "serde_json";
             packageId = "serde_json";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -5869,6 +6001,12 @@ rec {
             packageId = "posture-ui";
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-notifyd" = rec {
@@ -5923,6 +6061,12 @@ rec {
             features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-osd" = rec {
@@ -5964,6 +6108,12 @@ rec {
           {
             name = "posture-ui";
             packageId = "posture-ui";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -6057,6 +6207,12 @@ rec {
             packageId = "serde_json";
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-polkit" = rec {
@@ -6140,6 +6296,12 @@ rec {
             features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-quality" = rec {
@@ -6208,6 +6370,183 @@ rec {
           {
             name = "libc";
             packageId = "libc";
+          }
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
+
+      };
+      "posture-same-features" = rec {
+        crateName = "posture-same-features";
+        version = "0.1.0";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/same-features; };
+        libName = "posture_same_features";
+        dependencies = [
+          {
+            name = "futures-core";
+            packageId = "futures-core";
+            rename = "futures-core-0_3";
+            usesDefaultFeatures = false;
+            features = [ "alloc" "default" "std" ];
+          }
+          {
+            name = "futures-lite";
+            packageId = "futures-lite";
+            rename = "futures-lite-2";
+            usesDefaultFeatures = false;
+            features = [ "alloc" "default" "fastrand" "futures-io" "parking" "race" "std" ];
+          }
+          {
+            name = "gio";
+            packageId = "gio";
+            rename = "gio-0_22";
+            usesDefaultFeatures = false;
+            features = [ "v2_58" "v2_60" "v2_62" "v2_64" "v2_66" ];
+          }
+          {
+            name = "gio-sys";
+            packageId = "gio-sys";
+            rename = "gio-sys-0_22";
+            usesDefaultFeatures = false;
+            features = [ "v2_58" "v2_60" "v2_62" "v2_64" "v2_66" ];
+          }
+          {
+            name = "glib";
+            packageId = "glib";
+            rename = "glib-0_22";
+            usesDefaultFeatures = false;
+            features = [ "default" "futures" "futures-channel" "futures-core" "futures-executor" "futures-task" "futures-util" "gio" "gio-sys" "v2_58" "v2_60" "v2_62" "v2_64" "v2_66" ];
+          }
+          {
+            name = "glib-sys";
+            packageId = "glib-sys";
+            rename = "glib-sys-0_22";
+            usesDefaultFeatures = false;
+            features = [ "v2_58" "v2_60" "v2_62" "v2_64" "v2_66" ];
+          }
+          {
+            name = "gobject-sys";
+            packageId = "gobject-sys";
+            rename = "gobject-sys-0_22";
+            usesDefaultFeatures = false;
+            features = [ "v2_58" "v2_62" "v2_66" ];
+          }
+          {
+            name = "log";
+            packageId = "log";
+            rename = "log-0_4";
+            usesDefaultFeatures = false;
+            features = [ "alloc" "std" ];
+          }
+          {
+            name = "memchr";
+            packageId = "memchr";
+            rename = "memchr-2";
+            usesDefaultFeatures = false;
+            features = [ "alloc" "default" "std" ];
+          }
+          {
+            name = "serde_core";
+            packageId = "serde_core";
+            rename = "serde_core-1";
+            usesDefaultFeatures = false;
+            features = [ "alloc" "result" "std" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            rename = "serde_json-1";
+            usesDefaultFeatures = false;
+            features = [ "default" "std" "unbounded_depth" ];
+          }
+          {
+            name = "wayland-backend";
+            packageId = "wayland-backend";
+            rename = "wayland-backend-0_3";
+            usesDefaultFeatures = false;
+            features = [ "client_system" ];
+          }
+          {
+            name = "wayland-protocols";
+            packageId = "wayland-protocols";
+            rename = "wayland-protocols-0_32";
+            usesDefaultFeatures = false;
+            features = [ "client" "server" "staging" "wayland-client" "wayland-server" ];
+          }
+          {
+            name = "wayland-sys";
+            packageId = "wayland-sys";
+            rename = "wayland-sys-0_31";
+            usesDefaultFeatures = false;
+            features = [ "client" ];
+          }
+        ];
+        buildDependencies = [
+          {
+            name = "clang-sys";
+            packageId = "clang-sys";
+            rename = "clang-sys-1";
+            usesDefaultFeatures = false;
+            features = [ "clang_10_0" "clang_11_0" "clang_3_5" "clang_3_6" "clang_3_7" "clang_3_8" "clang_3_9" "clang_4_0" "clang_5_0" "clang_6_0" "clang_7_0" "clang_8_0" "clang_9_0" ];
+          }
+          {
+            name = "proc-macro2";
+            packageId = "proc-macro2";
+            rename = "proc-macro2-1";
+            usesDefaultFeatures = false;
+            features = [ "default" "proc-macro" "span-locations" ];
+          }
+          {
+            name = "quote";
+            packageId = "quote";
+            rename = "quote-1";
+            usesDefaultFeatures = false;
+            features = [ "default" "proc-macro" ];
+          }
+          {
+            name = "serde_core";
+            packageId = "serde_core";
+            rename = "serde_core-1";
+            usesDefaultFeatures = false;
+            features = [ "alloc" "result" "std" ];
+          }
+          {
+            name = "syn";
+            packageId = "syn 2.0.119";
+            rename = "syn-2";
+            usesDefaultFeatures = false;
+            features = [ "clone-impls" "default" "derive" "extra-traits" "full" "parsing" "printing" "proc-macro" "visit-mut" ];
+          }
+          {
+            name = "syn";
+            packageId = "syn 3.0.9";
+            rename = "syn-3";
+            usesDefaultFeatures = false;
+            features = [ "clone-impls" "default" "derive" "extra-traits" "fold" "full" "parsing" "printing" "proc-macro" "visit-mut" ];
+          }
+          {
+            name = "toml_datetime";
+            packageId = "toml_datetime";
+            rename = "toml_datetime-1";
+            usesDefaultFeatures = false;
+            features = [ "alloc" "default" "std" ];
+          }
+          {
+            name = "toml_parser";
+            packageId = "toml_parser";
+            rename = "toml_parser-1";
+            usesDefaultFeatures = false;
+            features = [ "alloc" "default" "std" ];
+          }
+          {
+            name = "winnow";
+            packageId = "winnow";
+            rename = "winnow-1";
+            usesDefaultFeatures = false;
+            features = [ "alloc" "ascii" "binary" "default" "parser" "std" ];
           }
         ];
 
@@ -6287,6 +6626,10 @@ rec {
           }
         ];
         devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
           {
             name = "wayland-protocols";
             packageId = "wayland-protocols";
@@ -6400,6 +6743,12 @@ rec {
             packageId = "serde_json";
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-settings-kit" = rec {
@@ -6433,6 +6782,12 @@ rec {
           {
             name = "serde_json";
             packageId = "serde_json";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -6503,6 +6858,12 @@ rec {
             packageId = "swayipc";
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-switch-user" = rec {
@@ -6543,6 +6904,12 @@ rec {
             packageId = "zbus";
             usesDefaultFeatures = false;
             features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -6627,6 +6994,12 @@ rec {
             features = [ "tokio" "blocking-api" "p2p" "bus-impl" ];
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-tokens" = rec {
@@ -6640,6 +7013,12 @@ rec {
             name = "serde";
             packageId = "serde";
             features = [ "derive" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -6731,6 +7110,12 @@ rec {
             packageId = "wayland-scanner";
           }
         ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
+        ];
 
       };
       "posture-video" = rec {
@@ -6776,6 +7161,12 @@ rec {
           {
             name = "pkg-config";
             packageId = "pkg-config";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
           }
         ];
 
@@ -6862,6 +7253,10 @@ rec {
           }
         ];
         devDependencies = [
+          {
+            name = "posture-same-features";
+            packageId = "posture-same-features";
+          }
           {
             name = "serde_json";
             packageId = "serde_json";

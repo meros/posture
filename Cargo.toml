@@ -63,6 +63,7 @@ posture-dmenu = { path = "crates/dmenu" }
 posture-share = { path = "crates/share" }
 posture-label = { path = "crates/label" }
 posture-app = { path = "crates/app" }
+posture-same-features = { path = "crates/same-features" }
 
 gtk4 = { version = "0.11", features = ["v4_14"] }
 gtk4-layer-shell = "0.8"

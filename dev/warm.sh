@@ -92,6 +92,9 @@ case "${1:-}" in
     used >"$new/used" || { echo "warm: run dev/check.sh here first" >&2; exit 1; }
     copy "$PWD/target/debug" "$new/debug" "$new/used"
     echo "$base" >"$new/base"
+    # The pass of dev/check-features.py: a hash of all that it read, so it
+    # counts only where that is the same.
+    cp target/check-features-passed "$new/" 2>/dev/null || true
     rm -rf "$store/old"
     [ ! -d "$store/current" ] || mv "$store/current" "$store/old"
     mv "$new" "$store/current"
@@ -122,6 +125,7 @@ case "${1:-}" in
     # Git knows its files by their dates: without this the next `git checkout .`
     # writes every one of them again, and then all is built again.
     git update-index -q --refresh || true
+    cp "$store/current/check-features-passed" target/ 2>/dev/null || true
     # Last, so an interrupted load leaves no target/debug that looks whole.
     mv "$part" target/debug
     echo "warm: target/ starts from saved output; $(grep -c '^new' "$part.plan" || true) files differ" >&2

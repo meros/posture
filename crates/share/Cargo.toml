@@ -22,3 +22,6 @@ swayipc.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+posture-same-features.workspace = true

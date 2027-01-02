@@ -31,6 +31,7 @@ posture-app.workspace = true
 log.workspace = true
 
 [dev-dependencies]
+posture-same-features.workspace = true
 # tests/layering.rs reads every crate's manifest.
 toml = "1"
 # tests/fp_verify_orphan.rs builds the pipe the PAM module would.

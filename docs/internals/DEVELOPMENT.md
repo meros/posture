@@ -41,8 +41,10 @@ target/debug/posture
 | Before an install or a release, and after a change to how something is drawn | `dev/gate.sh` | the leak soak, hidden buffers, live pictures and frame times. Needs a GPU and a calm computer, about five minutes. `--here` leaves the soak to the run on `main`, and `--bin` measures a program that is built |
 
 `dev/check.sh` is the one command to run while you work. It takes the whole workspace, since cargo
-compiles only what an edit reaches; `cargo test -p <crate>` is slower, because it picks other
-dependency features and compiles many crates again. Widget tests run in a headless sway, and each
+compiles only what an edit reaches. `cargo test -p <crate>` uses the same build: cargo alone would give
+the libraries other features for each choice of crates and build them again, so every crate has
+`posture-same-features` among its dev-dependencies. The check fails when a change to a `Cargo.toml`
+breaks this, and says what to do (`dev/check-features.py`). Widget tests run in a headless sway, and each
 test program gets a temporary home, so nothing of yours is in reach.
 
 `dev/changed.sh` decides what a change can break, and a file it does not know counts as code. When a
@@ -120,6 +122,7 @@ earlier rows, or earlier in its own row, so a new crate needs a place here.
 
 | Layer | Crates | What they hold |
 |---|---|---|
+| Builds | `same-features` | no code: every crate's tests ask for it, so that `cargo -p` and `--workspace` use the same build |
 | Foundation | `base-core` | no GTK: spawning work, file watches, the observed-state cell, sway IPC, logind, the providers for face unlock and the sudo card, user names, naming rules, the logger and the panic hook |
 | | `tokens` | the design tokens: colour scales, contrast, motion, the emitted CSS variables |
 | | `model` | the settings schema and store, keyboard layouts, the wallpaper's parsing |

@@ -1,0 +1,41 @@
+# Written by `dev/check-features.py --write`, which says why. No crate of ours uses these libraries by this list.
+[package]
+name = "posture-same-features"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+futures-core-0_3 = { package = "futures-core", version = "0.3", default-features = false, features = ["alloc", "default", "std"] }
+futures-lite-2 = { package = "futures-lite", version = "2", default-features = false, features = ["alloc", "default", "fastrand", "futures-io", "parking", "race", "std"] }
+gio-0_22 = { package = "gio", version = "0.22", default-features = false, features = ["v2_58", "v2_60", "v2_62", "v2_64", "v2_66"] }
+gio-sys-0_22 = { package = "gio-sys", version = "0.22", default-features = false, features = ["v2_58", "v2_60", "v2_62", "v2_64", "v2_66"] }
+glib-0_22 = { package = "glib", version = "0.22", default-features = false, features = ["default", "futures", "futures-channel", "futures-core", "futures-executor", "futures-task", "futures-util", "gio", "gio-sys", "v2_58", "v2_60", "v2_62", "v2_64", "v2_66"] }
+glib-sys-0_22 = { package = "glib-sys", version = "0.22", default-features = false, features = ["v2_58", "v2_60", "v2_62", "v2_64", "v2_66"] }
+gobject-sys-0_22 = { package = "gobject-sys", version = "0.22", default-features = false, features = ["v2_58", "v2_62", "v2_66"] }
+log-0_4 = { package = "log", version = "0.4", default-features = false, features = ["alloc", "std"] }
+memchr-2 = { package = "memchr", version = "2", default-features = false, features = ["alloc", "default", "std"] }
+serde_core-1 = { package = "serde_core", version = "1", default-features = false, features = ["alloc", "result", "std"] }
+serde_json-1 = { package = "serde_json", version = "1", default-features = false, features = ["default", "std", "unbounded_depth"] }
+wayland-backend-0_3 = { package = "wayland-backend", version = "0.3", default-features = false, features = ["client_system"] }
+wayland-protocols-0_32 = { package = "wayland-protocols", version = "0.32", default-features = false, features = ["client", "server", "staging", "wayland-client", "wayland-server"] }
+wayland-sys-0_31 = { package = "wayland-sys", version = "0.31", default-features = false, features = ["client"] }
+
+[build-dependencies]
+clang-sys-1 = { package = "clang-sys", version = "1", default-features = false, features = ["clang_10_0", "clang_11_0", "clang_3_5", "clang_3_6", "clang_3_7", "clang_3_8", "clang_3_9", "clang_4_0", "clang_5_0", "clang_6_0", "clang_7_0", "clang_8_0", "clang_9_0"] }
+proc-macro2-1 = { package = "proc-macro2", version = "1", default-features = false, features = ["default", "proc-macro", "span-locations"] }
+quote-1 = { package = "quote", version = "1", default-features = false, features = ["default", "proc-macro"] }
+serde_core-1 = { package = "serde_core", version = "1", default-features = false, features = ["alloc", "result", "std"] }
+syn-2 = { package = "syn", version = "2", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "visit-mut"] }
+syn-3 = { package = "syn", version = "3", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "fold", "full", "parsing", "printing", "proc-macro", "visit-mut"] }
+toml_datetime-1 = { package = "toml_datetime", version = "1", default-features = false, features = ["alloc", "default", "std"] }
+toml_parser-1 = { package = "toml_parser", version = "1", default-features = false, features = ["alloc", "default", "std"] }
+winnow-1 = { package = "winnow", version = "1", default-features = false, features = ["alloc", "ascii", "binary", "default", "parser", "std"] }
