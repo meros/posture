@@ -39,6 +39,8 @@ export CARGO_BUILD_JOBS="${PSTR_JOBS:-2}"
 target="${CARGO_TARGET_DIR:-target}"
 mkdir -p "$target"
 log="$target/check-tests.log" lint="$target/check-clippy.log"
+# What cargo built or found built, for dev/warm.sh.
+used="$target/check-used"
 status=0
 
 if [ -z "$tests_only" ] && ! cargo fmt --all --check >/dev/null 2>&1; then
@@ -46,7 +48,8 @@ if [ -z "$tests_only" ] && ! cargo fmt --all --check >/dev/null 2>&1; then
 fi
 
 SECONDS=0
-if ! cargo test --workspace --no-run --quiet >"$log" 2>&1; then
+if ! cargo test --workspace --no-run --quiet --message-format=json-render-diagnostics \
+  2>"$log" >"$used-tests.json"; then
   grep -E '^(error|warning)|^ *-->' "$log" | head -n 60 | grep . || tail -n 20 "$log"
   echo "check: does not compile (whole log: $log)"; exit 1
 fi
@@ -55,7 +58,8 @@ compiled=$SECONDS
 
 # Clippy needs the build directory, which the tests, once compiled, do not.
 if [ -z "$tests_only" ]; then
-  nice cargo clippy --workspace --all-targets --quiet -- -D warnings >"$lint" 2>&1 &
+  nice cargo clippy --workspace --all-targets --quiet --message-format=json-render-diagnostics \
+    -- -D warnings 2>"$lint" >"$used-clippy.json" &
   clippy=$!
 fi
 
