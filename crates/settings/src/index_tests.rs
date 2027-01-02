@@ -136,6 +136,16 @@ fn a_terminals_colours_are_found_and_called_so() {
     }
 }
 
+#[test]
+fn a_full_disk_finds_the_storage_group() {
+    super::install_search();
+    for query in ["disk", "storage", "space", "full"] {
+        let hits = search::find(query);
+        let found = |h: &search::Hit| h.path.starts_with("System › Storage") && h.clear;
+        assert!(hits.iter().any(found), "{query}");
+    }
+}
+
 /// "reset" names no row: every pane has one. The empty search says where it is
 /// instead of "try another word". "default" is the start of "default browser".
 #[test]

@@ -1,5 +1,6 @@
 mod autostart;
 mod command;
+mod disk;
 #[cfg(test)]
 mod names_tests;
 pub mod preview;
@@ -740,6 +741,16 @@ pub fn run() {
 
         // Apps that open at login: they start now, or are asked about.
         autostart::install(&store_activate);
+
+        // A disk that is nearly full.
+        {
+            let surfaces = Rc::downgrade(&surfaces);
+            disk::install(&store_activate, move || {
+                if let Some(surfaces) = surfaces.upgrade() {
+                    surfaces.open_settings(posture_settings::Open::Row(disk::ROW.into()));
+                }
+            });
+        }
 
         // Quiet by context: popups held while a screen is shared, mirrored
         // or fullscreen, and one card at the end if anything was held.

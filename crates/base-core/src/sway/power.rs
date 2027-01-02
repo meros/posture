@@ -47,6 +47,17 @@ pub fn wake() -> Result<(), String> {
     failure
 }
 
+/// Whether no screen is on. `false` when the compositor does not say.
+pub fn all_off() -> bool {
+    connect()
+        .and_then(|mut c| c.get_outputs())
+        .is_ok_and(|outputs| none_lit(&outputs))
+}
+
+fn none_lit(outputs: &[Output]) -> bool {
+    !outputs.iter().any(|o| o.active && o.power)
+}
+
 fn run(c: &mut Connection, cmd: &str) -> Result<(), Error> {
     c.run_command(cmd)?.into_iter().collect()
 }
@@ -79,5 +90,7 @@ mod tests {
             output("turned off in the layout", false, false),
         ];
         assert_eq!(dark(&outputs).collect::<Vec<_>>(), ["dark"]);
+        assert!(!none_lit(&outputs));
+        assert!(none_lit(&outputs[1..]) && none_lit(&[]));
     }
 }

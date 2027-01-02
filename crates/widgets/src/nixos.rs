@@ -7,7 +7,12 @@ use posture_ui::ui;
 /// "Copy as Nix" for one `line` of a NixOS configuration. Whoever shows it
 /// does so on NixOS only.
 pub fn copy_button(line: &'static str) -> gtk4::Button {
-    let button = ui::button("Copy as Nix", ui::Kind::Secondary);
+    copy_line_button("Copy as Nix", line)
+}
+
+/// A button called `label` that copies `line`.
+pub fn copy_line_button(label: &'static str, line: &'static str) -> gtk4::Button {
+    let button = ui::button(label, ui::Kind::Secondary);
     button.set_halign(gtk4::Align::Start);
     button.set_tooltip_text(Some(line));
     let back = posture_base_core::spawn::Timeout::new();
@@ -18,7 +23,7 @@ pub fn copy_button(line: &'static str) -> gtk4::Button {
         let b = b.downgrade();
         back.arm(std::time::Duration::from_secs(2), move || {
             if let Some(b) = b.upgrade() {
-                b.set_label("Copy as Nix");
+                b.set_label(label);
             }
         });
     });

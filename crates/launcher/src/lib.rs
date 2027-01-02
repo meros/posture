@@ -42,7 +42,7 @@ use posture_system::apps::defaults;
 
 use elephant::{Daemon, SearchResult};
 
-pub use apps::PROVIDER as APP_PROVIDER;
+pub use apps::{PROVIDER as APP_PROVIDER, has_terminal, launch as launch_app, launch_in_terminal};
 pub use command_stream::{CommandEvent, CommandStream, StreamKind};
 pub use sources::{Action, Page, Query, Ran};
 pub use windows::{WindowEntry, parse_con_id};

@@ -78,18 +78,8 @@ fn uptime(text: &str) -> Option<u64> {
 }
 
 fn disk(mount: &'static str) -> Option<Disk> {
-    let path = std::ffi::CString::new(mount).ok()?;
-    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `path` is NUL-terminated and `st` is a valid out-pointer.
-    if unsafe { libc::statvfs(path.as_ptr(), &mut st) } != 0 {
-        return None;
-    }
-    let frsize = st.f_frsize as u64;
-    Some(Disk {
-        mount,
-        free: st.f_bavail as u64 * frsize,
-        total: st.f_blocks as u64 * frsize,
-    })
+    let (free, total) = posture_system::disk::space(mount)?;
+    Some(Disk { mount, free, total })
 }
 
 fn made_up() -> Facts {

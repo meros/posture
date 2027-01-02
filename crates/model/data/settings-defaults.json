@@ -153,6 +153,9 @@
   "startup": {
     "apps": null
   },
+  "storage": {
+    "warn": true
+  },
   "network": {
     "ask_passwords": true
   }

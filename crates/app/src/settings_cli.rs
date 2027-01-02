@@ -49,6 +49,7 @@ sections and fields (crates/model/data/settings-defaults.json has every default)
   modules    off (a JSON list of the modules to switch off: [\"backup\"])
   names      workspaces, keys (JSON objects: docs/SETTINGS.md)
   startup    apps (true opens the apps that are set to open at login, from the next login)
+  storage    warn (when a disk is nearly full)
   daylight   fixed_times, day_from_h, day_from_m, night_from_h, night_from_m,
              latitude, longitude, sunrise_offset_m, sunset_offset_m
   pins       size (small|medium|large),
