@@ -61,9 +61,13 @@ optional tool in [`dev/live/`](../../dev/live/README.md).
 
 Every script that boots a compositor does so in a private session (`dev/private-session.sh`): its
 own runtime directory, a bus without services, and copies of the shell's settings, cache and state.
-A run changes nothing in yours. The variables that open a page or stand in for a device
-(`POSTURE_PREVIEW_*`, `POSTURE_PANEL_QUERY` and the like) work only there; the program reads them
-through `posture_base_core::demo`.
+A run changes nothing in yours. Bubblewrap gives it an empty `/run` and no network, so no program in
+it reaches a service of your computer, such as the system bus, polkit or face login
+(`dev/test-private-session.sh` tries). `nix develop` has bubblewrap; without it nothing runs.
+A module that keeps its state in `/run` shows none in a picture.
+
+The variables that open a page or stand in for a device (`POSTURE_PREVIEW_*`, `POSTURE_PANEL_QUERY`
+and the like) work only there; the program reads them through `posture_base_core::demo`.
 
 They draw in software, so a run in the background cannot hold up your desktop's frames. `PSTR_GPU=1`
 draws on the GPU, and the tools that time frames or count GPU buffers do that by themselves.

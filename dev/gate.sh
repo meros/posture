@@ -54,6 +54,10 @@ fi &&
   nix develop -c cargo build --quiet -p posture-jump --example video ||
   { echo "gate: does not build"; exit 1; }
 
+# The measurements run outside the dev shell, which has it (dev/private-session.sh).
+PSTR_BWRAP="${PSTR_BWRAP:-$(nix develop -c sh -c 'command -v bwrap' | tail -n 1)}"
+export PSTR_BWRAP
+
 failed="" missing=""
 # measure NAME TRIES COMMAND...: a failed try is repeated, since one run can
 # be noisy and a real regression fails them all.

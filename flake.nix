@@ -162,6 +162,8 @@
             shellcheck
             libnotify
             dbus
+            # dev/private-session.sh
+            bubblewrap
           ];
           build = {
             buildInputs = runtimeDeps;
@@ -271,6 +273,7 @@
                 nativeBuildInputs = [
                   pkgs.sway
                   pkgs.dbus
+                  pkgs.bubblewrap
                   pkgs.libnotify
                   self.packages.${system}.posture
                 ];

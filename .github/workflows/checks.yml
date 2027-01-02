@@ -178,6 +178,13 @@ jobs:
       - name: Build
         if: steps.changed.outputs.soak
         run: nix develop .#ci -c cargo build --quiet
+      # Ubuntu keeps namespaces from programs it does not know, and bubblewrap needs them.
+      - name: Let bubblewrap make a namespace
+        if: steps.changed.outputs.soak
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Can a test reach a service of the computer?
+        if: steps.changed.outputs.soak
+        run: nix develop .#ci -c dev/test-private-session.sh
       - name: Leak soak
         if: steps.changed.outputs.soak
         run: nix develop .#ci -c dev/leak-soak.sh --bin target/debug/posture --reps 10 --split
