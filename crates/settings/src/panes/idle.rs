@@ -49,7 +49,7 @@ struct Timer {
     set: fn(&mut Idle, u32),
 }
 
-static TIMERS: [Timer; 6] = [
+static TIMERS: [Timer; 5] = [
     Timer {
         label: "Dim after",
         hint: "Fade the backlight after this much idle time. Any input restores it.",
@@ -85,19 +85,38 @@ static TIMERS: [Timer; 6] = [
         get: |i| i.battery_blank_after_s,
         set: |i, v| i.battery_blank_after_s = v,
     },
+];
+
+/// The group Sleep: a row for each power source, and one for a computer that
+/// has no battery, where the time for "plugged in" is the only one.
+static SLEEP_TIMERS: [Timer; 3] = [
     Timer {
-        label: "Suspend after",
-        hint: "On battery only: never while plugged in, never with No Sleep on, never for a session that is not in front of the screen.",
+        label: "On battery",
+        hint: "The screen dims for the last 30 seconds, and any key stops it. A film, a call and No Sleep keep the computer awake.",
         ladder: SUSPEND_LADDER,
         get: |i| i.suspend_after_s,
         set: |i, v| i.suspend_after_s = v,
+    },
+    Timer {
+        label: "Plugged in",
+        hint: "The screen dims for the last 30 seconds, and any key stops it. A film, a call and No Sleep keep the computer awake, and so does somebody who is logged in over SSH.",
+        ladder: SUSPEND_LADDER,
+        get: |i| i.suspend_after_ac_s,
+        set: |i, v| i.suspend_after_ac_s = v,
+    },
+    Timer {
+        label: "After",
+        hint: "The screen dims for the last 30 seconds, and any key stops it. A film, a call and No Sleep keep the computer awake, and so does somebody who is logged in over SSH.",
+        ladder: SUSPEND_LADDER,
+        get: |i| i.suspend_after_ac_s,
+        set: |i, v| i.suspend_after_ac_s = v,
     },
 ];
 
 /// The three tiers the night window replaces, over the same ladders as
 /// their daytime counterparts so both halves of a decision read alike.
-/// Suspend is absent on purpose: it is battery-only, and a shorter night
-/// suspend would stop an overnight job (`Idle::resolve`).
+/// Suspend is absent on purpose: a shorter night suspend would stop an
+/// overnight job (`Idle::resolve`).
 static NIGHT_TIMERS: [Timer; 3] = [
     Timer {
         label: "Dim after",
@@ -144,10 +163,18 @@ fn describe(idle: &Idle, host: Host) -> String {
     text.push_str(&format!("screen off {}", lower(idle.blank_after_s)));
     if host.battery {
         text.push_str(&format!(
-            " ({} on battery), suspend {} on battery",
-            lower(idle.blank_after_on(true)),
-            lower(idle.suspend_after_s)
+            " ({} on battery)",
+            lower(idle.blank_after_on(true))
         ));
+    }
+    if host.suspend && host.battery {
+        text.push_str(&format!(
+            ", sleep {} on battery and {} plugged in",
+            lower(idle.suspend_after_s),
+            lower(idle.suspend_after_ac_s)
+        ));
+    } else if host.suspend {
+        text.push_str(&format!(", sleep {}", lower(idle.suspend_after_ac_s)));
     }
     if idle.night {
         text.push_str(&format!(
@@ -183,7 +210,6 @@ fn subtitle_for(label: &str) -> Option<&'static str> {
         "Dim while locked" => "Fades the lock screen before blanking",
         "Screen off after" => "Counted while the lock screen is up",
         "Screen off on battery" => "A shorter wait on battery",
-        "Suspend after" => "On battery only",
         _ => return None,
     })
 }
@@ -195,7 +221,9 @@ fn on_host(label: &str, host: Host) -> bool {
         "Lock when I walk away" => host.presence,
         // The dimming is the backlight's; there is no other.
         "Dim after" | "Dim while locked" | "Dim to" => host.backlight,
-        "Screen off on battery" | "Suspend after" => host.battery,
+        "Screen off on battery" => host.battery,
+        "On battery" | "Plugged in" => host.suspend && host.battery,
+        "After" => host.suspend && !host.battery,
         "Face unlock"
         | "Face for administrator access"
         | "Pill under the lens"
@@ -205,8 +233,17 @@ fn on_host(label: &str, host: Host) -> bool {
     }
 }
 
+/// The row of `timer` and its dropdown, with the rungs that it was built from.
+fn timer_row(timer: &Timer, idle: &Idle) -> (gtk4::Box, gtk4::DropDown, Durations) {
+    let durations = Durations::new(timer.ladder, (timer.get)(idle));
+    let labels = durations.labels();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let (row, dropdown) = dropdown_row(timer.label, timer.hint, &labels);
+    (row, dropdown, durations)
+}
+
 struct State {
-    /// The [`TIMERS`] that the host has, with the rungs each dropdown was
+    /// The [`TIMERS`] and [`SLEEP_TIMERS`] that the host has, with the rungs each dropdown was
     /// built from.
     dropdowns: Vec<(&'static Timer, gtk4::DropDown, Durations)>,
     /// The same of [`NIGHT_TIMERS`].
@@ -366,10 +403,7 @@ impl IdlePane {
         let idle = store::current().idle();
         let mut dropdowns = Vec::new();
         for timer in TIMERS.iter().filter(|t| on_host(t.label, host)) {
-            let durations = Durations::new(timer.ladder, (timer.get)(&idle));
-            let labels = durations.labels();
-            let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let (row, dropdown) = dropdown_row(timer.label, timer.hint, &labels);
+            let (row, dropdown, durations) = timer_row(timer, &idle);
             if let Some(line) = subtitle_for(timer.label) {
                 form::subtitle(&row, line);
             }
@@ -389,13 +423,20 @@ impl IdlePane {
             group.append(&dim_row);
         }
 
+        let sleep = section_box("Sleep", "Posture locks before every sleep.");
+        for timer in SLEEP_TIMERS.iter().filter(|t| on_host(t.label, host)) {
+            let (row, dropdown, durations) = timer_row(timer, &idle);
+            sleep.append(&row);
+            dropdowns.push((timer, dropdown, durations));
+        }
+
         // The night window. The switch is the first row and the rest hangs
         // off `night_body`, so turning it off greys the values instead of
         // hiding them: what the window would do stays readable, and stays in
         // the file, while it is not doing it.
         let night_group = section_box(
             "Night window",
-            "Shorter timers for the hours you choose here, such as the night. Outside them the timers above hold. Suspend has no night timer.",
+            "Shorter timers for the hours you choose here, such as the night. Outside them the timers above hold. Sleep has no night timer.",
         );
         let (night_row, night) = switch_row(
             "Use a night window",
@@ -422,10 +463,7 @@ impl IdlePane {
 
         let mut night_dropdowns = Vec::new();
         for timer in NIGHT_TIMERS.iter().filter(|t| on_host(t.label, host)) {
-            let durations = Durations::new(timer.ladder, (timer.get)(&idle));
-            let labels = durations.labels();
-            let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let (row, dropdown) = dropdown_row(timer.label, timer.hint, &labels);
+            let (row, dropdown, durations) = timer_row(timer, &idle);
             form::dependent(&[&row]);
             night_body.append(&row);
             night_dropdowns.push((timer, dropdown, durations));
@@ -588,6 +626,9 @@ impl IdlePane {
         }
 
         root.append(&group);
+        if host.suspend {
+            root.append(&sleep);
+        }
         root.append(&night_group);
         if host.presence || host.face {
             root.append(&lock);
@@ -626,8 +667,10 @@ pub const SEARCH: &[Entry] = &[
     row("Idle timers", "Dim while locked", "Dim the backlight while the lock screen is up", &["lock dim", "dim", "screen dim", "lock screen", "oled", "burn-in", "backlight", "idle"]).keys(&["idle.lock_dim_after_s"]),
     row("Idle timers", "Screen off after", "Turn the screens off while locked", &["screen timeout", "display off", "monitor off", "screen off", "blank", "dpms", "timeout", "screensaver"]).keys(&["idle.blank_after_s"]),
     row("Idle timers", "Screen off on battery", "A shorter screen-off while locked on battery", &["battery", "screen timeout", "display off", "screen off", "blank", "dpms", "unplugged"]).keys(&["idle.battery_blank_after_s"]),
-    row("Idle timers", "Suspend after", "Sleep on battery when idle", &["sleep", "suspend", "hibernate", "battery", "standby"]).keys(&["idle.suspend_after_s"]),
     row("Idle timers", "Dim to", "How far the dim tier turns the backlight down", &["dim level", "brightness", "backlight"]).keys(&["idle.dim_level"]),
+    row("Sleep", "On battery", "The computer sleeps when idle on battery", &["sleep", "suspend", "turn off", "hibernate", "battery", "standby", "unplugged"]).keys(&["idle.suspend_after_s"]),
+    row("Sleep", "Plugged in", "The computer sleeps when idle with the charger in", &["sleep", "suspend", "turn off", "standby", "charger", "ac power"]).keys(&["idle.suspend_after_ac_s"]),
+    row("Sleep", "After", "The computer sleeps when idle", &["sleep", "suspend", "turn off", "hibernate", "standby"]).keys(&["idle.suspend_after_ac_s"]),
     row("Night window", "Use a night window", "Shorter timers for the night", &["night window", "night timers", "schedule", "bedtime"]).keys(&["idle.night"]),
     row("Night window", "From", "When the night timers start", &["night start", "start", "evening", "bedtime"]).keys(&["idle.night_from_h", "idle.night_from_m"]),
     row("Night window", "Until", "When the day timers come back", &["night end", "end", "morning"]).keys(&["idle.night_to_h", "idle.night_to_m"]),
@@ -654,11 +697,12 @@ mod tests {
     #[test]
     fn a_host_without_camera_or_sensor_is_offered_neither() {
         let titles = |host| -> Vec<&str> { search(host).iter().map(|e| e.title).collect() };
-        assert_eq!(search(Host::FULL).len(), SEARCH.len());
+        // One of the three rows for sleep is for a computer without a battery.
+        assert_eq!(search(Host::FULL).len(), SEARCH.len() - 1);
         let bare = titles(Host::BARE);
-        assert_eq!(bare.len(), SEARCH.len() - 12);
+        assert_eq!(bare.len(), SEARCH.len() - 14);
         // A desktop PC: what is left of the timers can happen there.
-        for gone in ["Dim after", "Dim to", "Dim while locked", "Suspend after"] {
+        for gone in ["Dim after", "Dim to", "Dim while locked", "After"] {
             assert!(!bare.contains(&gone), "{gone}");
         }
         assert!(bare.contains(&"Lock after") && bare.contains(&"Screen off after"));
@@ -675,8 +719,39 @@ mod tests {
     }
 
     #[test]
+    fn sleep_has_a_row_for_each_power_source_the_computer_can_have() {
+        let rows = |battery, suspend| -> Vec<&str> {
+            let host = Host {
+                battery,
+                suspend,
+                ..Host::FULL
+            };
+            let rows = search(host).iter().filter(|e| e.group == "Sleep");
+            rows.map(|e| e.title).collect()
+        };
+        assert_eq!(rows(true, true), ["On battery", "Plugged in"]);
+        assert_eq!(rows(false, true), ["After"]);
+        assert!(rows(true, false).is_empty() && rows(false, false).is_empty());
+        // What people type for it.
+        for row in SEARCH.iter().filter(|e| e.group == "Sleep") {
+            for word in ["suspend", "sleep", "turn off"] {
+                assert!(row.keywords.contains(&word), "{word}: {}", row.title);
+            }
+        }
+        let says = |battery| {
+            let host = Host {
+                battery,
+                ..Host::FULL
+            };
+            describe(&Idle::default(), host)
+        };
+        assert!(says(true).ends_with("sleep 20 min on battery and never plugged in"));
+        assert!(says(false).ends_with("sleep never"));
+    }
+
+    #[test]
     fn every_ladder_starts_at_never_and_climbs() {
-        for timer in TIMERS.iter().chain(&NIGHT_TIMERS) {
+        for timer in TIMERS.iter().chain(&SLEEP_TIMERS).chain(&NIGHT_TIMERS) {
             assert_eq!(timer.ladder[0], 0, "{}", timer.label);
             assert!(
                 timer.ladder.windows(2).all(|w| w[0] < w[1]),
@@ -689,7 +764,7 @@ mod tests {
     #[test]
     fn the_defaults_are_rungs_so_a_fresh_pane_has_a_selection() {
         let idle = Idle::default();
-        for timer in TIMERS.iter().chain(&NIGHT_TIMERS) {
+        for timer in TIMERS.iter().chain(&SLEEP_TIMERS).chain(&NIGHT_TIMERS) {
             assert!(
                 timer.ladder.contains(&(timer.get)(&idle)),
                 "{} default {} is not on its ladder",
@@ -732,6 +807,10 @@ mod tests {
                 t.battery_blank_after_s != base.battery_blank_after_s,
             ),
             ("suspend_after_s", t.suspend_after_s != base.suspend_after_s),
+            (
+                "suspend_after_ac_s",
+                t.suspend_after_ac_s != base.suspend_after_ac_s,
+            ),
             ("dim_level", t.dim_level != base.dim_level),
             ("walk_away_lock", t.walk_away_lock != base.walk_away_lock),
             ("face_unlock", t.face_unlock != base.face_unlock),
@@ -763,7 +842,7 @@ mod tests {
     fn every_timer_moves_exactly_one_field() {
         let base = Idle::default();
         let mut seen = Vec::new();
-        for timer in &TIMERS {
+        for timer in TIMERS.iter().chain(&SLEEP_TIMERS) {
             let mut t = base;
             (timer.set)(&mut t, 7);
             let changed = moved(&base, &t);
@@ -780,6 +859,8 @@ mod tests {
                 "dim_after_s",
                 "lock_after_s",
                 "lock_dim_after_s",
+                "suspend_after_ac_s",
+                "suspend_after_ac_s",
                 "suspend_after_s"
             ]
         );

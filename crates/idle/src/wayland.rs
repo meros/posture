@@ -41,7 +41,9 @@ use posture_model::store::Idle;
 pub(crate) const LOCK_IDLE_MS: u32 = 2_000;
 pub(crate) const LOCK_IDLE: Duration = Duration::from_millis(LOCK_IDLE_MS as u64);
 
-/// The four idle tiers.
+/// The three idle tiers. Sleep is not one: it counts from the last touch
+/// whatever the power source was then, and a new notification would count
+/// from now (`policy`).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Timeout {
     Dim,
@@ -50,16 +52,10 @@ pub enum Timeout {
     /// says "input stopped" / "input resumed", and the locked-dim and blank
     /// deadlines in policy.rs are armed and cleared off it.
     LockIdle,
-    Suspend,
 }
 
 impl Timeout {
-    const ALL: [Timeout; 4] = [
-        Timeout::Dim,
-        Timeout::Lock,
-        Timeout::LockIdle,
-        Timeout::Suspend,
-    ];
+    const ALL: [Timeout; 3] = [Timeout::Dim, Timeout::Lock, Timeout::LockIdle];
 
     /// Milliseconds, zero meaning the tier is off.
     fn ms(self, t: &Timeouts) -> u32 {
@@ -67,17 +63,15 @@ impl Timeout {
             Timeout::Dim => t.dim_ms,
             Timeout::Lock => t.lock_ms,
             Timeout::LockIdle => LOCK_IDLE_MS,
-            Timeout::Suspend => t.suspend_ms,
         }
     }
 }
 
-/// The three user-facing tiers' lengths, from the settings file.
+/// The two user-facing tiers' lengths, from the settings file.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Timeouts {
     pub dim_ms: u32,
     pub lock_ms: u32,
-    pub suspend_ms: u32,
 }
 
 impl From<&Idle> for Timeouts {
@@ -85,7 +79,6 @@ impl From<&Idle> for Timeouts {
         Timeouts {
             dim_ms: idle.dim_after_s.saturating_mul(1000),
             lock_ms: idle.lock_after_s.saturating_mul(1000),
-            suspend_ms: idle.suspend_after_s.saturating_mul(1000),
         }
     }
 }
@@ -96,6 +89,9 @@ struct App {
     notifier: Option<ExtIdleNotifierV1>,
     /// The live notifications, destroyed and rebuilt on a re-arm.
     armed: Vec<ExtIdleNotificationV1>,
+    /// The one of [`Timeout::LockIdle`]. It stays: a new one would say again
+    /// that input stopped, as if somebody had just touched something.
+    lock_idle: Option<ExtIdleNotificationV1>,
 }
 
 impl Dispatch<wl_registry::WlRegistry, ()> for App {
@@ -209,15 +205,19 @@ impl App {
             if ms == 0 {
                 continue;
             }
+            if tier == Timeout::LockIdle {
+                self.lock_idle
+                    .get_or_insert_with(|| notifier.get_idle_notification(ms, seat, qh, tier));
+                continue;
+            }
             self.armed
                 .push(notifier.get_idle_notification(ms, seat, qh, tier));
         }
         log::info!(
-            "idle: watching {} timeouts via ext-idle-notify-v1 (dim {}s, lock {}s, suspend {}s; 0 is off)",
-            self.armed.len(),
+            "idle: watching {} timeouts via ext-idle-notify-v1 (dim {}s, lock {}s; 0 is off)",
+            self.armed.len() + usize::from(self.lock_idle.is_some()),
             timeouts.dim_ms / 1000,
-            timeouts.lock_ms / 1000,
-            timeouts.suspend_ms / 1000
+            timeouts.lock_ms / 1000
         );
     }
 }
@@ -243,6 +243,7 @@ fn watch(
         seat: None,
         notifier: None,
         armed: Vec::new(),
+        lock_idle: None,
     };
     queue.roundtrip(&mut app)?;
 
@@ -326,17 +327,14 @@ mod tests {
         let never = Timeouts::from(&Idle {
             dim_after_s: 0,
             lock_after_s: 0,
-            suspend_after_s: 0,
             ..Idle::default()
         });
         assert_eq!(Timeout::Dim.ms(&never), 0);
         assert_eq!(Timeout::Lock.ms(&never), 0);
-        assert_eq!(Timeout::Suspend.ms(&never), 0);
         assert_eq!(Timeout::LockIdle.ms(&never), LOCK_IDLE_MS);
 
         let shipped = Timeouts::from(&Idle::default());
         assert_eq!(Timeout::Dim.ms(&shipped), 240_000);
         assert_eq!(Timeout::Lock.ms(&shipped), 300_000);
-        assert_eq!(Timeout::Suspend.ms(&shipped), 1_200_000);
     }
 }

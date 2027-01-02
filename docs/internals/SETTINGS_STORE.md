@@ -185,7 +185,7 @@ Wayland thread new timeouts, which replace its `ext_idle_notification` objects. 
 
 The night window is a second set of the dim, lock and screen-off timers. `Idle::resolve` returns the
 set in force at a given minute, so nothing after it knows that a window exists. Suspend is left out:
-it applies only on battery, and cutting an overnight job short is worse than a late suspend. If the
+cutting an overnight job short is worse than a late suspend. If the
 window opens when the seat has been idle for longer than its lock timer, the screen locks at once,
 which is how `ext-idle-notify` is meant to work.
 
