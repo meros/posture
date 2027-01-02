@@ -9,8 +9,9 @@
 
 use std::path::Path;
 use std::sync::OnceLock;
+use std::time::Duration;
 
-use posture_base_core::{auth_providers, demo, face};
+use posture_base_core::{auth_providers, demo, face, logind};
 use posture_system::{apps, brightness, power, presence::Presence, rfkill, video_wallpaper};
 
 /// What this machine has. Reading it costs a few `stat` calls and the names
@@ -30,6 +31,8 @@ pub struct Host {
     pub video_wallpaper: bool,
     /// It has a battery.
     pub battery: bool,
+    /// logind is there and can suspend it.
+    pub suspend: bool,
     /// It has a screen whose brightness it can set.
     pub backlight: bool,
     /// It has a Bluetooth adapter, turned on or not.
@@ -47,6 +50,7 @@ impl Host {
         sudo_card: false,
         video_wallpaper: false,
         battery: false,
+        suspend: false,
         backlight: false,
         bluetooth: false,
         terminal_choice: false,
@@ -59,6 +63,7 @@ impl Host {
         sudo_card: true,
         video_wallpaper: true,
         battery: true,
+        suspend: true,
         backlight: true,
         bluetooth: true,
         terminal_choice: true,
@@ -70,7 +75,7 @@ impl Host {
     ///
     /// `POSTURE_HOST` replaces the reading, for a render or a test: a comma
     /// list of `nixos`, `face`, `presence`, `sudo-card`,
-    /// `video-wallpaper`, `battery`, `backlight`, `bluetooth` and
+    /// `video-wallpaper`, `battery`, `suspend`, `backlight`, `bluetooth` and
     /// `terminal-choice`, or `none`.
     pub fn here() -> Host {
         static NAMED: OnceLock<Option<Host>> = OnceLock::new();
@@ -93,10 +98,17 @@ impl Host {
             sudo_card: auth_providers::get().sudo_card.is_some(),
             video_wallpaper: video_wallpaper::player().is_some(),
             battery,
+            suspend: Self::suspends(),
             backlight,
             bluetooth: demo::var("POSTURE_FAKE_BLUETOOTH").is_some() || rfkill::bluetooth_adapter(),
             terminal_choice: apps::defaults::has_terminal_choice(),
         }
+    }
+
+    /// Asked on the system bus, once per process.
+    fn suspends() -> bool {
+        static SUSPENDS: OnceLock<bool> = OnceLock::new();
+        *SUSPENDS.get_or_init(|| logind::can_suspend(Duration::from_millis(500)))
     }
 
     /// The host `list` names.
@@ -109,6 +121,7 @@ impl Host {
             sudo_card: has("sudo-card"),
             video_wallpaper: has("video-wallpaper"),
             battery: has("battery"),
+            suspend: has("suspend"),
             backlight: has("backlight"),
             bluetooth: has("bluetooth"),
             terminal_choice: has("terminal-choice"),
@@ -126,7 +139,7 @@ mod tests {
         assert_eq!(Host::named(""), Host::BARE);
         assert_eq!(
             Host::named(
-                "nixos, face, presence, sudo-card, video-wallpaper, battery, backlight, \
+                "nixos, face, presence, sudo-card, video-wallpaper, battery, suspend, backlight, \
                  bluetooth, terminal-choice"
             ),
             Host::FULL

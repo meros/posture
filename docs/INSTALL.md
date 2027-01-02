@@ -310,7 +310,7 @@ journalctl --user -b -t posture -t posture-idle -t posture-polkit-agent
 | Part | What it is for |
 |---|---|
 | `posture.service` | Bar, launcher, panel and notifications |
-| `posture-idle.service` | Dims, locks, turns the screen off, and suspends on battery. Also locks before every sleep |
+| `posture-idle.service` | Dims, locks, turns the screen off, and suspends, as shipped on battery only. Also locks before every sleep |
 | `posture-polkit-agent.service` | The password dialog for administrator rights |
 | `posture-wallpaper-video.service` | Plays a [video wallpaper](SETTINGS.md#appearance). Made when you pick one. It has no network, and reads no other file of yours |
 | `posture-autostart.target` | [Apps that open at login](#apps-that-open-at-login). Posture starts it once in a session, after your yes |

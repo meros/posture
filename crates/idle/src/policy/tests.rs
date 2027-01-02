@@ -5,6 +5,8 @@ struct Fake {
     now: Cell<Instant>,
     battery: bool,
     no_lock: bool,
+    no_sleep: bool,
+    remote_login: bool,
 }
 
 impl Fake {
@@ -13,6 +15,8 @@ impl Fake {
             now: Cell::new(Instant::now()),
             battery: false,
             no_lock: false,
+            no_sleep: false,
+            remote_login: false,
         }
     }
     fn advance(&self, by: Duration) {
@@ -31,7 +35,10 @@ impl World for Fake {
         self.no_lock
     }
     fn no_sleep(&self) -> bool {
-        false
+        self.no_sleep
+    }
+    fn remote_login(&self) -> bool {
+        self.remote_login
     }
     fn idle_inhibited(&self) -> bool {
         false
@@ -944,18 +951,224 @@ fn power_source_and_unlocked_lock_idle_behave_cleanly() {
     assert!(s.lock_dim_at.expect("re-armed") > first);
 }
 
+const MIN: Duration = Duration::from_secs(60);
+
+/// Left alone from now on, with these times: on battery, plugged in.
+fn left_alone(w: &Fake, battery_s: u32, ac_s: u32) -> State {
+    let cfg = Idle {
+        suspend_after_s: battery_s,
+        suspend_after_ac_s: ac_s,
+        ..Idle::default()
+    };
+    let mut s = State::new(cfg, cfg, w.now() + Duration::from_secs(1 << 20), w.battery);
+    step(&mut s, Input::Event(Ev::Resumed(Timeout::LockIdle)), w);
+    assert_eq!(s.nap_at(), None, "somebody types");
+    w.advance(LOCK_IDLE);
+    step(&mut s, Input::Event(Ev::Idled(Timeout::LockIdle)), w);
+    w.now.set(w.now.get() - LOCK_IDLE);
+    s
+}
+
+fn plug(s: &mut State, w: &mut Fake, battery: bool) -> Vec<Effect> {
+    w.battery = battery;
+    step(s, Input::Event(Ev::PowerSource), w)
+}
+
+const WARNS: [Effect; 1] = [Effect::Brightness("idle.suspend.warning", Light::Dim(10))];
+const COMES_BACK: [Effect; 1] = [Effect::Brightness("idle.suspend.off", Light::Restore)];
+
 /// A desktop PC has neither a battery nor a charger, and is not "on battery"
 /// for that: it once went to sleep in the middle of a download.
 #[test]
-fn only_a_computer_on_its_battery_suspends() {
+fn as_it_comes_only_a_computer_on_its_battery_sleeps() {
     for battery in [false, true] {
         let mut w = Fake::new();
         w.battery = battery;
-        let mut s = state(&w);
-        let out = step(&mut s, Input::Event(Ev::Idled(Timeout::Suspend)), &w);
-        let suspends = out.iter().any(|e| matches!(e, Effect::Suspend));
-        assert_eq!(suspends, battery);
+        let cfg = Idle::default();
+        let mut s = left_alone(&w, cfg.suspend_after_s, cfg.suspend_after_ac_s);
+        let mut slept = false;
+        // To the same second as before there was a warning.
+        for second in 1..=3 * 3600 {
+            let out = wait(&mut s, &w, Duration::from_secs(1));
+            if out.contains(&Effect::Suspend) {
+                assert_eq!(second, 1200);
+                slept = true;
+            }
+        }
+        assert_eq!(slept, battery);
     }
+}
+
+#[test]
+fn plugged_in_it_dims_for_30_seconds_and_then_sleeps() {
+    let w = Fake::new();
+    let mut s = left_alone(&w, 0, 600);
+    assert_eq!(s.deadline(), w.now() + 10 * MIN - SLEEP_WARNING);
+    assert!(wait(&mut s, &w, 9 * MIN).is_empty());
+    assert_eq!(wait(&mut s, &w, SLEEP_WARNING), WARNS);
+    assert!(wait(&mut s, &w, SLEEP_WARNING - Duration::from_secs(1)).is_empty());
+    assert_eq!(wait(&mut s, &w, Duration::from_secs(1)), [Effect::Suspend]);
+    // Once, whether or not it could.
+    assert!(wait(&mut s, &w, 60 * MIN).is_empty());
+}
+
+#[test]
+fn any_key_stops_the_sleep_and_the_time_starts_again() {
+    let w = Fake::new();
+    let mut s = left_alone(&w, 0, 600);
+    assert_eq!(wait(&mut s, &w, 10 * MIN - SLEEP_WARNING), WARNS);
+    w.advance(Duration::from_secs(29));
+    assert_eq!(
+        step(&mut s, Input::Event(Ev::Resumed(Timeout::LockIdle)), &w),
+        [Effect::Brightness("idle.lock-idle.resume", Light::Restore)]
+    );
+    assert!(wait(&mut s, &w, 60 * MIN).is_empty());
+    w.advance(LOCK_IDLE);
+    step(&mut s, Input::Event(Ev::Idled(Timeout::LockIdle)), &w);
+    assert_eq!(
+        s.nap_at(),
+        Some(w.now() - LOCK_IDLE + 10 * MIN - SLEEP_WARNING)
+    );
+}
+
+/// A film and a call hold idle off in the compositor, which then says that
+/// somebody is active, and that it is quiet when they end.
+#[test]
+fn a_film_keeps_it_awake_and_the_time_counts_from_its_end() {
+    let w = Fake::new();
+    let mut s = left_alone(&w, 0, 600);
+    w.advance(5 * MIN);
+    step(&mut s, Input::Event(Ev::Resumed(Timeout::LockIdle)), &w);
+    assert!(wait(&mut s, &w, 120 * MIN).is_empty());
+    step(&mut s, Input::Event(Ev::Idled(Timeout::LockIdle)), &w);
+    assert!(wait(&mut s, &w, 9 * MIN).is_empty());
+    assert_eq!(wait(&mut s, &w, MIN), WARNS);
+}
+
+#[test]
+fn plugged_in_before_the_time_it_has_the_longer_one_from_the_last_touch() {
+    let mut w = Fake::new();
+    w.battery = true;
+    let mut s = left_alone(&w, 600, 1800);
+    let touched = w.now();
+    w.advance(5 * MIN);
+    assert!(plug(&mut s, &mut w, false).is_empty());
+    assert_eq!(s.nap_at(), Some(touched + 30 * MIN - SLEEP_WARNING));
+    // And back: the shorter one, from the same touch.
+    w.advance(MIN);
+    plug(&mut s, &mut w, true);
+    assert_eq!(s.nap_at(), Some(touched + 10 * MIN - SLEEP_WARNING));
+}
+
+#[test]
+fn plugged_in_during_the_warning_the_screen_comes_back() {
+    let mut w = Fake::new();
+    w.battery = true;
+    let mut s = left_alone(&w, 600, 0);
+    assert_eq!(wait(&mut s, &w, 10 * MIN - SLEEP_WARNING), WARNS);
+    assert_eq!(plug(&mut s, &mut w, false), COMES_BACK);
+    assert!(wait(&mut s, &w, 600 * MIN).is_empty());
+}
+
+#[test]
+fn unplugged_at_the_time_or_hours_after_it_warns_and_sleeps() {
+    for after in [10 * MIN, 180 * MIN] {
+        let mut w = Fake::new();
+        let mut s = left_alone(&w, 600, 0);
+        assert!(wait(&mut s, &w, after).is_empty());
+        assert!(plug(&mut s, &mut w, true).is_empty());
+        assert!(s.deadline() <= w.now());
+        assert_eq!(wait(&mut s, &w, Duration::ZERO), WARNS);
+        assert_eq!(wait(&mut s, &w, SLEEP_WARNING), [Effect::Suspend]);
+    }
+}
+
+#[test]
+fn plugged_in_after_it_slept_it_counts_from_the_wake() {
+    let mut w = Fake::new();
+    w.battery = true;
+    let mut s = left_alone(&w, 600, 1200);
+    wait(&mut s, &w, 10 * MIN - SLEEP_WARNING);
+    assert_eq!(wait(&mut s, &w, SLEEP_WARNING), [Effect::Suspend]);
+    step(&mut s, Input::Event(Ev::Sleep(true)), &w);
+    step(&mut s, Input::Event(Ev::Sleep(false)), &w);
+    assert_eq!(s.nap_at(), None);
+    plug(&mut s, &mut w, false);
+    assert_eq!(s.nap_at(), Some(w.now() + 20 * MIN - SLEEP_WARNING));
+}
+
+/// The kernel says nothing on some computers.
+#[test]
+fn a_charger_that_nobody_announced_counts_when_the_time_is_up() {
+    let mut w = Fake::new();
+    w.battery = true;
+    let mut s = left_alone(&w, 600, 0);
+    w.battery = false;
+    assert!(wait(&mut s, &w, 60 * MIN).is_empty());
+}
+
+#[test]
+fn a_login_from_outside_keeps_it_awake_while_plugged_in_only() {
+    let mut w = Fake::new();
+    w.remote_login = true;
+    let mut s = left_alone(&w, 600, 600);
+    assert!(wait(&mut s, &w, 30 * MIN).is_empty());
+    // Gone: it does not wait for a touch.
+    w.remote_login = false;
+    assert_eq!(wait(&mut s, &w, SLEEP_RETRY), WARNS);
+    // One that comes during the warning counts too.
+    w.remote_login = true;
+    assert_eq!(wait(&mut s, &w, SLEEP_WARNING), COMES_BACK);
+
+    w.battery = true;
+    let mut s = left_alone(&w, 600, 600);
+    wait(&mut s, &w, 10 * MIN - SLEEP_WARNING);
+    assert_eq!(wait(&mut s, &w, SLEEP_WARNING), [Effect::Suspend]);
+}
+
+#[test]
+fn stay_awake_and_another_user_at_the_screen_keep_it_awake() {
+    let mut w = Fake::new();
+    w.no_sleep = true;
+    let mut s = left_alone(&w, 0, 600);
+    assert!(wait(&mut s, &w, 60 * MIN).is_empty());
+
+    w.no_sleep = false;
+    let mut s = left_alone(&w, 0, 600);
+    s.session_active = false;
+    assert!(wait(&mut s, &w, 60 * MIN).is_empty());
+}
+
+/// It is dark enough, and a light screen would show what was locked away.
+#[test]
+fn a_screen_that_is_off_stays_off_for_the_warning() {
+    let w = Fake::new();
+    let mut s = left_alone(&w, 0, 600);
+    s.blanked = true;
+    assert!(wait(&mut s, &w, 10 * MIN - SLEEP_WARNING).is_empty());
+    assert_eq!(wait(&mut s, &w, SLEEP_WARNING), [Effect::Suspend]);
+}
+
+#[test]
+fn an_edit_of_the_time_counts_from_the_last_touch() {
+    let w = Fake::new();
+    let mut s = left_alone(&w, 1200, 0);
+    w.advance(5 * MIN);
+    let edit = Idle {
+        suspend_after_ac_s: 900,
+        ..s.saved
+    };
+    let out = step(
+        &mut s,
+        Input::Settings {
+            reload: Some(edit),
+            minute: 12 * 60,
+            next_check: None,
+        },
+        &w,
+    );
+    assert_eq!(out, [Effect::Retime(edit)]);
+    assert_eq!(s.nap_at(), Some(w.now() + 10 * MIN - SLEEP_WARNING));
 }
 
 /// A locker that dies again and again is waited for between two tries, and

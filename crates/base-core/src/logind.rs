@@ -40,6 +40,8 @@ pub trait Manager {
     #[zbus(name = "GetSessionByPid")]
     fn get_session_by_pid_as_gated(&self, pid: u32) -> zbus::Result<OwnedObjectPath>;
     fn list_sessions(&self) -> zbus::Result<Vec<SessionRow>>;
+    /// `"yes"`, `"no"`, `"na"`, or a word for "after a question".
+    fn can_suspend(&self) -> zbus::Result<String>;
     /// `loginctl activate` — the VT switch itself.
     fn activate_session(&self, session_id: &str) -> zbus::Result<()>;
     /// `loginctl unlock-session`: logind emits Unlock on that session, and
@@ -91,6 +93,9 @@ pub trait Session {
     #[zbus(property)]
     fn locked_hint(&self) -> zbus::Result<bool>;
     fn set_locked_hint(&self, locked: bool) -> zbus::Result<()>;
+    /// Opened from another computer, as by sshd.
+    #[zbus(property)]
+    fn remote(&self) -> zbus::Result<bool>;
 }
 
 /// A session proxy for the object at `path`.
@@ -156,18 +161,66 @@ pub fn watch_locked_hint() -> async_channel::Receiver<bool> {
 /// process that has one thing to do and must not do it behind the lock.
 /// `None` without an answer within `patience`.
 pub fn locked_now(patience: Duration) -> Option<bool> {
+    ask("logind-locked-now", patience, |manager, conn| async move {
+        session(&conn, &manager).await?.locked_hint().await
+    })
+}
+
+/// Whether this computer can suspend. Asked once and waited for, at most
+/// `patience`; no without logind or its answer.
+pub fn can_suspend(patience: Duration) -> bool {
+    // Where logind is not running, without a word on the bus.
+    if !std::path::Path::new("/run/systemd/seats").exists() {
+        return false;
+    }
+    ask("logind-can-suspend", patience, |manager, _| async move {
+        manager.can_suspend().await
+    })
+    .is_some_and(|answer| suspends(&answer))
+}
+
+/// A question or a program that holds sleep off now can be gone later.
+fn suspends(answer: &str) -> bool {
+    !matches!(answer, "no" | "na")
+}
+
+/// Whether somebody is logged in from another computer, over SSH. `None`
+/// without an answer within `patience`.
+pub fn remote_login(patience: Duration) -> Option<bool> {
+    ask("logind-remote", patience, |manager, conn| async move {
+        for row in manager.list_sessions().await? {
+            // One that ends meanwhile has no answer, and is nobody.
+            if let Ok(session) = session_at(&conn, row.4).await
+                && session.remote().await.unwrap_or(false)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    })
+}
+
+/// One question to logind, from a thread that waits for the answer.
+fn ask<T: Send + 'static, F>(
+    name: &'static str,
+    patience: Duration,
+    question: impl FnOnce(ManagerProxy<'static>, zbus::Connection) -> F + Send + 'static,
+) -> Option<T>
+where
+    F: std::future::Future<Output = zbus::Result<T>> + Send,
+{
     let (tx, rx) = std::sync::mpsc::channel();
-    crate::spawn::spawn_tokio("logind-locked-now", async move {
-        let ask = async {
+    crate::spawn::spawn_tokio(name, async move {
+        let answer = async {
             let conn = zbus::Connection::system().await?;
             let manager = ManagerProxy::new(&conn).await?;
-            session(&conn, &manager).await?.locked_hint().await
+            question(manager, conn).await
         };
-        match ask.await {
-            Ok(locked) => {
-                let _ = tx.send(locked);
+        match answer.await {
+            Ok(answer) => {
+                let _ = tx.send(answer);
             }
-            Err(e) => log::warn!("logind: the lock state is not known: {e}"),
+            Err(e) => log::warn!("{name}: no answer: {e}"),
         }
     });
     rx.recv_timeout(patience).ok()
